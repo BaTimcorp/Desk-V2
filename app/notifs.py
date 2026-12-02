@@ -201,14 +201,7 @@ def construire(d, liste_annonces, compte_cfg, config, racine, profil, mt5=None, 
                       f"{len(positions)} position(s) ouverte(s) — clôture mercredi 21 h",
                       "Triple swap cette nuit : clôture avant 21 h (heure de Paris)"))
 
-    # 8. trades à journaler (V1)
-    try:
-        a_noter = _trades_a_journaler(config, racine, profil["profil_v1"])
-        if a_noter:
-            out.append(_n("moyen", "journal:" + ",".join(a_noter), "Trade à journaler : " + ", ".join(a_noter),
-                          "Ajoute le pourquoi / la psycho dans le journal pendant que c'est frais"))
-    except Exception:
-        pass
+    # 8. trades à journaler (V1) : retiré à la demande de Tim (02/12), fonction _trades_a_journaler gardée
 
     # 10. entrée en position (moins de 30 min)
     risques = (mt5 or {}).get("risques") or {}

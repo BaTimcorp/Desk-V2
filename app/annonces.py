@@ -58,13 +58,24 @@ def _get(url, data=None, headers=None, timeout=15):
 
 
 def _forex_factory():
-    out, ok = [], False
+    out, ok, flux = [], False, []
     for url in FF_URLS:
         try:
-            brut = json.loads(_get(url))
+            flux.append(json.loads(_get(url)))
             ok = True
         except Exception:
             continue
+    if not ok:                  # desk en ligne : Forex Factory bloque les IP d'hébergeur -> l'agent d'un PC télécharge
+        try:
+            from . import stockage
+            if stockage.EN_LIGNE:
+                from . import distant
+                r = distant.ff_calendar() or {}
+                flux = [x for x in (r.get("this"), r.get("next")) if isinstance(x, list)]
+                ok = bool(flux)
+        except Exception:
+            pass
+    for brut in flux:
         for ev in brut if isinstance(brut, list) else []:
             dev = (ev.get("country") or "").upper()
             if dev not in MAJEURES:
@@ -127,7 +138,9 @@ def semaine(forcer=False):
         return _cache["data"], _cache["erreur"]
     ff, ff_ok = _forex_factory()
     if not ff_ok:                                   # sans FF on garde l'ancien cache (comme la V1)
-        _cache.update(t=time.time() - 1500, erreur="Forex Factory indisponible (pas d'internet ?)")
+        from . import stockage
+        _cache.update(t=time.time() - 1500, erreur="Calendrier indisponible : Forex Factory bloque le serveur, il passe par "
+                      "l'agent MT5 d'un PC (lance l'agent)" if stockage.EN_LIGNE else "Forex Factory indisponible (pas d'internet ?)")
         return _cache["data"], _cache["erreur"]
     inv, inv_ok = _investing()
     out, pris = [], set()

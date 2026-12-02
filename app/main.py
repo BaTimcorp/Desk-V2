@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-02 21:40"
+VERSION = "2026-12-02 22:30"
 
 
 @app.on_event("startup")
@@ -1359,6 +1359,109 @@ def _positions_mt5(compte=None):
         return dashboard(compte, 1)["positions"]
     except HTTPException:
         return []
+
+
+# ---------------------------------------------------------------- management à suivre (Dashboard, demande de Tim 02/12)
+# Règles du plan de trading (Cerveau › Trading › Plan de trading) : gestion au TP (stop TP − 0,5 R, nouveau TP × 1,75),
+# Danger news (FERMER / SERRER), décision overnight à 22 h (21 h le mercredi) avec le verdict Rollover, décalage du spread.
+SPREAD_PAIRES = {"NZDCHF": 1.2, "CADCHF": 1.2, "NZDCAD": 1.4, "CADJPY": 1.4, "NZDJPY": 1.3}
+
+
+def _etapes(p, nv, nuit, now):
+    paris = marche.paris(now)
+    out = []
+    def et(quand, quoi, niveau="info"):
+        out.append({"quand": quand, "quoi": quoi, "niveau": niveau})
+    def nd(*xs):
+        return max([len(str(x).split(".")[1]) for x in xs if x and "." in str(x)] or [5])
+    def heure(t):
+        d = marche.paris(t)
+        return d.strftime("%H:%M") if d.date() == paris.date() else d.strftime("%d/%m %H:%M")
+    def dans(t):
+        m = max(0, round((t - now) / 60))
+        return f"dans {m} min" if m < 60 else f"dans {m // 60} h {m % 60:02d}"
+    e, sl, tp, achat = p.get("entree"), p.get("sl"), p.get("tp"), p.get("sens") == "BUY"
+    k = nd(e, sl, tp)
+    def f(v, d=2):
+        return f"{v:.{d}f}".replace(".", ",")
+    # TP
+    if not sl:
+        et("Maintenant", "Pas de stop loss : mets-le", "dn")
+    elif e:
+        risque = (e - sl) if achat else (sl - e)
+        if risque > 0 and tp:
+            x = ((tp - e) if achat else (e - tp)) / risque
+            if x > 0:
+                s2 = tp - 0.5 * risque if achat else tp + 0.5 * risque
+                t2 = e + 1.75 * x * risque if achat else e - 1.75 * x * risque
+                et("Au TP", f"Prix {f(tp, k)} (+{f(x)} R) : ne sors pas. Stop à {f(s2, k)} (+{f(x - 0.5)} R), "
+                            f"nouveau TP à {f(t2, k)} (+{f(1.75 * x)} R)")
+        elif risque <= 0:
+            et("Stop", f"Stop déjà en gain ({f(sl, k)}) : gestion au TP en cours, laisse courir jusqu'au TP"
+                       + (f" {f(tp, k)}" if tp else ""), "ok")
+        if not tp:
+            et("Maintenant", "Pas de take profit : TP au prochain BOS", "wn")
+    # news
+    if nv is not None:
+        a_venir = [n for n in nv.get("news") or [] if n.get("t") and n["t"] >= now]
+        n = (next((x for x in a_venir if x.get("verdict") == "fermer"), None)
+             or next((x for x in a_venir if x.get("verdict") == "serrer"), None))
+        if n:
+            ferme = n["verdict"] == "fermer"
+            et(heure(n["t"]), f"{'FERMER' if ferme else 'SERRER le stop'} avant {n['title']} ({n['currency']}), {dans(n['t'])}",
+               "dn" if ferme else "wn")
+        elif a_venir:
+            n = min(a_venir, key=lambda x: x["t"])
+            et(heure(n["t"]), f"{n['title']} ({n['currency']}) {dans(n['t'])} : ton stop tient, rien à faire", "ok")
+        else:
+            et("News", "Aucune news dangereuse dans les 48 h", "ok")
+    # nuit
+    h = 21 if paris.weekday() == 2 else 22
+    if paris.weekday() == 4:
+        et("Vendredi soir", "Ferme avant le week-end", "wn")
+    elif nuit:
+        v = str(nuit.get("verdict") or "")
+        txt = (f"{'FERMER' if v.startswith('FERMER') else 'TENIR' if v.startswith('TENIR') else v} pour la nuit"
+               + (f" : coussin {nuit['cushion']} pips, requis {nuit['req85']} pips" if nuit.get("cushion") is not None and nuit.get("req85") is not None else "")
+               + (f" · ferme si le prix passe {'sous' if achat else 'au-dessus de'} {nuit['pivot_price']}" if nuit.get("pivot_price") else "")
+               + (" · triple swap ce soir" if h == 21 else ""))
+        et(f"Ce soir {h} h", txt, "dn" if v.startswith("FERMER") else "wn" if "limite" in v else "ok")
+    else:
+        et(f"Ce soir {h} h", "Décision tenir / fermer la nuit : voir l'onglet Rollover" + (" (triple swap ce soir)" if h == 21 else ""), "info")
+    # spread
+    dec = SPREAD_PAIRES.get(annonces.symbole_base(p.get("symbole") or ""))
+    if dec:
+        et("Spread", f"Paire à gros spread : SL + {str(dec).replace('.', ',')} pip, TP − {str(dec).replace('.', ',')} pip", "info")
+    return out
+
+
+@app.get("/api/management")
+def management(compte: str = None):
+    """Management à suivre pour chaque position ouverte, par ticket."""
+    pos = _positions_mt5(compte)
+    if not pos:
+        return {"positions": {}}
+    now = time.time()
+    news, nuit = {}, {}
+    try:
+        _marche()
+    except Exception:
+        pass
+    try:
+        if marche.base("news_ftmo"):
+            news = {(t["symbol"], t["direction"]): t for t in marche.trades_news_verdict(pos).get("trades", [])}
+    except Exception:
+        pass
+    try:
+        if marche.base("rollover"):
+            nuit = {(r["symbol"], r.get("direction")): r for r in marche.rollover_positions(pos).get("positions", [])}
+    except Exception:
+        pass
+    out = {}
+    for p in pos:
+        cle = marche._pos_cle(p)
+        out[str(p["ticket"])] = _etapes(p, news.get(cle, {"news": []} if news or marche.base("news_ftmo") else None), nuit.get(cle), now)
+    return {"positions": out}
 
 
 @app.get("/api/danger/news")

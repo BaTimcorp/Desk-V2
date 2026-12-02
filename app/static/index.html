@@ -112,6 +112,10 @@ a.mini{text-decoration:none}
 .cof-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:12px}
 @media (max-width:820px){.cof-l{grid-template-columns:1fr 1fr}}
 #pc-code,#pc-code2,#pc-acces{letter-spacing:.05em;font-size:17px}
+.mg-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px;margin-top:8px}
+.mg-carte{border:1px solid var(--ln);border-radius:14px;padding:10px 12px;background:rgba(255,255,255,.025)}
+.mg-l{display:grid;grid-template-columns:92px 1fr;gap:8px;font-size:12.8px;padding:4px 0;border-top:1px solid rgba(255,255,255,.05)}
+.mg-l:first-of-type{border-top:0}.mg-q{font-weight:700;white-space:nowrap}
 .acct select{margin-top:6px;width:100%;background:rgba(0,0,0,.25);color:var(--tx);border:1px solid var(--ln);border-radius:9px;padding:6px 8px;font:inherit}
 
 /* --- contenu --- */
@@ -691,16 +695,17 @@ h2.grand{font-size:18px}
     <div id="notifs"></div>
   </div>
   <div class="dash-cote">
-    <div class="glass panel"><div class="hd"><h2>Prochaine annonce forte</h2><span class="imp forte">Forte</span></div><div class="pa" id="pa"><div class="dim">Chargement…</div></div></div>
+    <div class="glass panel"><div class="hd"><h2>Puis-je entrer ?</h2><span class="info">règles du plan</span></div><div id="pa"><div class="dim">Chargement…</div></div></div>
     <div class="glass panel"><div class="hd"><h2>Mes comptes</h2><a class="mini" href="#comptes">Voir mes comptes</a></div><div id="mcm"><div class="dim">Chargement…</div></div></div>
   </div>
   </div>
   <div class="glass panel">
     <div class="hd"><h2>Trades en cours</h2><span class="info" id="dpos-info"></span></div>
     <div class="tab" id="dpositions"></div>
+    <div id="dmgmt"></div>
   </div>
   <div class="glass panel">
-    <div class="hd"><h2>Annonces du jour</h2><div class="seg" id="ann-filtre"><button data-i="forte">Fortes</button><button data-i="moyenne" class="on">Fortes + moyennes</button><button data-i="toutes">Toutes</button></div></div>
+    <div class="hd"><h2>Annonces des 24 prochaines heures</h2><div class="seg" id="ann-filtre"><button data-i="forte">Fortes</button><button data-i="moyenne" class="on">Fortes + moyennes</button><button data-i="toutes">Toutes</button></div></div>
     <div class="tab" id="annonces"></div>
   </div>
   </section>
@@ -1037,7 +1042,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-02 21:40";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-02 22:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -1240,7 +1245,7 @@ async function rafraichir() {
     alerte(err.message);
     if (err.message.startsWith("Desk injoignable")) { $("#dot").className = "dot ko"; $("#etat").textContent = "Desk injoignable"; }
   }
-  if (VUE === "dashboard") { majProchaine(); majLive(); }
+  if (VUE === "dashboard") { majProchaine(); majLive(); majManagement(); }
 }
 
 async function courbe() {   // autres périodes que 1M : appel séparé, moins fréquent
@@ -1280,15 +1285,15 @@ async function annoncesJour(recharger = true) {
     if (recharger) { const r = await api("/api/annonces"); ANN = r.annonces; if (r.erreur && !ANN.length) throw new Error(r.erreur); majProchaine(); majLive(); }
     const auj = cleParis(Date.now() / 1000), now = Date.now() / 1000;
     const garde = {forte: ["forte"], moyenne: ["forte", "moyenne"], toutes: ["forte", "moyenne", "faible", "ferie"]}[ANN_FILTRE];
-    const l = ANN.filter(a => cleParis(a.t) === auj && garde.includes(a.impact));
+    const l = ANN.filter(a => a.t >= now - 1800 && a.t <= now + 86400 && garde.includes(a.impact));   // + celles d'il y a 30 min (réel)
     const prochaine = l.find(a => a.t >= now);
     const dans = t => { const m = Math.round((t - now) / 60); return m < 60 ? `dans ${m} min` : `dans ${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`; };
     const NOM = {forte: "Forte", moyenne: "Moyenne", faible: "Faible", ferie: "Férié"};
     $("#annonces").innerHTML = l.length ? `<table><thead><tr><th>Heure</th><th>Devise</th><th>Impact</th><th>Annonce</th><th class="n">Prévision</th><th class="n">Précédent</th><th class="n">Réel</th></tr></thead><tbody>${
-      l.map(a => `<tr class="${a === prochaine ? "prochaine" : a.t < now ? "passee" : ""}"><td class="num"><b>${hm(a.t)}</b>${a === prochaine ? `<span class="dans">${dans(a.t)}</span>` : ""}</td>
+      l.map(a => `<tr class="${a === prochaine ? "prochaine" : a.t < now ? "passee" : ""}"><td class="num"><b>${hm(a.t)}</b>${cleParis(a.t) !== auj ? ' <span class="dim">demain</span>' : ""}${a === prochaine ? `<span class="dans">${dans(a.t)}</span>` : ""}</td>
         <td><b>${a.devise}</b></td><td><span class="imp ${a.impact}">${NOM[a.impact]}</span></td><td>${esc(a.titre)}</td>
         <td class="n num muted">${esc(a.prevision) || "—"}</td><td class="n num muted">${esc(a.precedent) || "—"}</td><td class="n num"><b>${esc(a.reel) || "—"}</b></td></tr>`).join("")}</tbody></table>`
-      : '<div class="calme"><i>✓</i>Aucune annonce aujourd\'hui pour ce filtre</div>';
+      : '<div class="calme"><i>✓</i>Aucune annonce dans les 24 prochaines heures pour ce filtre</div>';
   } catch (err) { $("#annonces").innerHTML = `<div class="calme">${esc(err.message)}</div>`; }
 }
 $("#ann-filtre").onclick = e => {
@@ -2961,14 +2966,55 @@ function avancement(c) {
 // ---------- accueil : bandeau LIVE, prochaine annonce, mes comptes ----------
 let LAST_D = null, NOTIFS_L = [], MC_MINI = null, LIVE_SIG = "";
 const prochaineForte = () => { const now = Date.now() / 1000; return ANN.filter(a => a.impact === "forte" && a.t >= now).sort((a, b) => a.t - b.t)[0]; };
+// « Puis-je entrer ? » (Tim 02/12, à la place de « Prochaine annonce forte ») : règles du plan de trading à l'instant T.
+// Horaires 7h-20h, pas après 17h mer./ven., 12h30-13h30 = setup magnifique seulement, pas d'entrée 1 h après une news
+// forte ni 3 h avant une news forte (devises concernées). Amplitude ≥ 0,7 % et danger news : à vérifier sur la paire.
 function majProchaine() {
-  const f = prochaineForte(), now = Date.now() / 1000;
-  if (!f) { $("#pa").innerHTML = '<div class="calme"><i>✓</i>Plus d\'annonce forte cette semaine</div>'; return; }
-  const off = (226.2 * (1 - Math.min(1, (f.t - now) / 60 / 180))).toFixed(1);
-  $("#pa").innerHTML = `<svg width="86" height="86" viewBox="0 0 86 86" aria-hidden="true"><circle cx="43" cy="43" r="36" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="7"/>
-    <circle cx="43" cy="43" r="36" fill="none" stroke="var(--dn)" stroke-width="7" stroke-linecap="round" stroke-dasharray="226.2" stroke-dashoffset="${off}"/></svg>
-    <div style="min-width:0"><div class="d num">${dansTxt(f.t)}</div><div style="font-weight:600">${esc(f.devise)} · ${esc(f.titre)}</div>
-    <div class="dim">${memeJour(f.t, now) ? "aujourd'hui" : new Date(f.t * 1000).toLocaleDateString("fr-FR", {timeZone: PARIS, weekday: "long", day: "numeric", month: "short"})} à ${hm(f.t)}</div></div>`;
+  const now = Date.now() / 1000, d = new Date(), P = Object.fromEntries(new Intl.DateTimeFormat("fr-FR", {timeZone: PARIS, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23"}).formatToParts(d).map(x => [x.type, x.value]));
+  const jr = P.weekday.replace(".", ""), mn = +P.hour * 60 + +P.minute, hh = m => `${String(Math.floor(m / 60)).padStart(2, "0")}h${String(m % 60).padStart(2, "0")}`;
+  let etat = "ok", titre = "Entrées possibles", raisons = [], ensuite = "";
+  const ko = (r, s) => { etat = "dn"; titre = "Pas d'entrée"; raisons.push(r); if (s && !ensuite) ensuite = s; };
+  const suite = jr === "ven" ? "Lundi à 7h00" : "Demain à 7h00";
+  if (jr === "sam" || jr === "dim") ko("Week-end : marché fermé", "Lundi à 7h00");
+  else if (mn < 7 * 60) ko("Avant 7h : première entrée à 7h", "Entrées possibles à 7h00");
+  else if ((jr === "mer" || jr === "ven") && mn >= 17 * 60) ko(`${jr === "mer" ? "Mercredi" : "Vendredi"} après 17h : pas de nouveau trade`, suite);
+  else if (mn >= 20 * 60) ko("Après 20h : dernière entrée à 20h", suite);
+  else {
+    if (mn >= 12 * 60 + 30 && mn < 13 * 60 + 30) { etat = "wn"; titre = "Prudence"; raisons.push("12h30-13h30 : seulement un setup magnifique"); }
+    else if ((jr === "mer" || jr === "ven") && mn < 17 * 60) ensuite = `Plus d'entrée à 17h00 (dans ${dansTxt(now + (17 * 60 - mn) * 60).replace(/^dans /, "")})`;
+    else ensuite = `Dernière entrée à 20h00`;
+  }
+  // news fortes : devises à éviter maintenant
+  const evit = {};
+  ANN.filter(a => a.impact === "forte").forEach(a => {
+    if (a.t <= now && now - a.t < 3600) (evit[a.devise] = evit[a.devise] || []).push(`${a.titre} il y a ${Math.round((now - a.t) / 60)} min : attends ${hm(a.t + 3600)}`);
+    else if (a.t > now && a.t - now <= 3 * 3600) (evit[a.devise] = evit[a.devise] || []).push(`${a.titre} à ${hm(a.t)} (${dansTxt(a.t)}) : pas d'entrée avant`);
+  });
+  const devs = Object.keys(evit);
+  if (etat !== "dn" && devs.length) { if (etat === "ok") { etat = "wn"; titre = "Oui, sauf " + devs.join(", "); } }
+  const COUL = {ok: "var(--up)", wn: "var(--wn)", dn: "var(--dn)"}, ICO = {ok: "✓", wn: "!", dn: "✕"};
+  $("#pa").innerHTML = `<div style="display:flex;align-items:center;gap:12px;margin-bottom:8px"><span style="width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:18px;background:color-mix(in srgb, ${COUL[etat]} 18%, transparent);color:${COUL[etat]}">${ICO[etat]}</span>
+      <div><div style="font-weight:750;font-size:16px;color:${COUL[etat]}">${esc(titre)}</div>${ensuite ? `<div class="dim" style="font-size:12.5px">${esc(ensuite)}</div>` : ""}</div></div>
+    ${raisons.map(r => `<div style="font-size:13px;margin:3px 0">• ${esc(r)}</div>`).join("")}
+    ${etat !== "dn" ? devs.map(dv => `<div style="font-size:13px;margin:3px 0"><b style="color:var(--wn)">${esc(dv)}</b> · ${evit[dv].map(esc).join(" · ")}</div>`).join("") : ""}
+    ${etat !== "dn" ? '<div class="dim" style="font-size:12px;margin-top:6px">Sur ta paire, vérifie aussi : amplitude du jour < 0,7 % et Danger news / Rollover.</div>' : ""}`;
+}
+setInterval(() => { if (VUE === "dashboard") { majProchaine(); annoncesJour(false); } }, 30000);
+
+// management à suivre de chaque position (Dashboard) : /api/management, au plus toutes les 25 s
+let MG_T = 0;
+async function majManagement(force) {
+  const z = $("#dmgmt"); if (!z) return;
+  if (!LAST_D || !LAST_D.positions || !LAST_D.positions.length) { z.innerHTML = ""; return; }
+  if (!force && Date.now() - MG_T < 25000) return;
+  MG_T = Date.now();
+  let m; try { m = (await api("/api/management" + qs())).positions || {}; } catch (e) { z.innerHTML = `<div class="dim" style="margin-top:10px">Management indisponible : ${esc(e.message)}</div>`; return; }
+  const COUL = {ok: "var(--up)", wn: "var(--wn)", dn: "var(--dn)", info: "var(--t2)"};
+  z.innerHTML = `<div style="margin-top:14px;font-weight:700;font-size:13.5px">Management à suivre</div><div class="mg-grille">${LAST_D.positions.map(p => {
+    const l = m[String(p.ticket)] || [];
+    return `<div class="mg-carte"><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><b>${esc(p.symbole)}</b><span class="side ${p.sens.toLowerCase()}">${p.sens}</span></div>
+      ${l.map(x => `<div class="mg-l"><span class="mg-q" style="color:${COUL[x.niveau] || COUL.info}">${esc(x.quand)}</span><span>${esc(x.quoi)}</span></div>`).join("") || '<div class="dim">—</div>'}</div>`;
+  }).join("")}</div>`;
 }
 function majLive() {
   const it = [], d = LAST_D, f = prochaineForte();
