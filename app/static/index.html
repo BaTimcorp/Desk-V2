@@ -1037,7 +1037,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-02 21:20";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-02 21:40";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2860,7 +2860,7 @@ $("#cpt-liste").onclick = async e => {
   const c = CPT.comptes[+b.dataset.i];
   if (b.dataset.a === "mod") return cptRemplir(c);
   if (!confirm(`Retirer le compte « ${c.nom} » du desk ? (rien n'est touché dans MT5)`)) return;
-  try { await api("/api/gestion/comptes?nom=" + encodeURIComponent(c.nom), {method: "DELETE"}); location.reload(); }
+  try { await api("/api/gestion/comptes?nom=" + encodeURIComponent(c.nom), {method: "DELETE"}); rechargerOuvert(); }
   catch (er) { cptMsg("✕ " + er.message); }
 };
 $("#cpt-ok").onclick = async () => {
@@ -2870,11 +2870,14 @@ $("#cpt-ok").onclick = async () => {
   if (!corps.nom) return cptMsg("Donne un nom au compte");
   try {
     await api("/api/gestion/comptes", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corps)});
-    cptMsg("✓ Compte enregistré", true); setTimeout(() => location.reload(), 600);
+    cptMsg("✓ Compte enregistré", true); setTimeout(rechargerOuvert, 600);
   } catch (e) { cptMsg("✕ " + e.message); }
 };
 
 // ---------- profils privés : code de chaque profil (demande de Tim 02/12, profil_prive.py) ----------
+// Code redemandé à CHAQUE chargement de la page et à chaque changement de profil (Tim 02/12) : au démarrage la page
+// verrouille tous les profils, sauf juste après un code bon (ou un enregistrement) qui recharge la page (rechargerOuvert).
+function rechargerOuvert() { try { sessionStorage.setItem("deskVientDOuvrir", "1"); } catch {} location.reload(); }
 let PC_AFFICHE = false;
 let PC_CREER = false;
 function demanderCodeProfil(pid, sansCode) {
@@ -2907,7 +2910,7 @@ $("#pc-ok").onclick = async () => {
       await api("/api/profil/ouvrir", {method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({profil: $("#pc-fond").dataset.p, code})});
     }
-    location.reload();
+    rechargerOuvert();
   } catch (e) { $("#pc-err").textContent = e.message; $("#pc-ok").disabled = false; }
 };
 $("#pc-code").onkeydown = $("#pc-code2").onkeydown = $("#pc-acces").onkeydown = e => { if (e.key === "Enter") $("#pc-ok").click(); };
@@ -3478,6 +3481,11 @@ $("#bt-importer").onclick = async () => {
 (async () => {
   horloge(); setInterval(horloge, 15000);
   let p_verrouille = false;
+  let vient = null;
+  try { vient = sessionStorage.getItem("deskVientDOuvrir"); sessionStorage.removeItem("deskVientDOuvrir"); } catch {}
+  if (!vient) {                                  // rechargement / changement de profil : le code est redemandé
+    try { await fetch("/api/profil/fermer", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({profil: "*"})}); } catch {}
+  }
   try {
     const p = await api("/api/profil");
     $("#version").textContent = "Version " + VERSION_PAGE.slice(8, 10) + "/" + VERSION_PAGE.slice(5, 7) + " " + VERSION_PAGE.slice(11);

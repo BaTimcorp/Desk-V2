@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-02 21:20"
+VERSION = "2026-12-02 21:40"
 
 
 @app.on_event("startup")
@@ -359,9 +359,11 @@ def profil_code(f: CodeProfil, request: Request):
 
 @app.post("/api/profil/fermer")
 def profil_fermer(f: CodeProfil):
-    """Verrouille le profil sur cet appareil (le code sera redemandé)."""
+    """Verrouille le profil sur cet appareil (le code sera redemandé). « * » = tous les profils : la page le fait à
+    chaque chargement et à chaque changement de profil (demande de Tim 02/12 : code redemandé à chaque fois)."""
     r = JSONResponse({"ok": True})
-    r.delete_cookie(profil_prive.COOKIE + _pid(f.profil))
+    for pid in ([x["id"] for x in profils()] if f.profil == "*" else [_pid(f.profil)]):
+        r.delete_cookie(profil_prive.COOKIE + pid, httponly=True, samesite="lax", secure=stockage.EN_LIGNE)
     return r
 
 
