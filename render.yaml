@@ -1,0 +1,34 @@
+# Desk V2 en ligne sur Render — voir DEPLOIEMENT.md.
+# Le service « desk-trading » existe déjà (c'était la V1) : on lui donne ce dépôt, il garde son adresse et ses
+# variables (identifiants Google, jetons des agents). Ce fichier sert si le service doit être recréé.
+services:
+  - type: web
+    name: desk-trading
+    runtime: python
+    plan: free
+    region: frankfurt
+    branch: main
+    autoDeploy: true
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips "*"
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: DESK_EN_LIGNE          # mode en ligne : MT5 par l'agent du PC, données sur le Drive, code toujours demandé
+        value: "1"
+      - key: DESK_DRIVE_FOLDER      # dossier Drive de la V1 (LU seulement)
+        value: Desk Trading
+      # mêmes valeurs que pour la V1 (déjà en place sur le service) :
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: DESK_DRIVE_REFRESH_TOKEN
+        sync: false
+      - key: DESK_DRIVE_OWNER
+        sync: false
+      - key: DESK_AGENT_TOKEN_BAPTISTE
+        sync: false
+      - key: DESK_AGENT_TOKEN_TIM
+        sync: false

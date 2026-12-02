@@ -1,0 +1,42 @@
+# Besoins du Desk V2
+
+Liste vivante : Baptiste et Tim expliquent, Claude note ici et tient l'état à jour.
+État : 💡 idée · ✅ validé (à faire) · ⏳ en cours · ✔️ fait · ❌ abandonné
+
+## Déjà en place
+| # | Besoin | État |
+|---|---|---|
+| 0 | Se connecter à MT5 en lecture seule, voir compte, positions ouvertes et transactions récentes | ✔️ |
+| 1 | Interface style « Verre » (choix de Baptiste) : bleu nuit, cartes translucides, accent bleu → violet, menu latéral. Thème sombre uniquement, pas de thème clair | ✔️ |
+| 2 | Dashboard : équité, P&L du jour (fermé + flottant), drawdown depuis le plus haut (anneau, limite `drawdown_max_pct`), marge libre, courbe d'équité (1J/1S/1M/3M/Tout), derniers trades, positions ouvertes | ⏳ à valider sur le vrai MT5 |
+
+## À faire
+| # | Besoin | Pourquoi | État |
+|---|---|---|---|
+| 5 | Courbe d'équité qui part de 0 = capital de départ (10 000 $) : elle montre le gain cumulé, sans les dépôts/retraits. Capital = `capital_initial` dans config.json, sinon 1er dépôt lu dans MT5 | Demande de Baptiste | ⏳ à valider sur le vrai MT5 |
+| 6 | Page Backtest : import des backtests de la V1 (bouton « Importer depuis la V1 », relit `Desk Trading/profils/baptiste/cockpit.db` en LECTURE SEULE via une copie), R total, nb, réussite, drawdown max, courbe des R cumulés, tableau par paire, liste, filtre charts propres / setup seul | Demande de Baptiste | ⏳ à valider sur le vrai PC |
+| 7 | Onglet Dashboard : notifications, trades en cours, annonces du jour ; Journal = ancien dashboard + calendrier des trades | Demande de Baptiste | ⏳ à valider |
+| 8 | Onglets Calendrier, Danger news, Rollover refaits à l'identique de la V1 (lecture seule des bases V1 `Desk Trading/marche/*.db`) | Demande de Baptiste | ⏳ à valider |
+| 9 | Desk joignable de n'importe quel réseau (téléphone, PC de Tim, 4G via Tailscale) avec code d'accès ; reconnexion auto ; brokers à suffixe | Demande de Baptiste | ⏳ à valider |
+| 10 | Onglet Trading : accès total au compte DÉMO (ouvrir au marché / limite / stop, lots selon risque %, SL/TP, BE, ½, fermer, annuler, tout fermer, journal). Comptes réels bloqués | Demande de Baptiste | ⏳ à valider sur le vrai MT5 démo |
+| 11 | Lecture seule par défaut sur tous les comptes ; clic sur « Lecture seule » + code PIN pour activer les ordres ; prop firms toujours bloquées | Demande de Baptiste | ⏳ à valider |
+| 12 | Extension V2 : OB (rectangle) + Fibo + 8 lignes par setup (OB Fibo classique, OB 1 bougie, OB baissier / toutes couleurs au-dessus et en dessous du 0,618, niveaux 0,618 et 0,5) en M15, H1, H2, H4 ; page Backtest : stats de réaction par zone | Demande de Baptiste | ⏳ à valider sur le vrai TradingView |
+| 13 | Ordre stop annulé automatiquement si le prix touche le bas de l'OB (haut en vente) avant de le déclencher | Demande de Baptiste | ⏳ à valider sur le vrai MT5 démo |
+| 14 | Profils Baptiste / Tim : choix à l'ouverture, comptes MT5 par profil (gérés dans le desk), stats, trading, backtests et réactions séparés | Demande de Baptiste | ⏳ à valider |
+| 15 | Notifications du Dashboard revues (liste de Baptiste) + croix pour supprimer + limite Render comme avant | Demande de Baptiste | ⏳ à valider |
+| 16 | Onglet « Idée de trade » (= ancien Suivi du trade V1) + bouton « Depuis une idée » dans Trading | Demande de Baptiste | ⏳ à valider |
+| 17 | Backtest : sélecteur V1 / V2, fiche par backtest, captures chargées seulement sur demande (bande passante), « Réaction aux niveaux » retirée (→ Labo), liste complète retirée | Demande de Baptiste | ⏳ à valider |
+| 18 | Prise de trade backtest V2 : Infos (+ tous les niveaux, date/heure, session) · Captures (+ graphique pour vérifier) · MM (V1) · PE (chaque niveau déclenché ou pas) · News (V1) · Rollover (V1) | Demande de Baptiste | ⏳ à valider sur le vrai MT5 |
+| 19 | Labo : impact (touché, réaction, profondeur) et gain (déclenché, gagnants, R en PE / PE ON / TP) de chaque OB sur les backtests V2 ; Labo V1 complet recopié puis mis de côté | Demande de Baptiste | ⏳ à valider |
+| 20 | Données de la V2 accessibles sur tous les PC (synchro par le Drive : Desk V2/donnees), backtests V1 ré-importés tout seuls | Demande de Baptiste | ⏳ à valider sur 2 PC |
+| 21 | Desk V2 en ligne à la place de la V1 (Render), MT5 par l'agent local, dépôt GitHub privé séparé | Demande de Baptiste | ⏳ dépôt à créer + bascule Render |
+| 3 | Ajouter les autres pages du menu une par une (Baptiste choisit l'ordre) | Le menu ne montre que le Dashboard pour l'instant | ✅ |
+| 4 | Accueil « Bonjour <prénom> » : réglage `prenom` dans config.json (Baptiste par défaut), pas encore testé pour Tim | Desk partagé à deux | 💡 |
+
+## Idées pour plus tard (après la phase 1)
+| Besoin | Phase |
+|---|---|
+| Alertes (niveaux, plus hauts / plus bas, liquidité, news, limites FTMO) sur Telegram, pour remplacer TradingView | après la lecture seule |
+| Hébergement en ligne (Render) | 2 |
+| MT5 24h/24 sur un VPS Windows | 3 |
+| Ordres sur comptes réels / FTMO (code PIN, risque max, limites FTMO, arrêt d'urgence) — accord de Tim ET Baptiste | 4 |

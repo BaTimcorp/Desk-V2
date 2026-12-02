@@ -1,0 +1,1537 @@
+# -*- coding: utf-8 -*-
+"""Desk V2 (local) — serveur FastAPI. Lance-le avec lancer.bat, puis http://localhost:8800
+
+Phase 1 : tout vient de MT5, en lecture seule (voir CLAUDE.md).
+"""
+import calendar
+import contextvars
+import json
+from datetime import datetime, timedelta
+import time
+from pathlib import Path
+from urllib.parse import parse_qs
+
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+
+from . import stockage
+if stockage.EN_LIGNE:                    # desk en ligne : faux module MetaTrader5 qui passe par l'agent du PC (AVANT mt5_source)
+    from . import distant
+    distant.install()
+from . import acces, annonces, calculs, captures, fiche_bt, idees, import_v1, marche, mt5_source, notifs, ordres, reactions, surveillance, synchro
+
+ICI = Path(__file__).resolve().parent
+RACINE = ICI.parent
+
+app = FastAPI(title="Desk V2")
+
+# version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
+VERSION = "2026-12-02 12:00"
+
+
+@app.on_event("startup")
+def _au_demarrage():
+    """Annulation auto des ordres stop (surveillance.py) : tourne en fond tant que le desk est lancé.
+    En ligne : données récupérées sur le Drive d'abord (en_ligne.py), pas d'annulation auto (aucun ordre en ligne)."""
+    if stockage.EN_LIGNE:
+        from . import en_ligne
+        en_ligne.preparer()
+    stockage.connexion().close()                 # crée les tables si besoin
+    if not stockage.EN_LIGNE:
+        surveillance.demarrer(config)
+    _rattrapage_bt()                             # phases / MM des backtests V2 calculés en fond s'il en manque
+    synchro.demarrer(RACINE, config, profils)    # données partagées entre les PC via le Drive (Desk V2/donnees)
+
+
+@app.on_event("shutdown")
+def _a_l_arret():
+    if stockage.EN_LIGNE:
+        from . import en_ligne
+        en_ligne.arreter()
+
+
+def config():
+    f = RACINE / "config.json"
+    if stockage.EN_LIGNE:                # en ligne : la config envoyée par le PC (en_ligne.py), sinon l'exemple
+        f = stockage.DOSSIER / "config.json"
+    if not f.exists():
+        f = RACINE / "config.exemple.json"
+    return json.loads(f.read_text(encoding="utf-8"))
+
+
+# ---------------------------------------------------------------- profils (Baptiste / Tim) et leurs comptes
+# Chaque compte de config.json a un « profil ». La page envoie ?profil=… à chaque appel (choix fait à l'ouverture).
+_PROFIL = contextvars.ContextVar("profil", default="")
+
+
+def profils(c=None):
+    """[{id, prenom, profil_v1}] : config.json « profils », sinon Baptiste + Tim."""
+    c = c or config()
+    ps = c.get("profils") or [{"id": "baptiste", "prenom": c.get("prenom") or "Baptiste"}, {"id": "tim", "prenom": "Tim"}]
+    return [{"id": str(x["id"]).lower(), "prenom": x.get("prenom") or str(x["id"]).capitalize(),
+             "profil_v1": (x.get("profil_v1") or x["id"]).lower()} for x in ps]
+
+
+def profil_actif(c=None):
+    ps = profils(c)
+    v = (_PROFIL.get() or "").lower()
+    return next((x for x in ps if x["id"] == v), ps[0])
+
+
+if stockage.EN_LIGNE:
+    from . import en_ligne, profils_distants
+    profils_distants.COURANT = lambda: profil_actif()["id"]
+    app.include_router(distant.router)
+    app.include_router(en_ligne.router)
+
+
+def comptes_du_profil(pid, c=None):
+    c = c or config()
+    premier = profils(c)[0]["id"]
+    return [x for x in c.get("comptes") or [] if (x.get("profil") or premier).lower() == pid]
+
+
+def _compte(nom=None):
+    c = config()
+    if nom:
+        x = next((x for x in c.get("comptes") or [] if x.get("nom") == nom), None)
+        if x is None:
+            raise HTTPException(404, f"Compte inconnu : {nom}")
+        return x
+    p = profil_actif(c)
+    lst = comptes_du_profil(p["id"], c)
+    if not lst:
+        raise HTTPException(400, f"Aucun compte MT5 pour {p['prenom']} : ajoute-le avec « Comptes » en bas à gauche")
+    return lst[0]
+
+
+def _mt5(fn, compte=None, *args, **kwargs):
+    """Appelle MT5 sur le bon compte ; renvoie une erreur lisible au lieu d'un plantage."""
+    if not mt5_source.disponible():
+        raise HTTPException(503, "MT5 indisponible : le desk V2 doit tourner sous Windows avec MetaTrader 5 installé")
+    try:
+        mt5_source.utiliser_compte(_compte(compte))
+        return fn(*args, **kwargs)
+    except HTTPException:
+        raise
+    except PermissionError as e:
+        raise HTTPException(502, str(e))
+    except Exception as e:                      # lien MT5 cassé (MT5 relancé, veille, réseau) : on se rebranchera
+        mt5_source.oublier()
+        raise HTTPException(502, str(e) or "MT5 ne répond pas")
+
+
+# ---------------------------------------------------------------- accès depuis un autre appareil (acces.py)
+@app.middleware("http")
+async def profil_de_la_requete(request: Request, call_next):
+    jeton = _PROFIL.set(request.query_params.get("profil", ""))
+    try:
+        return await call_next(request)
+    finally:
+        _PROFIL.reset(jeton)
+
+
+@app.middleware("http")
+async def garde(request: Request, call_next):
+    """Sur le PC : libre. Ailleurs (téléphone, Tim, 4G via Tailscale) : code d'accès une fois par appareil."""
+    ip = request.client.host if request.client else ""
+    chemin = request.url.path
+    if chemin == "/healthz" or (stockage.EN_LIGNE and (chemin == "/api/agent/ping" or chemin.startswith("/api/synchro/"))):
+        return await call_next(request)          # contrôle propre à chaque route (jeton d'agent, code d'accès)
+    if (acces.local(ip) or request.url.path == "/connexion"
+            or acces.cookie_ok(request.cookies.get(acces.COOKIE))):
+        return await call_next(request)
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"detail": "Code d'accès requis", "connexion": True}, 401)
+    return RedirectResponse("/connexion", 303)
+
+
+@app.get("/healthz")
+def sante():
+    return {"ok": True, "version": VERSION, "en_ligne": stockage.EN_LIGNE}
+
+
+@app.get("/connexion")
+def connexion_page():
+    return HTMLResponse(acces.page(), headers={"Cache-Control": "no-store"})
+
+
+@app.post("/connexion")
+async def connexion(request: Request):
+    ip = request.client.host if request.client else ""
+    saisi = (parse_qs((await request.body()).decode("utf-8", "replace")).get("code") or [""])[0]
+    jeton = acces.essayer(ip, saisi)
+    if not jeton:
+        msg = ("Trop d'essais : réessaie dans 15 minutes." if acces.bloque(ip) else "Code faux.")
+        return HTMLResponse(acces.page(msg), 401)
+    r = RedirectResponse("/", 303)
+    r.set_cookie(acces.COOKIE, jeton, max_age=90 * 86400, httponly=True, samesite="lax")
+    return r
+
+
+@app.get("/")
+def accueil():
+    return FileResponse(ICI / "static" / "index.html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/lightweight-charts.js")
+def lib_graphique():
+    """Bibliothèque du graphique des bougies (Lightweight Charts 4.1.3, licence Apache 2.0), servie par le desk :
+    pas besoin d'internet, et le navigateur la garde en cache."""
+    return FileResponse(ICI / "static" / "lightweight-charts.js", media_type="application/javascript",
+                        headers={"Cache-Control": "public, max-age=2592000"})
+
+
+@app.get("/api/profil")
+def profil():
+    """Profils (Baptiste, Tim) avec leurs comptes, profil actif, version du code."""
+    c = config()
+    ps = [{**x, "comptes": [y.get("nom") for y in comptes_du_profil(x["id"], c)]} for x in profils(c)]
+    a = profil_actif(c)
+    return {"profils": ps, "profil": a["id"], "prenom": a["prenom"],
+            "comptes": next(x["comptes"] for x in ps if x["id"] == a["id"]), "version": VERSION}
+
+
+@app.get("/api/comptes")
+def comptes():
+    return [x.get("nom") for x in comptes_du_profil(profil_actif()["id"])]
+
+
+# ---------------------------------------------------------------- gestion des comptes (écrit config.json)
+class CompteForm(BaseModel):
+    ancien_nom: str | None = None    # renommage / modification d'un compte existant
+    nom: str
+    profil: str
+    login: int | None = None
+    terminal: str | None = ""
+    capital_initial: float | None = None
+    propfirm: bool = False
+
+
+def _ecrire_config(c):
+    if stockage.EN_LIGNE:
+        raise HTTPException(400, "Les comptes se modifient depuis le desk du PC (lancer.bat) : le desk en ligne reçoit sa config du PC")
+    if not c.get("profils"):
+        c["profils"] = [{"id": x["id"], "prenom": x["prenom"]} for x in profils(c)]
+    (RACINE / "config.json").write_text(json.dumps(c, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+@app.get("/api/gestion/comptes")
+def gestion_comptes():
+    c = config()
+    return {"profils": profils(c), "comptes": [{**x, "profil": (x.get("profil") or profils(c)[0]["id"])}
+                                               for x in c.get("comptes") or []]}
+
+
+@app.post("/api/gestion/comptes")
+def gestion_compte_enregistrer(f: CompteForm):
+    """Ajoute ou modifie un compte MT5 (jamais de mot de passe : MT5 garde la connexion)."""
+    c = config()
+    nom = f.nom.strip()
+    if not nom:
+        raise HTTPException(400, "Donne un nom au compte")
+    if f.profil not in [x["id"] for x in profils(c)]:
+        raise HTTPException(400, "Profil inconnu")
+    comptes = c.get("comptes") or []
+    if any(x.get("nom") == nom for x in comptes) and nom != (f.ancien_nom or ""):
+        raise HTTPException(400, f"Un compte s'appelle déjà « {nom} »")
+    nouveau = {"nom": nom, "profil": f.profil, "terminal": (f.terminal or "").strip(), "login": f.login or 0,
+               "capital_initial": f.capital_initial or None}
+    if f.propfirm:
+        nouveau["propfirm"] = True
+    i = next((k for k, x in enumerate(comptes) if x.get("nom") == (f.ancien_nom or nom)), None)
+    if i is None:
+        comptes.append(nouveau)
+    else:
+        comptes[i] = {**{k: v for k, v in comptes[i].items() if k not in ("propfirm",)}, **nouveau}
+    c["comptes"] = comptes
+    _ecrire_config(c)
+    mt5_source.oublier()                       # chemin / login changés : on se rebranchera proprement
+    _cache_depots.clear()
+    return {"ok": True}
+
+
+@app.delete("/api/gestion/comptes")
+def gestion_compte_supprimer(nom: str):
+    c = config()
+    avant = len(c.get("comptes") or [])
+    c["comptes"] = [x for x in c.get("comptes") or [] if x.get("nom") != nom]
+    if len(c["comptes"]) == avant:
+        raise HTTPException(404, f"Compte inconnu : {nom}")
+    _ecrire_config(c)
+    mt5_source.oublier()
+    return {"ok": True}
+
+
+@app.get("/api/etat")
+def etat(request: Request, compte: str = None):
+    if mt5_source.disponible():
+        try:
+            mt5_source.utiliser_compte(_compte(compte))
+        except Exception as e:
+            return {**mt5_source.etat(), "erreur": str(getattr(e, "detail", e))}
+        out = mt5_source.etat()
+        try:
+            st = ordres.statut(_compte(compte), _debloque(request))
+            out.update(type_compte=st.get("type_compte"), propfirm=st.get("propfirm"),
+                       ordres_possibles=st.get("autorise"), ordres=st.get("actif"), raison_ordres=st.get("raison"))
+        except Exception:
+            pass
+        if stockage.EN_LIGNE:                    # desk en ligne : jamais d'ordre (lecture seule, MT5 via l'agent du PC)
+            out.update(ordres_possibles=False, ordres=False,
+                       raison_ordres="Desk en ligne : lecture seule. Les ordres se passent depuis le desk du PC (lancer.bat).")
+        return out
+    return mt5_source.etat()
+
+
+@app.get("/api/compte")
+def compte_info(compte: str = None):
+    return _mt5(mt5_source.compte, compte)
+
+
+@app.get("/api/positions")
+def positions(compte: str = None):
+    return _mt5(mt5_source.positions, compte)
+
+
+@app.get("/api/historique")
+def historique(compte: str = None, jours: int = 30):
+    return _mt5(mt5_source.historique, compte, max(1, min(jours, 3650)))
+
+
+@app.get("/api/bougies")
+def bougies(symbole: str, tf: str = "M5", n: int = 500, compte: str = None):
+    return _mt5(mt5_source.bougies, compte, symbole, tf, max(1, min(n, 100000)))
+
+
+@app.get("/api/symboles")
+def symboles(compte: str = None):
+    return _mt5(mt5_source.symboles, compte)
+
+
+_cache_depots = {}   # nom du compte -> (heure, total des dépôts, premier dépôt)
+
+
+def _depots(nom):
+    """Dépôts / retraits sur tout l'historique (lu au plus toutes les 10 min : c'est lourd et ça bouge peu)."""
+    c = _cache_depots.get(nom)
+    if c and time.time() - c[0] < 600:
+        return c[1], c[2]
+    total, premier = calculs.depots(mt5_source.historique(3650))
+    _cache_depots[nom] = (time.time(), total, premier)
+    return total, premier
+
+
+@app.get("/api/dashboard")
+def dashboard(compte: str = None, jours: int = 30):
+    """Tout le Dashboard en un appel : chiffres clés, courbe, positions, derniers trades (calculs.py)."""
+    jours = max(1, min(jours, 3650))
+    c = _compte(compte)
+
+    def lire():
+        return (mt5_source.compte(), mt5_source.positions(), mt5_source.historique(jours),
+                mt5_source.decalage_serveur(), _depots(c.get("nom")))
+
+    info, pos, deals, dec, (total_depots, premier_depot) = _mt5(lire, compte)
+    if info is None:
+        mt5_source.oublier()
+        raise HTTPException(502, "MT5 ne renvoie pas les infos du compte (terminal déconnecté ?) : nouvel essai dans 5 s")
+    limite = c.get("drawdown_max_pct") or config().get("drawdown_max_pct") or 10
+    # capital de départ (le « 0 » de la courbe) : config.json, sinon le 1er dépôt lu dans MT5, sinon 10 000
+    capital = float(c.get("capital_initial") or premier_depot or 10000)
+    return calculs.dashboard(info, pos, deals, dec or 0, jours, capital, total_depots, float(limite))
+
+
+@app.get("/api/annonces")
+def annonces_semaine(forcer: bool = False):
+    """Annonces économiques de cette semaine et de la suivante (Forex Factory + Investing, 8 devises)."""
+    data, erreur = annonces.semaine(forcer)
+    return {"annonces": data, "erreur": erreur, "source": annonces.source()}
+
+
+@app.get("/api/notifications")
+def notifications(compte: str = None):
+    """Notifications du Dashboard (liste et règles : notifs.py). Celles supprimées avec la croix sont retirées."""
+    data, _ = annonces.semaine()
+    cfg, p = config(), profil_actif()
+    try:
+        c = _compte(compte)
+    except HTTPException as e:                    # profil sans compte MT5 : seulement ce qui ne dépend pas de MT5
+        return [{"niveau": "info", "cle": "aucun-compte", "titre": str(e.detail), "detail": ""}]
+    d = mt5 = err = None
+    try:
+        d = dashboard(compte, 30)
+        mt5 = _mt5(notifs.lire_mt5, compte, c)
+    except HTTPException as e:
+        err = str(e.detail)
+    _marche()
+    caches = notifs.masquees(p["id"])
+    return [n for n in notifs.construire(d, data, c, cfg, RACINE, p, mt5, err) if n["cle"] not in caches]
+
+
+class Masque(BaseModel):
+    cle: str
+
+
+@app.post("/api/notifications/masquer")
+def notifications_masquer(m: Masque):
+    """Croix sur une notification : elle ne revient plus (une nouvelle situation = une nouvelle notification)."""
+    notifs.masquer(profil_actif()["id"], m.cle)
+    return {"ok": True}
+
+
+@app.get("/api/journal/trades")
+def journal_trades(compte: str = None, jours: int = 45):
+    """Trades fermés (1 ligne par position) des `jours` derniers jours : sert au calendrier du Journal."""
+    jours = max(1, min(jours, 3650))
+    c = _compte(compte)
+
+    def lire():
+        return (mt5_source.compte(), mt5_source.historique(jours), mt5_source.decalage_serveur(),
+                _depots(c.get("nom")))
+
+    info, deals, dec, (_, premier) = _mt5(lire, compte)
+    capital = float(c.get("capital_initial") or premier or 10000)
+    return {"devise": (info or {}).get("currency") or "", "capital": capital,
+            "trades": calculs.trades_fermes(deals, dec or 0)}
+
+
+# ---------------------------------------------------------------- Backtests (importés de la V1)
+
+@app.get("/api/synchro")
+def synchro_etat():
+    """État de la synchronisation entre les PC (synchro.py) ; en ligne, + la sauvegarde sur le Drive (en_ligne.py)."""
+    if stockage.EN_LIGNE:
+        from . import en_ligne
+        return {**synchro.ETAT, "en_ligne": en_ligne.statut()}
+    return synchro.ETAT
+
+
+@app.post("/api/synchro")
+def synchro_maintenant():
+    """Synchronise tout de suite (sans attendre le tour de fond d'une minute)."""
+    try:
+        recus = synchro.tour(Path(config().get("dossier_donnees") or (RACINE / "donnees")))
+    except Exception as e:
+        raise HTTPException(500, f"Synchronisation impossible : {e}")
+    return {**synchro.ETAT, "recus_ce_tour": recus}
+
+
+@app.post("/api/backtests/import")
+def backtests_import():
+    """Relit la base de la V1 (copie, lecture seule) et met à jour les backtests de la V2."""
+    try:
+        return import_v1.importer(config(), RACINE, profil_actif()["profil_v1"])
+    except (FileNotFoundError, ValueError) as e:
+        raise HTTPException(404, str(e))
+    except Exception as e:                                  # base illisible, copie impossible…
+        raise HTTPException(500, f"Import impossible : {e}")
+
+
+def _sources_bt(source="tout"):
+    """Sources des backtests du profil actif : v1 (importés de la V1), v2 (pris dans la V2) ou les deux."""
+    p = profil_actif()
+    v1, v2 = f"v1:{p['profil_v1']}", f"v2:{p['id']}"
+    return [v1] if source == "v1" else [v2] if source == "v2" else [v1, v2]
+
+
+@app.get("/api/backtests")
+def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source: str = "tout"):
+    """Backtests + chiffres clés.
+    source = v1 | v2 | tout ; propres = tous | propres (chart propre) | setup (setup seul) ;
+    annees = « 2025,2026 » (vide = toutes) ; symbole = une paire (page d'un actif), vide = tous."""
+    pv1 = profil_actif()["profil_v1"]
+    srcs = _sources_bt(source)
+    db = stockage.connexion()
+    try:
+        cond, par = [f"source IN ({','.join('?' * len(srcs))})"], list(srcs)   # backtests du profil choisi seulement
+        if propres == "propres":
+            cond.append("COALESCE(propre,1)=1")
+        elif propres == "setup":
+            cond.append("propre=0")
+        if symbole:
+            cond.append("symbole=?"); par.append(symbole.upper())
+        lignes = [dict(r) for r in db.execute(
+            "SELECT id, source, symbole, sens, ouvert, ferme, entree, stop, tp, sortie, r, propre, mm, note FROM backtests"
+            + (" WHERE " + " AND ".join(cond) if cond else "") + " ORDER BY ouvert", par)]
+        meta = (db.execute("SELECT valeur FROM meta WHERE cle=?", (f"import_v1:{pv1}",)).fetchone()
+                or (db.execute("SELECT valeur FROM meta WHERE cle='import_v1'").fetchone() if pv1 == profils()[0]["profil_v1"] else None))
+    finally:
+        db.close()
+    toutes = sorted({(b["ouvert"] or "")[:4] for b in lignes if b["ouvert"]})
+    choix = {a for a in annees.split(",") if a}
+    if choix:
+        lignes = [b for b in lignes if (b["ouvert"] or "")[:4] in choix]
+    st = calculs.stats_backtests(lignes)
+    for b in lignes:
+        b.pop("mm", None)
+    for b in lignes:
+        b["v"] = (b.pop("source") or "v1")[:2]           # v1 | v2 (pastille dans les listes)
+    return {**st, "toutes_annees": toutes, "import": json.loads(meta[0]) if meta else None,
+            "liste": list(reversed(lignes))}
+
+
+def _backtest(bid):
+    """Un backtest du profil actif (jamais celui de l'autre profil)."""
+    db = stockage.connexion()
+    try:
+        r = db.execute("SELECT * FROM backtests WHERE id=?", (bid,)).fetchone()
+    finally:
+        db.close()
+    if not r or r["source"] not in _sources_bt():
+        raise HTTPException(404, "Backtest introuvable")
+    return dict(r)
+
+
+@app.get("/api/backtests/{bid:int}")
+def backtest_fiche(bid: int):
+    """Fiche d'un backtest : niveaux, résultat, money management, raisons, note, et la LISTE des captures
+    (sans les images : elles ne partent que sur « Charger les captures »)."""
+    b = _backtest(bid)
+    try:
+        brut = json.loads(b.get("brut") or "{}")
+    except ValueError:
+        brut = {}
+    try:
+        mm = json.loads(b.get("mm") or "{}")
+    except ValueError:
+        mm = {}
+    try:
+        raisons = json.loads(b.get("raisons") or "[]")
+    except ValueError:
+        raisons = [b["raisons"]] if b.get("raisons") else []
+    modes = [{"cle": k, "nom": calculs.MM_LABEL.get(k, k), "r": v.get("r"), "dur": v.get("dur"),
+              "why": v.get("why"), "why_at": v.get("why_at")}
+             for k, v in (mm.items() if isinstance(mm, dict) else ()) if isinstance(v, dict)]
+    ordre = list(calculs.MM_LABEL)
+    modes.sort(key=lambda m: ordre.index(m["cle"]) if m["cle"] in ordre else 99)
+    rr_tp = (round(abs(b["tp"] - b["entree"]) / abs(b["entree"] - b["stop"]), 2)
+             if (b.get("tp") and b.get("entree") and b.get("stop") and b["entree"] != b["stop"]) else None)
+    extra = {k: brut.get(k) for k in ("session", "confidence", "emotion", "risk_pct", "timeframe", "setup")
+             if brut.get(k) not in (None, "")}
+    v2 = {k: brut.get(k) for k in ("niveaux", "fibo", "ob", "ut", "symbole_mt5", "session", "phases")} if (b["source"] or "").startswith("v2:") else {}
+    return {**v2, "id": b["id"], "v": (b["source"] or "v1")[:2], "symbole": b["symbole"], "sens": b["sens"], "mm": mm,
+            "ouvert": b["ouvert"], "ferme": b["ferme"], "entree": b["entree"], "stop": b["stop"], "tp": b["tp"],
+            "sortie": b["sortie"], "r": b["r"], "rr_tp": rr_tp, "propre": b["propre"],
+            "raisons": raisons if isinstance(raisons, list) else [str(raisons)], "note": b.get("note") or "",
+            "modes": modes, "extra": extra, "captures": captures.liste(b, RACINE)}
+
+
+@app.get("/api/backtests/{bid:int}/capture/{cle}")
+def backtest_capture(bid: int, cle: str, v: str = ""):
+    """UNE image, en vrai fichier image. L'adresse contient l'empreinte (v) : le navigateur la garde en cache
+    pour toujours et ne la retélécharge pas."""
+    b = _backtest(bid)
+    try:
+        octets, typ = captures.image(b, cle, RACINE)
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(415, str(e))
+    from fastapi.responses import Response
+    return Response(octets, media_type=typ, headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+# ---------------------------------------------------------------- Prise de trade BACKTEST (V2) : fiche_bt.py
+class BtForm(BaseModel):
+    symbole: str                    # symbole MT5 (EURUSD.r…) ; la base garde le nom nu (EURUSD) pour les stats
+    entree: float
+    stop: float
+    tp: float | None = None
+    ouvert: str                     # heure de PARIS « 2026-11-20T09:30 »
+    niveaux: list = []              # zones de l'extension (OB, 0,618, 0,5…)
+    fibo: dict | None = None
+    ob: dict | None = None
+    ut: str = ""
+    session: str = ""
+    mm: dict | None = None          # money management (onglet MM)
+    propre: int | None = None       # « Je l'aurais pris ? » 1 = chart propre, 0 = juste le setup
+    raisons: list = []              # raisons « setup seul »
+    phases: dict | None = None      # impulsion / correction / réaction (fiche_bt.phases)
+    reactions: dict | None = None   # réaction aux niveaux (fiche_bt.reactions_bt), source « Backtests V2 » du Labo
+    pe: list | None = None          # PE de chaque niveau (fiche_bt.pe_niveaux) : déclenché ou pas, R — pour le Labo
+
+
+def _bt_dict(f):
+    sens = "long" if f.stop < f.entree else "short"
+    return {"symbole": f.symbole, "sens": sens, "entree": f.entree, "stop": f.stop, "tp": f.tp, "ouvert": f.ouvert[:16]}
+
+
+def _verif_bt(f):
+    if f.entree == f.stop:
+        raise HTTPException(400, "L'entrée et le stop doivent être différents")
+    try:
+        datetime.fromisoformat(f.ouvert)
+    except ValueError:
+        raise HTTPException(400, "Date / heure d'entrée invalide")
+    sens = "long" if f.stop < f.entree else "short"
+    if f.tp is not None and (f.tp - f.entree) * (1 if sens == "long" else -1) <= 0:
+        raise HTTPException(400, "Le TP est du mauvais côté de l'entrée")
+
+
+def _r_du_mm(mm):
+    for k in ("TP_ON", "PERR_ON", "PERR"):
+        v = (mm or {}).get(k) or {}
+        if isinstance(v.get("r"), (int, float)):
+            return v["r"]
+    return None
+
+
+def _ecrire_bt(f, bid=None):
+    _verif_bt(f)
+    p = profil_actif()
+    b = _bt_dict(f)
+    brut = {"niveaux": f.niveaux or [], "fibo": f.fibo, "ob": f.ob, "ut": f.ut, "session": f.session, "phases": f.phases,
+            "reactions": f.reactions, "pe": f.pe, "symbole_mt5": f.symbole, "pris_dans": "v2"}
+    mm = f.mm or {}
+    raisons = [str(x)[:80] for x in (f.raisons or []) if str(x).strip()] if f.propre == 0 else []
+    vals = (annonces.symbole_base(f.symbole), b["sens"], b["ouvert"], f.entree, f.stop, f.tp, _r_du_mm(mm),
+            json.dumps(mm, ensure_ascii=False), f.propre, json.dumps(brut, ensure_ascii=False),
+            json.dumps(raisons, ensure_ascii=False))
+    db = stockage.connexion()
+    try:
+        with db:
+            if bid is None:
+                n = db.execute("SELECT COALESCE(MAX(source_id),0)+1 FROM backtests WHERE source=?", (f"v2:{p['id']}",)).fetchone()[0]
+                cur = db.execute("INSERT INTO backtests(source, source_id, symbole, sens, ouvert, entree, stop, tp, r, mm, propre, brut, "
+                                 "raisons, importe_le) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                 (f"v2:{p['id']}", n) + vals + (datetime.now().isoformat(timespec="seconds"),))
+                bid = cur.lastrowid
+            else:
+                db.execute("UPDATE backtests SET symbole=?, sens=?, ouvert=?, entree=?, stop=?, tp=?, r=?, mm=?, propre=?, brut=?, "
+                           "raisons=? WHERE id=? AND source=?", vals + (bid, f"v2:{p['id']}"))
+    finally:
+        db.close()
+    return bid
+
+
+def _bt_v2(bid):
+    b = _backtest(bid)
+    if not (b["source"] or "").startswith("v2:"):
+        raise HTTPException(403, "Les backtests de la V1 sont en lecture seule")
+    return b
+
+
+def _completer_bt(f, compte=None):
+    """Avant d'enregistrer : le DESK calcule lui-même les phases (par OB) et le MM s'il manque — les données sont
+    toujours là, même si la page n'a pas fait le calcul. Si MT5 / les bougies manquent : enregistré quand même,
+    le rattrapage de fond (_rattrapage_bt) recalculera plus tard."""
+    try:
+        d = _calcul_bt(BtCalcul(**f.model_dump()), compte)
+    except Exception:
+        return False
+    f.phases = d.get("phases")
+    f.reactions = d.get("reactions")
+    f.pe = d.get("pe")
+    if not f.mm or _r_du_mm(f.mm) is None:
+        f.mm = d.get("management") or f.mm
+    return True
+
+
+@app.post("/api/bt")
+def bt_creer(f: BtForm, compte: str = None):
+    calcule = _completer_bt(f, compte)
+    return {"ok": True, "id": _ecrire_bt(f), "calcule": calcule}
+
+
+@app.put("/api/bt/{bid:int}")
+def bt_modifier(bid: int, f: BtForm, compte: str = None):
+    _bt_v2(bid)
+    calcule = _completer_bt(f, compte)
+    _ecrire_bt(f, bid)
+    return {"ok": True, "id": bid, "calcule": calcule}
+
+
+def _rattrapage_bt():
+    """Fil de fond : tout backtest V2 avec un Fibo mais sans phases (ou phases d'une ancienne version), ou sans
+    résultat, est recalculé automatiquement (au démarrage puis toutes les 20 min). Rien n'est touché côté V1."""
+    import threading
+
+    def tour():
+        db = stockage.connexion()
+        try:
+            rows = [dict(r) for r in db.execute("SELECT * FROM backtests WHERE source LIKE 'v2:%'")]
+        finally:
+            db.close()
+        for r in rows:
+            try:
+                brut = json.loads(r.get("brut") or "{}")
+            except ValueError:
+                continue
+            ph = brut.get("phases") or {}
+            rx = brut.get("reactions") or {}
+            if not brut.get("fibo") or (ph.get("version") == 7 and r.get("r") is not None
+                                        and rx.get("version") == fiche_bt.VERSION_REACTIONS and rx.get("fini")
+                                        and brut.get("pe") is not None):
+                continue
+            jeton = _PROFIL.set(r["source"][3:])
+            try:
+                f = BtForm(symbole=brut.get("symbole_mt5") or r["symbole"], entree=r["entree"], stop=r["stop"], tp=r["tp"],
+                           ouvert=r["ouvert"], niveaux=brut.get("niveaux") or [], fibo=brut.get("fibo"), ob=brut.get("ob"),
+                           ut=brut.get("ut") or "", session=brut.get("session") or "", propre=r["propre"],
+                           raisons=json.loads(r["raisons"] or "[]") if (r.get("raisons") or "").startswith("[") else [],
+                           mm=json.loads(r["mm"] or "{}") if r.get("mm") else None)
+                if _completer_bt(f):
+                    _ecrire_bt(f, r["id"])
+            except Exception as e:
+                print(f"[rattrapage backtests] #{r['id']} : {e}")
+            finally:
+                _PROFIL.reset(jeton)
+
+    def boucle():
+        time.sleep(60)
+        while True:
+            try:
+                tour()
+            except Exception as e:
+                print(f"[rattrapage backtests] {e}")
+            time.sleep(20 * 60)
+
+    threading.Thread(target=boucle, daemon=True, name="rattrapage-backtests").start()
+
+
+@app.delete("/api/bt/{bid:int}")
+def bt_supprimer(bid: int):
+    _bt_v2(bid)
+    db = stockage.connexion()
+    try:
+        caps = [r["empreinte"] for r in db.execute("SELECT empreinte FROM captures WHERE backtest_id=?", (bid,))]
+        with db:
+            db.execute("DELETE FROM captures WHERE backtest_id=?", (bid,))
+            db.execute("DELETE FROM backtests WHERE id=?", (bid,))
+    finally:
+        db.close()
+    return {"ok": True, "captures": len(caps)}
+
+
+class Capture(BaseModel):
+    data: str                       # image en data URL (extension TradingView, Ctrl+V, fichier)
+    cle: str = ""                   # vide = capture suivante (shot_N)
+
+
+@app.post("/api/bt/{bid:int}/captures")
+def bt_capture_ajout(bid: int, c: Capture):
+    _bt_v2(bid)
+    import hashlib
+    try:
+        octets, typ = captures._data_url(c.data)
+    except Exception:
+        raise HTTPException(415, "Ce n'est pas une image")
+    if typ not in captures.EXT:
+        raise HTTPException(415, f"Type d'image non géré : {typ}")
+    h = hashlib.sha256(octets).hexdigest()[:40]
+    dossier = stockage.DOSSIER / "captures"
+    dossier.mkdir(parents=True, exist_ok=True)
+    f = dossier / f"{h}.{captures.EXT[typ]}"
+    if not f.exists():
+        f.write_bytes(octets)
+    db = stockage.connexion()
+    try:
+        if db.execute("SELECT 1 FROM captures WHERE backtest_id=? AND empreinte=?", (bid, h)).fetchone():
+            return {"ok": True, "doublon": True}
+        cle = c.cle
+        if not cle:
+            nums = [int(r["cle"][5:]) for r in db.execute("SELECT cle FROM captures WHERE backtest_id=? AND cle LIKE 'shot_%'", (bid,))
+                    if r["cle"][5:].isdigit()]
+            cle = f"shot_{max(nums, default=0) + 1}"
+        with db:
+            db.execute("INSERT OR REPLACE INTO captures(backtest_id, cle, empreinte, type) VALUES (?,?,?,?)", (bid, cle, h, typ))
+    finally:
+        db.close()
+    return {"ok": True, "cle": cle, "v": h}
+
+
+@app.delete("/api/bt/{bid:int}/captures/{cle}")
+def bt_capture_retrait(bid: int, cle: str):
+    _bt_v2(bid)
+    db = stockage.connexion()
+    try:
+        with db:
+            db.execute("DELETE FROM captures WHERE backtest_id=? AND cle=?", (bid, cle))
+    finally:
+        db.close()
+    return {"ok": True}
+
+
+_BOUGIES = {}            # cache : (symbole, début, fin) -> (heure, bougies) — 10 min, évite de relire MT5 à chaque onglet
+
+
+def _bougies_bt(symbole, debut, fin, compte=None, entree=None):
+    """Bougies pour le MM / PE : M1 de MT5 ; si le broker n'a plus le M1 à cette date (historique court),
+    M5 puis M15 (moins précis, signalé dans la fiche). Renvoie (bougies, unité)."""
+    cle = (symbole, debut.isoformat(), fin.isoformat())
+    hit = _BOUGIES.get(cle)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    e_ts = calendar.timegm((entree or debut).timetuple())
+    bg, ut = [], "M1"
+    pc = fiche_bt.bougies_pc(config(), symbole, debut, fin)          # 1) bougies M1 du PC (HistData), complètes
+    if len(pc) >= 5 and pc[0]["t"] <= e_ts + 900 and pc[-1]["t"] >= min(calendar.timegm(fin.timetuple()), time.time() + 3600) - 3 * 86400:
+        bg = (pc, "M1 du PC")
+        if len(_BOUGIES) > 20:
+            _BOUGIES.clear()
+        _BOUGIES[cle] = (time.time(), bg)
+        return bg
+    for ut in ("M1", "M5", "M15"):                                     # 2) sinon MT5 : M1, puis M5, puis M15
+        lire = lambda s_, tf_, a_, b_, ut=ut: mt5_source.bougies_periode(s_, ut, a_, b_)
+        bg = _mt5(fiche_bt.bougies_m1, compte, lire, symbole, debut, fin)
+        if len(bg) >= 5 and bg[0]["t"] <= e_ts + 900:      # l'historique couvre bien l'entrée
+            break
+    bg = (bg, ut)
+    if len(_BOUGIES) > 20:
+        _BOUGIES.clear()
+    _BOUGIES[cle] = (time.time(), bg)
+    return bg
+
+
+class BtCalcul(BtForm):
+    tf: int = 5
+
+
+@app.post("/api/bt/calcul")
+def bt_calcul(f: BtCalcul, compte: str = None):
+    """MM (8 modes + TP), PE de chaque niveau, 3 phases par OB, prix à 22 h et bougies du graphique — sans rien
+    enregistrer. Marche aussi avant d'enregistrer le backtest."""
+    return _calcul_bt(f, compte)
+
+
+def _calcul_bt(f, compte=None):
+    _verif_bt(f)
+    _marche()
+    fiche_bt.regler_cloture(config())
+    pv1 = profil_actif()["profil_v1"]
+    b = _bt_dict(f)
+    o = datetime.fromisoformat(b["ouvert"])
+    depuis = depuis_pe = o
+    if f.fibo and f.fibo.get("fin") and f.fibo.get("debut"):
+        try:                                        # depuis le 1 du Fibo : l'impulsion fait partie des 3 phases
+            depuis_pe = min(o, marche.paris(float(f.fibo["fin"])))
+            depuis = min(depuis_pe, marche.paris(float(min(f.fibo["debut"], f.fibo["fin"]))))
+        except (TypeError, ValueError):
+            pass
+    bougies, ut_mm = _bougies_bt(f.symbole, depuis - timedelta(minutes=2), o + timedelta(days=8), compte, o)
+    if len(bougies) < 5 or bougies[0]["t"] > calendar.timegm(o.timetuple()) + 900:
+        raise HTTPException(404, f"MT5 n'a pas les bougies de {f.symbole} à cette date ({o:%d/%m/%Y}), ni en M1, ni en M5, ni en M15 : "
+                                 "ouvre ce graphique dans MT5 et fais défiler jusqu'à cette date pour qu'il télécharge l'historique, puis réessaie")
+    news_liste = fiche_bt.news_onglet(f.symbole, b["ouvert"], pv1)["list"]
+    coupes = sorted(datetime.fromisoformat(n["dt"]) for n in news_liste if n["delta_min"] >= 0 and n.get("cut"))
+    e_ts = calendar.timegm(o.timetuple())
+    apres = [c for c in bougies if c["t"] >= e_ts - 120]
+    res = fiche_bt.mm(b, apres, coupes)
+    if res.get("error"):
+        raise HTTPException(400, res["error"])
+    mgmt = res["management"]
+    fiche_bt.nommer_coupes(mgmt, news_liste)
+    pe = fiche_bt.pe_niveaux(b, bougies, coupes, f.niveaux, calendar.timegm(depuis_pe.timetuple()))
+    ph = fiche_bt.phases({**(f.fibo or {}), "symbole": f.symbole}, bougies, f.niveaux, stop=f.stop) if f.fibo else None
+    rx = fiche_bt.reactions_bt({**(f.fibo or {}), "symbole": f.symbole}, bougies, f.niveaux, f.stop, f.ut) if f.fibo else None
+    a_ts = lambda iso: calendar.timegm(datetime.fromisoformat(iso).timetuple()) if iso else None
+    # graphique : les phases de l'OB choisi comme entrée (sinon l'OB classique)
+    sel = None
+    if ph:
+        sel = next((x for x in ph["par_ob"] if abs(x["entree"] - f.entree) < 1e-9), None) or \
+              {"correction": ph["correction"], "reaction": ph["reaction"]}
+    g = fiche_bt.graphique(b, bougies, mgmt, f.tf, f.niveaux,
+                           a_ts(ph["impulsion"]["debut"]) if ph else None,
+                           a_ts(sel["reaction"]["fin"]) if (sel and sel.get("reaction")) else None)
+    if ph:
+        g["phases"] = [{"nom": k, "debut": a_ts(v["debut"]), "fin": a_ts(v["fin"])}
+                       for k, v in (("impulsion", ph["impulsion"]), ("correction", sel["correction"]), ("reaction", sel["reaction"])) if v]
+    return {"management": mgmt, "diag": res.get("diag"), "n_bougies": len(apres), "ut_bougies": ut_mm, "pe": pe,
+            "prix_22h": fiche_bt.prix_22h(b, apres), "phases": ph, "reactions": rx, "graphique": g}
+
+
+class BtNiveaux(BaseModel):
+    symbole: str
+    fibo: dict | None = None
+    ob: dict | None = None
+    zones: list = []
+    bougies: list = []              # bougies M15 de TradingView [[t, o, h, l, c]…] (extension 3.6, graphique en M15)
+
+
+@app.post("/api/bt/niveaux")
+def bt_niveaux(n: BtNiveaux, compte: str = None):
+    """Tous les niveaux d'un setup collé depuis TradingView : zones communes de l'extension (rectangle de l'OB,
+    0,618, 0,5) + OB calculés sur les bougies M15 de MT5 (OB 1 bougie, OB au-dessus / en dessous du 0,618)."""
+    communes = [z for z in n.zones or [] if not z.get("ut")]
+    if not n.fibo or not n.fibo.get("debut") or not n.fibo.get("fin"):
+        return {"niveaux": communes, "m15": False}
+    f = n.fibo
+    # OB Fibo classique = du 1 au 0,618 du Fibo (règle de Baptiste 28/11), plus le rectangle tracé
+    achat = f.get("sens") == "achat"
+    if f.get("n618") is not None and f.get("bas") is not None:
+        communes = [z for z in communes if z.get("cle") != "ob_fibo"]
+        communes.insert(0, {"cle": "ob_fibo", "nom": "OB Fibo classique", "detail": "du 1 au 0,618 du Fibo",
+                            "haut": f["n618"] if achat else f["haut"], "bas": f["bas"] if achat else f["n618"]})
+    # bougies de TradingView (mêmes prix que ton graphique) si l'extension les envoie, sinon celles de MT5
+    tv = [{"t": int(b[0]), "o": float(b[1]), "h": float(b[2]), "l": float(b[3]), "c": float(b[4])}
+          for b in n.bougies or [] if isinstance(b, (list, tuple)) and len(b) >= 5]
+    source = "TradingView"
+    try:
+        if len(tv) >= 5:
+            b15 = tv
+        else:
+            source = "MT5"
+            b15 = _mt5(mt5_source.bougies_periode, compte, n.symbole, "M15", f["debut"] - 24 * 3600, f["fin"] + 900)
+        m15 = reactions.zones_bougies(f, n.ob, b15)
+    except HTTPException:
+        return {"niveaux": communes, "m15": False, "source": ""}
+    for z in m15:
+        z["detail"] = (z.get("detail") or "") + f" · bougies {source}"
+    rang = lambda z: 0 if z.get("cle") == "ob_fibo" else 2 if (z.get("haut") is not None and z.get("haut") == z.get("bas")) else 1
+    return {"niveaux": sorted(communes + m15, key=rang), "m15": True, "source": source}
+
+
+RAISONS_DEFAUT = ["OB trop gros", "OB pas propre", "Mouvement pas impulsif", "Pas de BOS clair",      # = V1
+                  "Liquidité pas prise", "Zone déjà touchée", "Contre la tendance de fond",
+                  "Structure confuse / range", "Stop trop large", "TP trop proche"]
+
+
+def _raisons_base():
+    """TOUTES les raisons connues du profil (demande de Baptiste 29/11 : « toutes, même celles du début ») :
+    liste de base de la V1 + règles auto de la V1 + liste perso de la V1 (copie, lecture seule) + toutes les
+    raisons déjà cochées dans ses backtests (V1 et V2)."""
+    p = profil_actif()
+    out = list(RAISONS_DEFAUT) + ["RR < 1.2", "RR > 2.5", "RR > 2", "Setup trop gros"]
+    copie = stockage.DOSSIER / f"v1_{p['profil_v1']}_copie.db"
+    if copie.exists():
+        import sqlite3
+        try:
+            c = sqlite3.connect(f"file:{copie.as_posix()}?mode=ro", uri=True)
+            try:
+                v = c.execute("SELECT value FROM app_meta WHERE key='skip_reasons'").fetchone()
+                lst = json.loads(v[0]) if v else []
+                out += [str(x) for x in lst if x] if isinstance(lst, list) else []
+                for (sr,) in c.execute("SELECT skip_reasons FROM trades WHERE kind='backtest' AND COALESCE(skip_reasons,'')<>''"):
+                    try:
+                        out += [str(x) for x in json.loads(sr) if x]
+                    except Exception:
+                        pass
+            finally:
+                c.close()
+        except Exception:
+            pass
+    db = stockage.connexion()
+    try:
+        srcs = _sources_bt()
+        for (r,) in db.execute(f"SELECT raisons FROM backtests WHERE source IN ({','.join('?' * len(srcs))}) AND COALESCE(raisons,'')<>''", srcs):
+            try:
+                v = json.loads(r)
+                out += [str(x) for x in (v if isinstance(v, list) else [v]) if x]
+            except Exception:
+                pass
+    finally:
+        db.close()
+    vus, liste = set(), []
+    for x in out:
+        x = x.strip()
+        if x and x.lower() not in vus:
+            vus.add(x.lower())
+            liste.append(x)
+    return liste
+
+
+def _raisons_modifs():
+    """Changements faits dans la V2 : {"ajoutees": [...], "retirees": [...]} (meta raisons:<profil>)."""
+    db = stockage.connexion()
+    try:
+        r = db.execute("SELECT valeur FROM meta WHERE cle=?", (f"raisons:{profil_actif()['id']}",)).fetchone()
+    finally:
+        db.close()
+    try:
+        v = json.loads(r[0]) if r else {}
+    except ValueError:
+        v = {}
+    if isinstance(v, list):                       # ancien format (liste complète) : on la garde comme ajouts
+        v = {"ajoutees": v, "retirees": []}
+    return {"ajoutees": v.get("ajoutees") or [], "retirees": v.get("retirees") or []}
+
+
+def _raisons_profil():
+    m = _raisons_modifs()
+    ret = {x.lower() for x in m["retirees"]}
+    liste = [x for x in _raisons_base() if x.lower() not in ret]
+    for x in m["ajoutees"]:
+        if x.lower() not in {y.lower() for y in liste} and x.lower() not in ret:
+            liste.append(x)
+    return liste
+
+
+class Raisons(BaseModel):
+    raisons: list
+
+
+@app.get("/api/bt/raisons")
+def bt_raisons():
+    return {"raisons": _raisons_profil()}
+
+
+@app.put("/api/bt/raisons")
+def bt_raisons_maj(r: Raisons):
+    """La page envoie la liste voulue ; on garde seulement ce qui change par rapport à la base (ajouts / retraits)."""
+    voulu = []
+    for x in r.raisons:
+        x = str(x).strip()[:80]
+        if x and x.lower() not in {y.lower() for y in voulu}:
+            voulu.append(x)
+    base = _raisons_base()
+    bl, vl = {x.lower() for x in base}, {x.lower() for x in voulu}
+    modifs = {"ajoutees": [x for x in voulu if x.lower() not in bl], "retirees": [x for x in base if x.lower() not in vl]}
+    db = stockage.connexion()
+    try:
+        with db:
+            db.execute("INSERT OR REPLACE INTO meta(cle, valeur) VALUES (?, ?)",
+                       (f"raisons:{profil_actif()['id']}", json.dumps(modifs, ensure_ascii=False)))
+    finally:
+        db.close()
+    return {"raisons": _raisons_profil()}
+
+
+@app.get("/api/bt/news")
+def bt_news(symbole: str, ouvert: str):
+    _marche()
+    return fiche_bt.news_onglet(symbole, ouvert[:16], profil_actif()["profil_v1"])
+
+
+# ---------------------------------------------------------------- Danger news + Rollover (bases de la V1)
+def _marche():
+    marche.configurer(config(), RACINE)
+
+
+def _manque(nom):
+    raise HTTPException(404, f"Base « {nom}.db » introuvable dans {marche._DOSSIER['chemin']} : "
+                             "vérifie que Google Drive synchronise le dossier « Desk Trading/marche ».")
+
+
+def _positions_mt5(compte=None):
+    """Positions MT5 ouvertes (format du Dashboard). Liste vide si MT5 indisponible."""
+    try:
+        return dashboard(compte, 1)["positions"]
+    except HTTPException:
+        return []
+
+
+@app.get("/api/danger/news")
+def danger_news(pair: str = ""):
+    _marche()
+    d = marche.news_danger(pair)
+    return d if d is not None else _manque("news_danger")
+
+
+@app.get("/api/danger/paire")
+def danger_paire(pair: str, hours: int = 72):
+    _marche()
+    hours = max(1, min(hours, 240))
+    return {"pair": pair.upper(), "hours": hours, "upcoming": marche.danger_upcoming(pair.upper(), hours)}
+
+
+@app.get("/api/danger/trades")
+def danger_trades(compte: str = None):
+    _marche()
+    return marche.trades_danger(_positions_mt5(compte))
+
+
+@app.get("/api/danger/verdict")
+def danger_verdict(compte: str = None):
+    _marche()
+    if not marche.base("news_ftmo"):
+        _manque("news_ftmo")
+    return marche.trades_news_verdict(_positions_mt5(compte))
+
+
+@app.get("/api/rollover")
+def rollover(percentile: int = 85):
+    _marche()
+    d = marche.rollover_summary(percentile if percentile in (75, 85, 90, 95, 100) else 85)
+    return d if d is not None else _manque("rollover")
+
+
+@app.get("/api/rollover/paire/{pair}")
+def rollover_paire(pair: str):
+    _marche()
+    return marche.pair_detail(pair)
+
+
+@app.get("/api/rollover/positions")
+def rollover_positions(compte: str = None):
+    _marche()
+    return marche.rollover_positions(_positions_mt5(compte))
+
+
+# ---------------------------------------------------------------- Idée de trade (= ancien « Suivi du trade » de la V1, idees.py)
+def _mt5_doux(fn, compte=None):
+    """Comme _mt5, mais renvoie None si MT5 ne répond pas : l'onglet reste utilisable (plan sans les lots)."""
+    if not mt5_source.disponible():
+        return None
+    try:
+        c = _compte(compte)
+        mt5_source.utiliser_compte(c)
+        with mt5_source._verrou:
+            return fn()
+    except HTTPException:
+        return None
+    except Exception:
+        mt5_source.oublier()
+        return None
+
+
+def _infos_ou_rien(symbole):
+    try:
+        return ordres.infos(symbole)
+    except Exception:
+        return None
+
+
+def _devise():
+    return (ordres._d(ordres._appel("account_info")) or {}).get("currency") or ""
+
+
+class IdeeForm(BaseModel):
+    symbole: str
+    entree: float
+    stop: float
+    tp: float | None = None
+    risque: float | None = 150
+    ob: str = ""                    # OB lu par l'extension TradingView (JSON), pour l'annulation auto dans Trading
+
+
+@app.get("/api/idees/apercu")
+def idees_apercu(symbole: str, entree: float, stop: float, tp: float = None, risque: float = 150, compte: str = None):
+    """Préparer un trade : lots selon le risque visé, frais au spread actuel, plan si on entrait maintenant."""
+    _marche()
+    if entree == stop:
+        raise HTTPException(400, "L'entrée et le stop doivent être différents")
+    i, dev = _mt5_doux(lambda: (_infos_ou_rien(symbole), _devise()), compte) or (None, "")
+    return idees.apercu(symbole, entree, stop, tp, risque, idees.cloture(config()), i, devise=dev)
+
+
+@app.get("/api/idees")
+def idees_attente(compte: str = None):
+    """Idées en attente : idées gardées + ordres en attente sur MT5, chacune avec lots, frais et plan."""
+    _marche()
+    close, prof = idees.cloture(config()), profil_actif()["id"]
+    lst = idees.liste(prof)
+
+    def tout():
+        infos, ordres_mt5 = {}, []
+        for x in lst:
+            infos.setdefault(x["symbole"], _infos_ou_rien(x["symbole"]))
+        for o in mt5_source.ordres_en_attente():
+            if o.get("type") not in (2, 3, 4, 5, 6, 7):
+                continue
+            infos.setdefault(o["symbol"], _infos_ou_rien(o["symbol"]))
+            ordres_mt5.append(o)
+        return infos, ordres_mt5, _devise()
+    infos, ordres_mt5, dev = _mt5_doux(tout, compte) or ({}, [], "")
+    cartes = [{**idees.apercu(x["symbole"], x["entree"], x["stop"], x["tp"], x["risque"], close, infos.get(x["symbole"]), devise=dev),
+               "id": x["id"], "entree": x["entree"], "stop": x["stop"], "tp": x["tp"], "risque": x["risque"],
+               "ob": x["ob"], "cree_le": x["cree_le"]} for x in lst]
+    cartes_mt5 = []
+    for o in ordres_mt5:
+        base = {"ticket": o["ticket"], "symbole": o["symbol"], "type": ordres.NOM_TYPE.get(o["type"], str(o["type"])),
+                "entree": o.get("price_open"), "stop": o.get("sl") or None, "tp": o.get("tp") or None,
+                "lots": o.get("volume_current") or o.get("volume_initial")}
+        if not base["stop"]:
+            cartes_mt5.append({**base, "sans_stop": True})
+            continue
+        cartes_mt5.append({**idees.apercu(o["symbol"], base["entree"], base["stop"], base["tp"], None, close,
+                                          infos.get(o["symbol"]), lots=base["lots"], devise=dev), **base})
+    return {"idees": cartes, "ordres": cartes_mt5, "devise": dev, "mt5": bool(infos or ordres_mt5 or dev),
+            "hold_db": marche.base("news_hold") is not None}
+
+
+@app.get("/api/idees/liste")
+def idees_liste():
+    """Idées gardées du profil, sans calcul (bouton « Depuis une idée » de l'onglet Trading)."""
+    return {"idees": idees.liste(profil_actif()["id"])}
+
+
+@app.post("/api/idees")
+def idees_garder(f: IdeeForm):
+    try:
+        return {"ok": True, "id": idees.garder(profil_actif()["id"], f.symbole, f.entree, f.stop, f.tp, f.risque, f.ob)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/idees/{iid}")
+def idees_retirer(iid: int):
+    idees.retirer(profil_actif()["id"], iid)
+    return {"ok": True}
+
+
+@app.get("/api/idees/positions")
+def idees_positions(demo: bool = False, compte: str = None):
+    """Positions MT5 en cours + leur plan d'action (prix de bascule). demo=1 : fausses positions, rien d'enregistré."""
+    _marche()
+    close = idees.cloture(config())
+    hold = marche.base("news_hold") is not None
+    if demo:
+        return {**idees.demo(close), "hold_db": hold}
+
+    def lire():
+        cache = {}
+        def infos_de(s):
+            if s not in cache:
+                cache[s] = _infos_ou_rien(s)
+            return cache[s]
+        return idees.positions(mt5_source.positions(), infos_de, close, _devise())
+    d = _mt5_doux(lire, compte)
+    return {**(d or {"positions": [], "devise": ""}), "mt5": d is not None, "hold_db": hold}
+
+
+# ---------------------------------------------------------------- Trading (ordres) : COMPTE DÉMO UNIQUEMENT (ordres.py)
+class Ordre(BaseModel):
+    symbole: str
+    sens: str
+    type: str = "marche"            # marche | limite | stop
+    lots: float | None = None
+    risque_pct: float | None = None
+    risque: float | None = None
+    prix: float | None = None
+    sl: float | None = None
+    tp: float | None = None
+    annul: float | None = None      # ordre stop : annulé si le prix touche ce niveau (bas / haut de l'OB)
+
+
+class Niveau(BaseModel):
+    niveau: float | None = None     # None = retirer l'annulation auto
+
+
+class Modif(BaseModel):
+    sl: float | None = None
+    tp: float | None = None
+    prix: float | None = None
+
+
+class Fermeture(BaseModel):
+    lots: float | None = None
+
+
+def _debloque(request):
+    return acces.ordres_debloques(request.cookies.get(acces.COOKIE_ORDRES))
+
+
+def _ordre(fn, compte, *args, **kwargs):
+    """Comme _mt5, mais un refus (règle démo, prop firm, PIN, broker) = 400 lisible, sans casser la connexion MT5."""
+    if not mt5_source.disponible():
+        raise HTTPException(503, "MT5 indisponible : le desk V2 doit tourner sous Windows avec MetaTrader 5 installé")
+    c = _compte(compte)
+    try:
+        mt5_source.utiliser_compte(c)
+        with mt5_source._verrou:
+            return fn(c, *args, **kwargs)
+    except ordres.Refus as e:
+        raise HTTPException(400, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        mt5_source.oublier()
+        raise HTTPException(502, str(e) or "MT5 ne répond pas")
+
+
+@app.get("/api/trading")
+def trading(request: Request, compte: str = None):
+    """Statut (démo ? ordres permis ? Algo Trading ?), positions, ordres en attente, journal des ordres."""
+    return _ordre(lambda c: ordres.etat(c, _debloque(request)), compte)
+
+
+@app.get("/api/trading/calcul")
+def trading_calcul(symbole: str, sens: str, type: str = "marche", sl: float = None, tp: float = None,
+                   prix: float = None, lots: float = None, risque_pct: float = None, compte: str = None):
+    """Lots selon le risque, R:R, marge… Aucun ordre envoyé."""
+    return _ordre(lambda c: ordres.calcul(symbole, sens, sl, tp, prix, type, risque_pct, None, lots), compte)
+
+
+@app.get("/api/trading/symbole")
+def trading_symbole(tv: str, compte: str = None):
+    """Symbole du broker correspondant à un symbole TradingView (extension « Envoyer au desk ») + prix."""
+    return _ordre(lambda c: ordres.symbole_tv(tv), compte)
+
+
+@app.post("/api/trading/ouvrir")
+def trading_ouvrir(request: Request, o: Ordre, compte: str = None):
+    return _ordre(lambda c: ordres.ouvrir(c, _debloque(request), o.symbole, o.sens, o.type, o.lots, o.risque_pct, o.risque,
+                                          o.prix, o.sl, o.tp, o.annul), compte)
+
+
+@app.post("/api/trading/{ticket}/annulation")
+def trading_annulation(request: Request, ticket: int, n: Niveau, compte: str = None):
+    """Règle ou retire l'annulation auto d'un ordre stop en attente (prix qui touche le bas / haut de l'OB)."""
+    return _ordre(lambda c: ordres.annulation(c, _debloque(request), ticket, n.niveau), compte)
+
+
+@app.post("/api/trading/{ticket}/modifier")
+def trading_modifier(request: Request, ticket: int, m: Modif, compte: str = None):
+    return _ordre(lambda c: ordres.modifier(c, _debloque(request), ticket, m.sl, m.tp, m.prix), compte)
+
+
+@app.post("/api/trading/{ticket}/break-even")
+def trading_be(request: Request, ticket: int, compte: str = None):
+    return _ordre(lambda c: ordres.break_even(c, _debloque(request), ticket), compte)
+
+
+@app.post("/api/trading/{ticket}/fermer")
+def trading_fermer(request: Request, ticket: int, f: Fermeture = None, compte: str = None):
+    return _ordre(lambda c: ordres.fermer(c, _debloque(request), ticket, f.lots if f else None), compte)
+
+
+@app.post("/api/trading/{ticket}/annuler")
+def trading_annuler(request: Request, ticket: int, compte: str = None):
+    return _ordre(lambda c: ordres.annuler(c, _debloque(request), ticket), compte)
+
+
+@app.post("/api/trading/fermer-tout")
+def trading_fermer_tout(request: Request, compte: str = None):
+    return _ordre(lambda c: ordres.fermer_tout(c, _debloque(request)), compte)
+
+
+# ---------------------------------------------------------------- lecture seule / code PIN (acces.py)
+class Pin(BaseModel):
+    pin: str
+    pin2: str | None = None
+
+
+@app.get("/api/ordres/mode")
+def ordres_mode(request: Request):
+    ip = request.client.host if request.client else ""
+    return {"pin_defini": acces.pin_defini(), "debloque": _debloque(request), "sur_le_pc": acces.local(ip)}
+
+
+@app.post("/api/ordres/pin")
+def ordres_pin(request: Request, p: Pin):
+    """Création du code PIN : une seule fois, et seulement depuis le PC du desk."""
+    ip = request.client.host if request.client else ""
+    if not acces.local(ip):
+        raise HTTPException(403, "Le code PIN se crée sur le PC du desk, pas depuis un autre appareil")
+    try:
+        acces.definir_pin(p.pin, p.pin2)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    acces._echecs_pin.pop(ip, None)          # nouveau PIN : on oublie les anciens essais ratés
+    return ordres_deverrouiller(request, Pin(pin=p.pin))
+
+
+@app.post("/api/ordres/deverrouiller")
+def ordres_deverrouiller(request: Request, p: Pin):
+    ip = request.client.host if request.client else ""
+    try:
+        jeton = acces.deverrouiller(ip, p.pin)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    r = JSONResponse({"debloque": True, "heures": acces.DUREE_ORDRES // 3600})
+    r.set_cookie(acces.COOKIE_ORDRES, jeton, max_age=acces.DUREE_ORDRES, httponly=True, samesite="strict")
+    return r
+
+
+@app.post("/api/ordres/verrouiller")
+def ordres_verrouiller():
+    r = JSONResponse({"debloque": False})
+    r.delete_cookie(acces.COOKIE_ORDRES)
+    return r
+
+
+# ---------------------------------------------------------------- Réactions aux niveaux (setups de l'extension TradingView)
+@app.post("/api/setups")
+async def setup_ajouter(request: Request, compte: str = None):
+    """Enregistre un setup collé depuis l'extension (Fibo + zones M15/H1/H2/H4). Même Fibo recollé = mis à jour."""
+    d = await request.json()
+    if d.get("desk") != "tv":
+        raise HTTPException(400, "Ce n'est pas un envoi de l'extension TradingView")
+    fibo = d.get("fibo")
+    zones = [z for z in d.get("zones") or [] if not z.get("ut")]   # rectangle + 0,618 + 0,5 ; les OB M15 = calculés ici (MT5)
+    if not fibo:
+        raise HTTPException(400, "Pas de Fibo dans ce que l'extension a copié : trace un retracement de Fibonacci")
+    sym = None
+    if mt5_source.disponible():
+        try:
+            mt5_source.utiliser_compte(_compte(compte))
+            with mt5_source._verrou:
+                sym = ordres.trouver_symbole(d.get("symbol"))
+        except Exception:
+            sym = None                                   # retrouvé plus tard, au moment de la mesure
+    db = stockage.connexion()
+    with db:
+        db.execute(
+            "INSERT INTO setups(profil, cree_le, symbole_tv, symbole, sens, ut, debut, fin, fibo, zones, ob, entree, stop, tp, statut) "
+            "VALUES (?, datetime('now','localtime'),?,?,?,?,?,?,?,?,?,?,?,?,'à mesurer') "
+            "ON CONFLICT(profil, symbole_tv, debut, fin) DO UPDATE SET symbole=excluded.symbole, sens=excluded.sens, ut=excluded.ut, "
+            "fibo=excluded.fibo, zones=excluded.zones, ob=excluded.ob, entree=excluded.entree, stop=excluded.stop, "
+            "tp=excluded.tp, resultats='', statut='à mesurer'",
+            (profil_actif()["id"], d.get("symbol"), sym, fibo.get("sens"), str(d.get("ut") or ""), fibo.get("debut"), fibo.get("fin"),
+             json.dumps(fibo), json.dumps(zones, ensure_ascii=False), json.dumps(d.get("ob")),
+             d.get("entry"), d.get("stop"), d.get("tp")))
+    n = db.execute("SELECT COUNT(*) FROM setups WHERE profil=?", (profil_actif()["id"],)).fetchone()[0]
+    db.close()
+    return {"ok": True, "symbole": sym, "zones": sum(1 for z in zones if z.get("haut") is not None), "setups": n}
+
+
+def _mesurer_setups(compte=None, maxi=25):
+    """Mesure les setups pas encore conclus (bougies M5 de MT5). Un setup « en cours » est remesuré toutes les 10 min."""
+    db = stockage.connexion()
+    a_faire = [s for s in reactions.charger(db, profil_actif()["id"]) if s["statut"] != "mesuré"
+               and not (s["statut"] == "en cours" and s["mesure_le"]
+                        and time.time() - time.mktime(time.strptime(s["mesure_le"], "%Y-%m-%d %H:%M:%S")) < 600)][:maxi]
+    if not a_faire or not mt5_source.disponible():
+        db.close()
+        return
+    try:
+        mt5_source.utiliser_compte(_compte(compte))
+    except Exception:
+        db.close()
+        return
+    for s in a_faire:
+        try:
+            with mt5_source._verrou:
+                sym = s["symbole"] or ordres.trouver_symbole(s["symbole_tv"])
+                if not sym:
+                    raise ValueError(f"{s['symbole_tv']} introuvable chez ce broker")
+                pip = ordres.infos(sym)["pip"]
+            if not any(z.get("ut") == "M15" for z in s["zones"] or []):    # OB sur les bougies M15 de MT5
+                f = s["fibo"]
+                b15 = mt5_source.bougies_periode(sym, "M15", f["debut"] - 24 * 3600, f["fin"] + 900)
+                s["zones"] = [z for z in s["zones"] or [] if not z.get("ut")] + reactions.zones_bougies(f, s["ob"], b15)
+                with db:
+                    db.execute("UPDATE setups SET zones=? WHERE id=?", (json.dumps(s["zones"], ensure_ascii=False), s["id"]))
+            debut = s["fibo"]["fin"] + reactions.secondes_ut(s["ut"])     # après la bougie du sommet de l'impulsion
+            fin = min(s["fibo"]["fin"] + reactions.HORIZON, time.time())
+            bars = [b for b in mt5_source.bougies_periode(sym, "M5", debut, fin) if b["t"] >= debut]
+            res, fini = reactions.mesurer(s, bars, pip)
+            statut = "mesuré" if fini else "en cours"
+            if not bars:
+                statut = "erreur : pas de bougies M5 dans MT5 pour cette date"
+            with db:
+                db.execute("UPDATE setups SET symbole=?, resultats=?, statut=?, mesure_le=datetime('now','localtime') WHERE id=?",
+                           (sym, json.dumps(res), statut, s["id"]))
+        except Exception as e:
+            mt5_source.oublier() if isinstance(e, RuntimeError) else None
+            with db:
+                db.execute("UPDATE setups SET statut=?, mesure_le=datetime('now','localtime') WHERE id=?",
+                           (f"erreur : {e}"[:200], s["id"]))
+    db.close()
+
+
+@app.get("/api/labo/ob")
+def labo_ob(propres: str = "tous"):
+    """Labo (demande de Baptiste 29/11) : pour chaque OB, sur les backtests V2 du profil,
+      - impact = l'OB est-il touché après le 0 du Fibo (fiche_bt.phases), réaction (pips jusqu'au plus loin avant le
+        retour au 0 / la cassure), profondeur dans l'OB ;
+      - gain = ordre limite sur cet OB, même stop, cible = TP (fiche_bt.pe_niveaux) : déclenché, gagnants, R en
+        PE (jour) / PE ON / TP."""
+    db = stockage.connexion()
+    try:
+        cond = " AND COALESCE(propre,1)=1" if propres == "propres" else " AND propre=0" if propres == "setup" else ""
+        lignes = [dict(r) for r in db.execute("SELECT id, brut FROM backtests WHERE source=?" + cond,
+                                               (f"v2:{profil_actif()['id']}",))]
+    finally:
+        db.close()
+    alias = {"n618": "niveau_618", "n50": "niveau_50"}
+    ordre = ["ob_fibo", "niveau_618", "niveau_50", "ob_1_bougie", "ob_contre_dessus", "ob_contre_dessous",
+             "ob_base_dessus", "ob_base_dessous"]
+    modes = {"pe": "PE (jour)", "pe_on": "PE ON", "tp_on": "TP"}
+    par_ob, n_bt, a_calculer = {}, 0, 0
+    for r in lignes:
+        try:
+            brut = json.loads(r["brut"] or "{}")
+        except ValueError:
+            continue
+        if not brut.get("fibo"):
+            continue
+        ph, pe = brut.get("phases") or {}, brut.get("pe")
+        if not ph.get("par_ob") or pe is None:
+            a_calculer += 1                                  # le rattrapage de fond les calculera
+            continue
+        n_bt += 1
+        for o in ph["par_ob"]:
+            cle = alias.get(o.get("cle"), o.get("cle"))
+            L = par_ob.setdefault(cle, {"cle": cle, "nom": o.get("nom") or cle, "n": 0, "touche": 0, "reac": [], "dans": [],
+                                        "decl": 0, "r": {k: [] for k in modes}})
+            L["n"] += 1
+            if o.get("reaction"):
+                L["touche"] += 1
+                if o["reaction"].get("pips") is not None:
+                    L["reac"].append(o["reaction"]["pips"])
+                if o["reaction"].get("dans_ob_pct") is not None:
+                    L["dans"].append(o["reaction"]["dans_ob_pct"])
+        for x in pe:
+            cle = alias.get(x.get("cle"), x.get("cle"))
+            if cle not in par_ob or x.get("etat") != "oui":
+                continue
+            L = par_ob[cle]
+            L["decl"] += 1
+            for k in modes:
+                if x.get(k) is not None:
+                    L["r"][k].append(float(x[k]))
+    moy = lambda v, d=1: round(sum(v) / len(v), d) if v else None
+    out = []
+    for L in sorted(par_ob.values(), key=lambda L: ordre.index(L["cle"]) if L["cle"] in ordre else 99):
+        gain = {k: {"n": len(v), "gagnants_pct": round(100 * sum(1 for x in v if x > 0) / len(v)) if v else None,
+                    "total": round(sum(v), 2), "moyen": moy(v, 2)} for k, v in L["r"].items()}
+        out.append({"cle": L["cle"], "nom": L["nom"], "backtests": L["n"], "touche": L["touche"],
+                    "touche_pct": round(100 * L["touche"] / L["n"]) if L["n"] else None,
+                    "reaction_pips": moy(L["reac"]), "dans_ob_pct": moy(L["dans"], 0),
+                    "declenche": L["decl"], "gain": gain})
+    return {"modes": modes, "ob": out, "n": n_bt, "a_calculer": a_calculer}
+
+
+def _reactions_bt_v2():
+    """Backtests V2 du profil vus comme des setups de « Réaction aux niveaux » (zones = niveaux du backtest,
+    résultats = fiche_bt.reactions_bt calculé à l'enregistrement / par le rattrapage de fond)."""
+    db = stockage.connexion()
+    try:
+        rows = [dict(r) for r in db.execute("SELECT id, symbole, sens, brut FROM backtests WHERE source=? ORDER BY ouvert DESC",
+                                            (f"v2:{profil_actif()['id']}",))]
+    finally:
+        db.close()
+    out = []
+    for r in rows:
+        try:
+            brut = json.loads(r["brut"] or "{}")
+        except ValueError:
+            continue
+        f = brut.get("fibo")
+        if not f:
+            continue
+        rx = brut.get("reactions") or {}
+        res = rx.get("resultats") or {}
+        statut = ("mesuré" if rx.get("fini") else "en cours") if res else "à mesurer (bougies manquantes ?)"
+        alias = {"n618": "niveau_618", "n50": "niveau_50"}          # anciens noms → mêmes lignes que les setups
+        zones = [{**z, "cle": alias.get(z.get("cle"), z.get("cle"))} for z in brut.get("niveaux") or [] if z.get("cle")]
+        res = {alias.get(k, k): v for k, v in res.items()}
+        out.append({"bt": r["id"], "symbole": r["symbole"], "sens": f.get("sens"), "fibo": f,
+                    "zones": zones, "resultats": res, "statut": statut})
+    return out
+
+
+@app.get("/api/reactions")
+def reactions_stats(ut: str = "", compte: str = None, source: str = "tout"):
+    """Stats de réaction par zone. source = setups (collés depuis l'extension), v2 (backtests V2) ou tout."""
+    setups = []
+    if source in ("tout", "setups"):
+        _mesurer_setups(compte)
+        db = stockage.connexion()
+        setups = reactions.charger(db, profil_actif()["id"])
+        db.close()
+    if source in ("tout", "v2"):
+        setups += _reactions_bt_v2()
+    mesures = [s for s in setups if s["resultats"]]
+    liste = [{"id": s.get("id"), "bt": s.get("bt"), "symbole": s["symbole"] or s.get("symbole_tv"), "sens": s["sens"],
+              "fin": s["fibo"]["fin"] if s["fibo"] else None, "statut": s["statut"],
+              "zones": sum(1 for z in (s["zones"] or []) if z.get("haut") is not None),
+              "touchees": sum(1 for r in (s["resultats"] or {}).values() if r.get("touchee"))} for s in setups]
+    liste.sort(key=lambda x: x["fin"] or 0, reverse=True)
+    return {"tableau": reactions.tableau(mesures, ut or None), "setups": liste,
+            "n": len(setups), "n_mesures": len(mesures),
+            "n_bt": sum(1 for x in liste if x["bt"]), "n_tv": sum(1 for x in liste if not x["bt"])}
+
+
+@app.delete("/api/setups/{sid}")
+def setup_supprimer(sid: int):
+    db = stockage.connexion()
+    with db:
+        db.execute("DELETE FROM setups WHERE id=?", (sid,))
+    db.close()
+    return {"ok": True}

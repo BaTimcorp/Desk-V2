@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+config.json
+journal_*.txt
+erreur_lancement.txt
+orig/
+donnees/
+*.db
+.venv/

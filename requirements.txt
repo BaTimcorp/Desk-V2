@@ -1,0 +1,4 @@
+fastapi
+uvicorn[standard]
+httpx
+MetaTrader5; sys_platform == "win32"
