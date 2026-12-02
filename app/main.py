@@ -13,7 +13,7 @@ from urllib.parse import parse_qs
 
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from . import stockage
 if stockage.EN_LIGNE:                    # desk en ligne : faux module MetaTrader5 qui passe par l'agent du PC (AVANT mt5_source)
@@ -205,6 +205,28 @@ async def connexion(request: Request):
 @app.get("/")
 def accueil():
     return FileResponse(ICI / "static" / "index.html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/extension-desk-v2.zip")
+def extension_zip():
+    """Extension Chrome « Envoyer au desk V2 » (dossier extension/) en .zip, à télécharger depuis Paramètres
+    (demande de Tim 02/12). Fichier fait à la volée : toujours la dernière version du dépôt."""
+    import io
+    import zipfile
+    dossier = RACINE / "extension"
+    tampon = io.BytesIO()
+    with zipfile.ZipFile(tampon, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(dossier.rglob("*")):
+            if f.is_file():
+                z.write(f, Path("extension-desk-v2") / f.relative_to(dossier))
+    return Response(tampon.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="extension-desk-v2.zip"', "Cache-Control": "no-store"})
+
+
+@app.get("/api/extension")
+def extension_info():
+    m = json.loads((RACINE / "extension" / "manifest.json").read_text(encoding="utf-8"))
+    return {"nom": m.get("name"), "version": m.get("version")}
 
 
 @app.get("/lightweight-charts.js")

@@ -36,6 +36,7 @@ Liste vivante : Baptiste et Tim expliquent, Claude note ici et tient l'état à 
 | 25 | Onglet Comptes : chaque compte du profil (solde, mois, objectif ou prochain payout, perte du jour / max), stats du mois par compte ou tous ensemble, calendrier (gains, jours de payout), payouts reçus (retraits lus dans MT5) et à venir | Demande de Tim (02/12) | ⏳ à valider sur les vrais comptes |
 | 26 | Profils privés : code par profil (8 caractères min.), demandé une fois par appareil, partout (PC et en ligne) ; comptes d'un profil verrouillé cachés | Demande de Tim (02/12) | ⏳ chacun crée son code |
 | 27 | Paramètres : code du profil, réglages des comptes (financé / challenge, objectif, limites, rythme et part des payouts), coffre à mots de passe chiffré dans le navigateur avec le code du profil | Demande de Tim (02/12) | ⏳ à valider en ligne |
+| 28 | Paramètres : extension TradingView à télécharger (.zip fait à la volée depuis `extension/`, toujours la dernière version) + mode d'emploi d'installation | Demande de Tim (02/12) | ⏳ à valider en ligne |
 | 3 | Ajouter les autres pages du menu une par une (Baptiste choisit l'ordre) | Le menu ne montre que le Dashboard pour l'instant | ✅ |
 | 4 | Accueil « Bonjour <prénom> » : réglage `prenom` dans config.json (Baptiste par défaut), pas encore testé pour Tim | Desk partagé à deux | 💡 |
 

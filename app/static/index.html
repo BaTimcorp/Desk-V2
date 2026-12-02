@@ -98,6 +98,9 @@ a.mini{text-decoration:none}
 @media (max-width:820px){.mc-j{min-height:46px;padding:5px}.mc-j .p,.mc-j .q{display:none}}
 /* --- Paramètres --- */
 .pr-grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px;align-items:start}
+.ext-l{display:flex;gap:18px;align-items:center;justify-content:space-between;flex-wrap:wrap} .ext-l>div{flex:1;min-width:260px}
+.ext-etapes{margin:10px 0 0 18px;display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--t2)} .ext-etapes b{color:var(--tx)}
+.ext-l a.btn{text-decoration:none;white-space:nowrap}
 .pr-champs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .pr-cpt{padding:14px 0;border-top:1px solid var(--ln)} .pr-cpt:first-child{border-top:0;padding-top:0}
 .pr-cpt-h{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;font-size:14px}
@@ -715,6 +718,11 @@ h2.grand{font-size:18px}
     <div class="glass panel"><div class="hd"><h2>Mon profil</h2><span class="info" id="pr-etat"></span></div><div class="tr-form" id="pr-code"></div></div>
     <div class="glass panel"><div class="hd"><h2>Coffre à mots de passe</h2><span class="info" id="cof-etat"></span></div><div class="tr-form" id="cof"></div></div>
   </div>
+  <div class="glass panel"><div class="hd"><h2>Extension TradingView</h2><span class="info" id="ext-version"></span></div>
+    <div class="ext-l"><div><p class="dim">« Envoyer au desk V2 » : un clic dans TradingView copie l'outil Position, l'OB et le Fibo (+ captures) ; ensuite « Coller depuis TradingView » dans le desk remplit tout.</p>
+      <ol class="ext-etapes"><li>Télécharge le fichier et dézippe-le (clic droit › Extraire tout).</li><li>Dans Chrome, ouvre <b>chrome://extensions</b> et active le <b>Mode développeur</b> (en haut à droite).</li>
+      <li>Clique <b>Charger l'extension non empaquetée</b> et choisis le dossier <b>extension-desk-v2</b>.</li><li>Nouvelle version : remplace le dossier puis clique ↻ sur l'extension.</li></ol></div>
+      <a class="btn" href="/extension-desk-v2.zip" download>Télécharger l'extension</a></div></div>
   <div class="glass panel"><div class="hd"><h2>Mes comptes</h2><button class="btn btn-sec" id="pr-mt5">Ajouter / modifier mes comptes MT5</button></div>
     <p class="dim" style="margin-bottom:12px">Connexion MT5 : ouvre le compte une fois dans MetaTrader 5 en cochant « Enregistrer le mot de passe » ; le desk se branche dessus tout seul (le desk en ligne passe par l'agent de ton PC). Les réglages ci-dessous servent à l'onglet Comptes : mets les vraies règles de ta prop firm.</p>
     <div id="pr-regl"></div></div>
@@ -3082,6 +3090,7 @@ const postJson = (u, corps, methode = "POST") => api(u, {method: methode, header
 async function chargerParametres() {
   try { const p = await api("/api/profil"); PR.a_code = p.a_code; } catch (e) { alerte(e.message); }
   dessinerCode(); dessinerCoffre(); chargerReglages();
+  api("/api/extension").then(e => { $("#ext-version").textContent = "version " + e.version; }).catch(() => {});
 }
 function dessinerCode() {
   $("#pr-etat").innerHTML = PR.a_code ? '<span class="up">✓ profil protégé</span>' : '<span class="wn">pas de code</span>';
