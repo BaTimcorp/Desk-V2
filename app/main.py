@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-02 20:40"
+VERSION = "2026-12-02 21:00"
 
 
 @app.on_event("startup")
@@ -180,12 +180,13 @@ async def profil_de_la_requete(request: Request, call_next):
 
 @app.middleware("http")
 async def garde(request: Request, call_next):
-    """Sur le PC : libre. Ailleurs (téléphone, Tim, 4G via Tailscale) : code d'accès une fois par appareil."""
+    """Sur le PC : libre. Desk en ligne : plus de code d'accès commun (demande de Tim 02/12), le code de CHAQUE profil
+    protège tout (/api/ refusé tant qu'aucun profil n'est ouvert). Ailleurs (Tailscale) : code d'accès une fois par appareil."""
     ip = request.client.host if request.client else ""
     chemin = request.url.path
     if chemin == "/healthz" or (stockage.EN_LIGNE and (chemin == "/api/agent/ping" or chemin.startswith("/api/synchro/"))):
         return await call_next(request)          # contrôle propre à chaque route (jeton d'agent, code d'accès)
-    if (acces.local(ip) or request.url.path == "/connexion"
+    if (stockage.EN_LIGNE or acces.local(ip) or request.url.path == "/connexion"
             or acces.cookie_ok(request.cookies.get(acces.COOKIE))):
         refus = _profil_ferme(request)
         return refus or await call_next(request)
@@ -208,17 +209,27 @@ def _profil_ferme(request):
     ps = profils(c)
     v = (request.query_params.get("profil") or "").lower()
     p = next((x for x in ps if x["id"] == v), ps[0])
-    if not profil_prive.ouvert(p["id"], request.cookies):
-        return JSONResponse({"detail": f"Profil de {p['prenom']} verrouillé : entre son code", "profil_verrouille": p["id"]}, 401)
+    if not _ouvert(p["id"], request):
+        sans = not profil_prive.a_un_code(p["id"])
+        return JSONResponse({"detail": f"Profil de {p['prenom']} " + ("sans code : crée-le" if sans else "verrouillé : entre son code"),
+                             "profil_verrouille": p["id"], "sans_code": sans}, 401)
     nom = request.query_params.get("compte")
     if nom and nom not in [x.get("nom") for x in comptes_du_profil(p["id"], c)]:
         return JSONResponse({"detail": f"Ce compte n'est pas dans le profil de {p['prenom']}"}, 403)
     return None
 
 
+def _ouvert(pid, request):
+    """Profil accessible depuis cet appareil ? Avec un code : code déjà donné (cookie). Sans code : libre sur le PC ;
+    en ligne seulement pour un appareil qui a l'ancien code d'accès (sinon n'importe qui pourrait l'ouvrir)."""
+    if profil_prive.a_un_code(pid):
+        return profil_prive.jeton_ok(pid, request.cookies.get(profil_prive.COOKIE + pid))
+    return not stockage.EN_LIGNE or acces.cookie_ok(request.cookies.get(acces.COOKIE))
+
+
 def _ouverts(request, c=None):
-    """Ids des profils accessibles depuis cet appareil (sans code, ou code déjà donné)."""
-    return {x["id"] for x in profils(c) if profil_prive.ouvert(x["id"], request.cookies)}
+    """Ids des profils accessibles depuis cet appareil."""
+    return {x["id"] for x in profils(c) if _ouvert(x["id"], request)}
 
 
 @app.get("/healthz")
@@ -303,6 +314,7 @@ class CodeProfil(BaseModel):
     ancien: str | None = None        # changer
     nouveau: str | None = None       # créer / changer
     coffre: dict | None = None       # coffre rechiffré avec le nouveau code (changement de code)
+    acces: str | None = None         # en ligne, 1re création du code d'un profil : code d'accès du desk (code_acces.txt)
 
 
 def _cookie_profil(r, pid, valeur):
@@ -333,6 +345,11 @@ def profil_ouvrir(f: CodeProfil, request: Request):
 def profil_code(f: CodeProfil, request: Request):
     """Crée le code d'un profil qui n'en a pas, ou le change (ancien code exigé)."""
     pid = _pid(f.profil)
+    ip = request.client.host if request.client else ""
+    if (stockage.EN_LIGNE and not profil_prive.a_un_code(pid) and not acces.cookie_ok(request.cookies.get(acces.COOKIE))
+            and not acces.essayer(ip, f.acces)):
+        raise HTTPException(403, "Code d'accès du desk faux ou absent (fichier Mon Drive › Desk V2 en ligne › code_acces.txt) : "
+                                 "il est demandé une seule fois, pour créer le code du profil")
     try:
         j = profil_prive.definir(request.client.host if request.client else "", pid, f.nouveau, f.ancien, f.coffre)
     except ValueError as e:

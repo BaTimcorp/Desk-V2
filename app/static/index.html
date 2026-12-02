@@ -111,7 +111,7 @@ a.mini{text-decoration:none}
 .cof-mdp{display:flex;gap:6px} .cof-mdp input{flex:1;min-width:0}
 .cof-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:12px}
 @media (max-width:820px){.cof-l{grid-template-columns:1fr 1fr}}
-#pc-code{letter-spacing:.05em;font-size:17px}
+#pc-code,#pc-code2,#pc-acces{letter-spacing:.05em;font-size:17px}
 .acct select{margin-top:6px;width:100%;background:rgba(0,0,0,.25);color:var(--tx);border:1px solid var(--ln);border-radius:9px;padding:6px 8px;font:inherit}
 
 /* --- contenu --- */
@@ -659,8 +659,12 @@ h2.grand{font-size:18px}
 </div></div>
 <div class="pin-fond" id="pc-fond" hidden><div class="glass pin-boite" role="dialog" aria-modal="true" aria-labelledby="pc-titre">
   <h2 id="pc-titre"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Profil de <span id="pc-prenom"></span></h2>
-  <p>Ce profil est privé : entre son code pour l'ouvrir sur cet appareil.</p>
+  <p id="pc-txt">Ce profil est privé : entre son code pour l'ouvrir sur cet appareil.</p>
   <input id="pc-code" type="password" autocomplete="current-password" placeholder="Code du profil" aria-label="Code du profil">
+  <div id="pc-creer" style="display:none;gap:8px;margin-top:8px">
+    <input id="pc-code2" type="password" autocomplete="new-password" placeholder="Retape le code" aria-label="Retape le code">
+    <input id="pc-acces" inputmode="numeric" autocomplete="off" placeholder="Code d'accès du desk" aria-label="Code d'accès du desk">
+  </div>
   <div class="pin-err" id="pc-err"></div>
   <div class="pin-btns"><button class="btn btn-sec" id="pc-autre">Changer de profil</button><button class="btn" id="pc-ok">Ouvrir</button></div>
 </div></div>
@@ -1033,7 +1037,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-02 20:40";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-02 21:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -1068,7 +1072,7 @@ async function api(u, opts) {
   let j = null;
   try { j = await r.json(); } catch {}
   if (r.status === 401 && j && j.connexion) { location.href = "/connexion"; throw new Error("Code d'accès requis"); }
-  if (r.status === 401 && j && j.profil_verrouille) { demanderCodeProfil(j.profil_verrouille); throw new Error(j.detail); }
+  if (r.status === 401 && j && j.profil_verrouille) { demanderCodeProfil(j.profil_verrouille, j.sans_code); throw new Error(j.detail); }
   if (!r.ok) throw new Error((j && j.detail) || ("Erreur " + r.status));
   return j;
 }
@@ -2872,10 +2876,18 @@ $("#cpt-ok").onclick = async () => {
 
 // ---------- profils privés : code de chaque profil (demande de Tim 02/12, profil_prive.py) ----------
 let PC_AFFICHE = false;
-function demanderCodeProfil(pid) {
+let PC_CREER = false;
+function demanderCodeProfil(pid, sansCode) {
   if (PC_AFFICHE) return;
   PC_AFFICHE = true;
   const p = PROFILS.find(x => x.id === pid);
+  PC_CREER = sansCode !== undefined ? !!sansCode : !!(p && p.a_code === false);
+  $("#pc-creer").style.display = PC_CREER ? "grid" : "none"; $("#pc-code2").value = ""; $("#pc-acces").value = "";
+  $("#pc-txt").textContent = PC_CREER
+    ? "Ce profil n'a pas encore de code. Choisis-en un (8 caractères minimum) : il te sera demandé sur chaque nouvel appareil. La 1re fois, entre aussi le code d'accès du desk (fichier Mon Drive › Desk V2 en ligne › code_acces.txt)."
+    : "Ce profil est privé : entre son code pour l'ouvrir sur cet appareil.";
+  $("#pc-ok").textContent = PC_CREER ? "Créer le code" : "Ouvrir";
+  $("#pc-code").autocomplete = PC_CREER ? "new-password" : "current-password";
   $("#pc-prenom").textContent = p ? p.prenom : pid.charAt(0).toUpperCase() + pid.slice(1);
   $("#pc-fond").dataset.p = pid; $("#pc-err").textContent = ""; $("#pc-code").value = "";
   $("#pc-fond").hidden = false; setTimeout(() => $("#pc-code").focus(), 50);
@@ -2885,12 +2897,18 @@ $("#pc-ok").onclick = async () => {
   if (!code) return;
   $("#pc-ok").disabled = true;
   try {
-    await api("/api/profil/ouvrir", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({profil: $("#pc-fond").dataset.p, code})});
+    if (PC_CREER) {
+      if (code !== $("#pc-code2").value) throw new Error("Les deux codes ne sont pas pareils");
+      await api("/api/profil/code", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({profil: $("#pc-fond").dataset.p, nouveau: code, acces: $("#pc-acces").value})});
+    } else {
+      await api("/api/profil/ouvrir", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({profil: $("#pc-fond").dataset.p, code})});
+    }
     location.reload();
   } catch (e) { $("#pc-err").textContent = e.message; $("#pc-ok").disabled = false; }
 };
-$("#pc-code").onkeydown = e => { if (e.key === "Enter") $("#pc-ok").click(); };
+$("#pc-code").onkeydown = $("#pc-code2").onkeydown = $("#pc-acces").onkeydown = e => { if (e.key === "Enter") $("#pc-ok").click(); };
 $("#pc-autre").onclick = async () => {
   $("#pc-fond").hidden = true; PC_AFFICHE = false;
   if (!PROFILS.length) { try { PROFILS = (await api("/api/profil")).profils || []; } catch {} }
@@ -3462,7 +3480,7 @@ $("#bt-importer").onclick = async () => {
     if (p.version !== VERSION_PAGE) alerte(`Le code du desk n'est pas à jour (code ${p.version || "ancien"}, page ${VERSION_PAGE}) : ferme la fenêtre noire puis relance lancer.bat.`);
     PROFILS = p.profils || [];
     if (PROFILS.length && !PROFILS.some(x => x.id === PROFIL)) return choisirProfil(false);   // 1re ouverture sur cet appareil
-    if (p.verrouille) { p_verrouille = true; $("#profil-nom").textContent = p.prenom || "—"; demanderCodeProfil(p.profil); }
+    if (p.verrouille) { p_verrouille = true; $("#profil-nom").textContent = p.prenom || "—"; demanderCodeProfil(p.profil, !p.a_code); }
     $("#bonjour").textContent = p.prenom ? `Bonjour ${p.prenom}` : "Bonjour";
     $("#profil-nom").textContent = p.prenom || "—";
     $("#compte").innerHTML = p.comptes.map(c => `<option>${esc(c)}</option>`).join("");
