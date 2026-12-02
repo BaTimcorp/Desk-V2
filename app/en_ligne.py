@@ -87,6 +87,35 @@ def _recuperer(nom, parent, dest):
 
 
 # ------------------------------------------------------------------ démarrage (avant de servir les pages)
+def _initialiser_drive():
+    """Code d'accès, config et données de la V2 depuis le Drive. Rejoué toutes les 5 min tant qu'il échoue."""
+    try:
+        parent = _id_v2()
+        if not _recuperer("code_acces.txt", parent, acces.FICHIER):
+            acces.code()                                  # 1re mise en ligne : nouveau code, rangé sur le Drive
+            _envoyer(acces.FICHIER, "code_acces.txt", parent)
+        if not CONFIG.exists():
+            _recuperer("config.json", parent, CONFIG)
+        tmp = stockage.DOSSIER / "serveur.json.gz"
+        if _recuperer("serveur.json.gz", parent, tmp):
+            lot = json.loads(gzip.decompress(tmp.read_bytes()).decode("utf-8"))
+            lot["pc"] = "sauvegarde du serveur"
+            (DONNEES / "pc_sauvegarde_serveur.json").write_text(json.dumps(lot, ensure_ascii=False), encoding="utf-8")
+            synchro.tour(DONNEES)                         # recrée desk.db à partir de la sauvegarde (fusion)
+            _sauve["lot"] = _empreinte_lot()
+        try:
+            _sauve["images"] = {f["name"] for f in drive.list_children(_id_v2_captures())}
+        except drive.DriveError:
+            pass
+        ETAT["drive"] = "ok"
+        return True
+    except Exception as e:
+        _ids.clear()
+        ETAT["drive"] = f"erreur : {type(e).__name__}: {e}"[:400]
+        acces.code()
+        return False
+
+
 def preparer():
     """Code d'accès + données de la V2 récupérés sur le Drive. Bloquant (petits fichiers) ; la V1 vient ensuite en fond."""
     os.environ["DESK_V1_DOSSIER"] = str(LOCAL_V1)
@@ -96,27 +125,7 @@ def preparer():
         ETAT["drive"] = "Google Drive non branché (DESK_DRIVE_REFRESH_TOKEN absent) : données perdues à chaque redémarrage"
         acces.code()
         return
-    try:
-        parent = _id_v2()
-        if not _recuperer("code_acces.txt", parent, acces.FICHIER):
-            acces.code()                                  # 1re mise en ligne : nouveau code, rangé sur le Drive
-            _envoyer(acces.FICHIER, "code_acces.txt", parent)
-        _recuperer("config.json", parent, CONFIG)
-        tmp = stockage.DOSSIER / "serveur.json.gz"
-        if _recuperer("serveur.json.gz", parent, tmp):
-            lot = json.loads(gzip.decompress(tmp.read_bytes()).decode("utf-8"))
-            lot["pc"] = "sauvegarde du serveur"
-            (DONNEES / "pc_sauvegarde_serveur.json").write_text(json.dumps(lot, ensure_ascii=False), encoding="utf-8")
-            synchro.tour(DONNEES)                         # recrée desk.db à partir de la sauvegarde
-            _sauve["lot"] = _empreinte_lot()
-        try:
-            _sauve["images"] = {f["name"] for f in drive.list_children(_id_v2_captures())}
-        except drive.DriveError:
-            pass
-        ETAT["drive"] = "ok"
-    except Exception as e:
-        ETAT["drive"] = f"erreur : {type(e).__name__}: {e}"[:300]
-        acces.code()
+    _initialiser_drive()
     threading.Thread(target=_fond, daemon=True, name="en-ligne").start()
 
 
@@ -184,8 +193,14 @@ def sauvegarder(force=False):
 
 
 def _fond():
-    dernier_v1 = 0.0
+    dernier_v1, essai_drive = 0.0, time.time()
     while True:
+        if ETAT["drive"] != "ok" and drive.connected() and time.time() - essai_drive > 300:
+            essai_drive = time.time()
+            _initialiser_drive()
+        if ETAT["drive"] != "ok":
+            time.sleep(60)
+            continue
         try:
             if time.time() - dernier_v1 > 3600:
                 _copier_v1()

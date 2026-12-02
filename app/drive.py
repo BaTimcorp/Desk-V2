@@ -20,11 +20,16 @@ import httpx
 from . import stockage
 
 
+def _nospace(key):
+    """Identifiants collés à la main dans Render : on retire espaces et retours à la ligne invisibles (comme la V1)."""
+    return "".join((os.environ.get(key) or "").split())
+
+
 class _Config:
-    GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
-    GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
-    DRIVE_REFRESH_TOKEN = os.environ.get("DESK_DRIVE_REFRESH_TOKEN", "")
-    DRIVE_OWNER = os.environ.get("DESK_DRIVE_OWNER", "")
+    GOOGLE_CLIENT_ID = _nospace("GOOGLE_CLIENT_ID")
+    GOOGLE_CLIENT_SECRET = _nospace("GOOGLE_CLIENT_SECRET")
+    DRIVE_REFRESH_TOKEN = _nospace("DESK_DRIVE_REFRESH_TOKEN")
+    DRIVE_OWNER = os.environ.get("DESK_DRIVE_OWNER", "").strip().lower()
     DATA_DIR = str(stockage.DOSSIER)
 
 
