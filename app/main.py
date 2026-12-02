@@ -19,7 +19,7 @@ from . import stockage
 if stockage.EN_LIGNE:                    # desk en ligne : faux module MetaTrader5 qui passe par l'agent du PC (AVANT mt5_source)
     from . import distant
     distant.install()
-from . import acces, annonces, calculs, captures, fiche_bt, idees, import_v1, marche, mt5_source, notifs, ordres, reactions, surveillance, synchro
+from . import acces, annonces, calculs, captures, fiche_bt, idees, import_v1, marche, mt5_source, notifs, ordres, profil_prive, reactions, surveillance, synchro
 
 ICI = Path(__file__).resolve().parent
 RACINE = ICI.parent
@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-02 13:00"
+VERSION = "2026-12-02 18:00"
 
 
 @app.on_event("startup")
@@ -141,10 +141,38 @@ async def garde(request: Request, call_next):
         return await call_next(request)          # contrôle propre à chaque route (jeton d'agent, code d'accès)
     if (acces.local(ip) or request.url.path == "/connexion"
             or acces.cookie_ok(request.cookies.get(acces.COOKIE))):
-        return await call_next(request)
+        refus = _profil_ferme(request)
+        return refus or await call_next(request)
     if request.url.path.startswith("/api/"):
         return JSONResponse({"detail": "Code d'accès requis", "connexion": True}, 401)
     return RedirectResponse("/connexion", 303)
+
+
+# profils privés (profil_prive.py) : routes ouvertes sans le code du profil
+LIBRES_PROFIL = ("/api/profil", "/api/profil/ouvrir", "/api/profil/code", "/api/profil/fermer", "/api/gestion/comptes")
+
+
+def _profil_ferme(request):
+    """Réponse 401 si la requête vise un profil protégé par un code non donné sur cet appareil, sinon None.
+    Vérifie aussi qu'un `compte=` demandé appartient bien au profil de la requête."""
+    chemin = request.url.path
+    if not chemin.startswith("/api/") or chemin in LIBRES_PROFIL:
+        return None
+    c = config()
+    ps = profils(c)
+    v = (request.query_params.get("profil") or "").lower()
+    p = next((x for x in ps if x["id"] == v), ps[0])
+    if not profil_prive.ouvert(p["id"], request.cookies):
+        return JSONResponse({"detail": f"Profil de {p['prenom']} verrouillé : entre son code", "profil_verrouille": p["id"]}, 401)
+    nom = request.query_params.get("compte")
+    if nom and nom not in [x.get("nom") for x in comptes_du_profil(p["id"], c)]:
+        return JSONResponse({"detail": f"Ce compte n'est pas dans le profil de {p['prenom']}"}, 403)
+    return None
+
+
+def _ouverts(request, c=None):
+    """Ids des profils accessibles depuis cet appareil (sans code, ou code déjà donné)."""
+    return {x["id"] for x in profils(c) if profil_prive.ouvert(x["id"], request.cookies)}
 
 
 @app.get("/healthz")
@@ -188,13 +216,111 @@ def lib_graphique():
 
 
 @app.get("/api/profil")
-def profil():
-    """Profils (Baptiste, Tim) avec leurs comptes, profil actif, version du code."""
+def profil(request: Request):
+    """Profils (Baptiste, Tim) avec leurs comptes, profil actif, version du code.
+    Les comptes d'un profil verrouillé (code non donné sur cet appareil) ne sont pas montrés."""
     c = config()
-    ps = [{**x, "comptes": [y.get("nom") for y in comptes_du_profil(x["id"], c)]} for x in profils(c)]
+    ok = _ouverts(request, c)
+    ps = [{**x, "comptes": [y.get("nom") for y in comptes_du_profil(x["id"], c)] if x["id"] in ok else [],
+           "a_code": profil_prive.a_un_code(x["id"]), "verrouille": x["id"] not in ok} for x in profils(c)]
     a = profil_actif(c)
-    return {"profils": ps, "profil": a["id"], "prenom": a["prenom"],
-            "comptes": next(x["comptes"] for x in ps if x["id"] == a["id"]), "version": VERSION}
+    moi = next(x for x in ps if x["id"] == a["id"])
+    return {"profils": ps, "profil": a["id"], "prenom": a["prenom"], "comptes": moi["comptes"],
+            "a_code": moi["a_code"], "verrouille": moi["verrouille"], "version": VERSION}
+
+
+class CodeProfil(BaseModel):
+    profil: str
+    code: str | None = None          # ouvrir
+    ancien: str | None = None        # changer
+    nouveau: str | None = None       # créer / changer
+    coffre: dict | None = None       # coffre rechiffré avec le nouveau code (changement de code)
+
+
+def _cookie_profil(r, pid, valeur):
+    r.set_cookie(profil_prive.COOKIE + pid, valeur, max_age=profil_prive.DUREE, httponly=True, samesite="lax",
+                 secure=stockage.EN_LIGNE)
+    return r
+
+
+def _pid(v):
+    v = (v or "").lower()
+    if v not in [x["id"] for x in profils()]:
+        raise HTTPException(400, "Profil inconnu")
+    return v
+
+
+@app.post("/api/profil/ouvrir")
+def profil_ouvrir(f: CodeProfil, request: Request):
+    """Code du profil -> profil ouvert sur cet appareil (30 jours ou jusqu'à « Verrouiller »)."""
+    pid = _pid(f.profil)
+    try:
+        profil_prive.verifier(request.client.host if request.client else "", pid, f.code)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _cookie_profil(JSONResponse({"ok": True}), pid, profil_prive.jeton(pid))
+
+
+@app.post("/api/profil/code")
+def profil_code(f: CodeProfil, request: Request):
+    """Crée le code d'un profil qui n'en a pas, ou le change (ancien code exigé)."""
+    pid = _pid(f.profil)
+    try:
+        j = profil_prive.definir(request.client.host if request.client else "", pid, f.nouveau, f.ancien, f.coffre)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _cookie_profil(JSONResponse({"ok": True}), pid, j)
+
+
+@app.post("/api/profil/fermer")
+def profil_fermer(f: CodeProfil):
+    """Verrouille le profil sur cet appareil (le code sera redemandé)."""
+    r = JSONResponse({"ok": True})
+    r.delete_cookie(profil_prive.COOKIE + _pid(f.profil))
+    return r
+
+
+@app.get("/api/coffre")
+def coffre_lire():
+    """Coffre à mots de passe du profil : bloc chiffré par la page (le serveur ne peut pas le lire)."""
+    pid = profil_actif()["id"]
+    return {"coffre": profil_prive.lire_coffre(pid), "a_code": profil_prive.a_un_code(pid)}
+
+
+@app.put("/api/coffre")
+def coffre_ecrire(bloc: dict):
+    pid = profil_actif()["id"]
+    if not profil_prive.a_un_code(pid):
+        raise HTTPException(400, "Crée d'abord le code de ton profil : il sert de clé au coffre")
+    try:
+        profil_prive.ecrire_coffre(pid, bloc.get("coffre"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.get("/api/reglages-comptes")
+def reglages_comptes():
+    p = profil_actif()
+    r = profil_prive.reglages(p["id"])
+    return {"defaut": profil_prive.REGLAGES_DEFAUT,
+            "comptes": [{"nom": x.get("nom"), "reglages": {**profil_prive.REGLAGES_DEFAUT, **(r.get(x.get("nom")) or {})}}
+                        for x in comptes_du_profil(p["id"])]}
+
+
+class ReglagesForm(BaseModel):
+    nom: str
+    reglages: dict
+
+
+@app.put("/api/reglages-comptes")
+def reglages_comptes_ecrire(f: ReglagesForm):
+    p = profil_actif()
+    if f.nom not in [x.get("nom") for x in comptes_du_profil(p["id"])]:
+        raise HTTPException(400, "Ce compte n'est pas dans ton profil")
+    profil_prive.ecrire_reglages(p["id"], f.nom, f.reglages)
+    _cache_mes_comptes.clear()
+    return reglages_comptes()
 
 
 @app.get("/api/comptes")
@@ -222,16 +348,19 @@ def _ecrire_config(c):
 
 
 @app.get("/api/gestion/comptes")
-def gestion_comptes():
+def gestion_comptes(request: Request):
+    """Comptes des profils ouverts sur cet appareil seulement (ceux d'un profil verrouillé restent cachés)."""
     c = config()
-    return {"profils": profils(c), "comptes": [{**x, "profil": (x.get("profil") or profils(c)[0]["id"])}
-                                               for x in c.get("comptes") or []]}
+    ok = _ouverts(request, c)
+    return {"profils": profils(c), "comptes": [y for y in ({**x, "profil": (x.get("profil") or profils(c)[0]["id"])}
+                                                           for x in c.get("comptes") or []) if y["profil"] in ok]}
 
 
 @app.post("/api/gestion/comptes")
-def gestion_compte_enregistrer(f: CompteForm):
+def gestion_compte_enregistrer(f: CompteForm, request: Request):
     """Ajoute ou modifie un compte MT5 (jamais de mot de passe : MT5 garde la connexion)."""
     c = config()
+    _garder_compte(request, c, f.ancien_nom or f.nom, f.profil)
     nom = f.nom.strip()
     if not nom:
         raise HTTPException(400, "Donne un nom au compte")
@@ -256,9 +385,19 @@ def gestion_compte_enregistrer(f: CompteForm):
     return {"ok": True}
 
 
+def _garder_compte(request, c, nom, profil=None):
+    """Refuse de toucher au compte d'un profil verrouillé sur cet appareil."""
+    ok = _ouverts(request, c)
+    premier = profils(c)[0]["id"]
+    x = next((x for x in c.get("comptes") or [] if x.get("nom") == nom), None)
+    if (x and (x.get("profil") or premier).lower() not in ok) or (profil and profil.lower() not in ok):
+        raise HTTPException(403, "Profil verrouillé : entre son code d'abord")
+
+
 @app.delete("/api/gestion/comptes")
-def gestion_compte_supprimer(nom: str):
+def gestion_compte_supprimer(nom: str, request: Request):
     c = config()
+    _garder_compte(request, c, nom)
     avant = len(c.get("comptes") or [])
     c["comptes"] = [x for x in c.get("comptes") or [] if x.get("nom") != nom]
     if len(c["comptes"]) == avant:
@@ -325,6 +464,46 @@ def _depots(nom):
     total, premier = calculs.depots(mt5_source.historique(3650))
     _cache_depots[nom] = (time.time(), total, premier)
     return total, premier
+
+
+_cache_mes_comptes = {}   # (profil, compte, mois) -> (heure, résumé) : relu au plus toutes les 25 s
+
+
+@app.get("/api/mes-comptes")
+def mes_comptes(mois: str = None):
+    """Onglet Comptes : où en est chaque compte du profil, stats du mois, payouts (retraits MT5), prochain payout.
+    Réglages (financé / challenge, limites, rythme des payouts, part) : /api/reglages-comptes."""
+    p = profil_actif()
+    maintenant = marche.paris(time.time())
+    mois = mois if mois and len(mois) == 7 else maintenant.strftime("%Y-%m")
+    regl = profil_prive.reglages(p["id"])
+    an, m = int(mois[:4]), int(mois[5:7])
+    jours = max(60, (maintenant - datetime(an, m, 1)).days + 45)     # assez pour le mois choisi et les derniers payouts
+    out = []
+    for c in comptes_du_profil(p["id"]):
+        nom = c.get("nom")
+        r = {**profil_prive.REGLAGES_DEFAUT, **(regl.get(nom) or {})}
+        cle = (p["id"], nom, mois)
+        cache = _cache_mes_comptes.get(cle)
+        if cache and time.time() - cache[0] < 25:
+            out.append(cache[1])
+            continue
+
+        def lire():
+            return (mt5_source.compte(), mt5_source.positions(), mt5_source.historique(min(jours, 3650)),
+                    mt5_source.decalage_serveur(), _depots(nom))
+        try:
+            info, pos, deals, dec, (_, premier) = _mt5(lire, nom)
+            if info is None:
+                raise HTTPException(502, "MT5 ne renvoie pas les infos du compte")
+            capital = float(c.get("capital_initial") or premier or 10000)
+            res = {"nom": nom, "propfirm": bool(c.get("propfirm")), "reglages": r,
+                   **calculs.resume_compte(info, pos, deals, dec or 0, capital, mois, r, marche.paris)}
+        except HTTPException as e:
+            res = {"nom": nom, "reglages": r, "erreur": str(e.detail)}
+        _cache_mes_comptes[cle] = (time.time(), res)
+        out.append(res)
+    return {"mois": mois, "aujourdhui": maintenant.date().isoformat(), "comptes": out}
 
 
 @app.get("/api/dashboard")
@@ -434,16 +613,72 @@ def backtests_import():
 
 
 def _sources_bt(source="tout"):
-    """Sources des backtests du profil actif : v1 (importés de la V1), v2 (pris dans la V2) ou les deux."""
+    """Sources des backtests du profil actif : v1 (importés de la V1), v2 (pris dans la V2) ou les deux
+    (« tout » et « plan » : le plan se calcule sur V1 + V2)."""
     p = profil_actif()
     v1, v2 = f"v1:{p['profil_v1']}", f"v2:{p['id']}"
     return [v1] if source == "v1" else [v2] if source == "v2" else [v1, v2]
 
 
+# « Plan » = ce que Tim DEVRAIT prendre : mêmes règles que la page Backtest de la V1 (`_plan_set`, `_keep_plan`,
+# `PLAN_AMP_MAX`, `_decorr_first` dans trading_os/app/main.py), reprises telles quelles.
+PLAN_AMP_MAX = 0.7                                    # amplitude du jour déjà parcourue à l'entrée, en %
+PLAN_HORS = ("loupe", "correle", "horaire", "avant_news")   # backtests « data » de la V1 : jamais dans le plan
+
+
+def _garde_plan(ouvert):
+    """Heures du plan (V1 `_keep_plan`) : pas d'entrée 12h30-13h30, pas d'entrée mer/ven à partir de 17h.
+    Heure illisible → exclu (prudence)."""
+    try:
+        dt = datetime.fromisoformat(ouvert)
+    except (TypeError, ValueError):
+        return False
+    hm = dt.hour * 60 + dt.minute
+    if 12 * 60 + 30 <= hm < 13 * 60 + 30:
+        return False
+    return not (dt.weekday() in (2, 4) and dt.hour >= 17)
+
+
+def _expo(symbole, sens):
+    """Exposition par devise : {base:+1, cotée:-1} à l'achat, inversé à la vente (V1 `_expo`)."""
+    s = (symbole or "").upper()
+    base, cotee = s[:3], s[3:6]
+    return {base: -1, cotee: 1} if (sens or "") == "short" else {base: 1, cotee: -1}
+
+
+def _filtre_plan(lignes):
+    """Backtests conformes au plan (lignes triées par heure d'entrée) : backtests purs (pas loupé / corrélé /
+    hors horaire / avant news de la V1), clôturés, dans les heures du plan, amplitude du jour < 0,7 % (non mesurée =
+    gardé, comme la V1), puis un seul de deux setups corrélés le même jour : le premier (V1 `_decorr_first`)."""
+    gardes, vus = [], []
+    for b in lignes:
+        brut = {}
+        if b.get("brut"):
+            try:
+                brut = json.loads(b["brut"]) or {}
+            except (TypeError, ValueError):
+                brut = {}
+        if (brut.get("origin") or "") in PLAN_HORS:
+            continue
+        if brut.get("status") and brut["status"] != "closed":
+            continue
+        if b.get("r") is None or not _garde_plan(b.get("ouvert")):
+            continue
+        amp = brut.get("day_range_pct")
+        if amp is not None and amp >= 0 and amp >= PLAN_AMP_MAX:
+            continue
+        jour, ex = (b.get("ouvert") or "")[:10], _expo(b.get("symbole"), b.get("sens"))
+        if any(j == jour and any(c in e and e[c] == v for c, v in ex.items()) for j, e in vus):
+            continue
+        gardes.append(b)
+        vus.append((jour, ex))
+    return gardes
+
+
 @app.get("/api/backtests")
 def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source: str = "tout"):
     """Backtests + chiffres clés.
-    source = v1 | v2 | tout ; propres = tous | propres (chart propre) | setup (setup seul) ;
+    source = v1 | v2 | tout | plan (V1 + V2 conformes au plan) ; propres = tous | propres (chart propre) | setup (setup seul) ;
     annees = « 2025,2026 » (vide = toutes) ; symbole = une paire (page d'un actif), vide = tous."""
     pv1 = profil_actif()["profil_v1"]
     srcs = _sources_bt(source)
@@ -457,8 +692,13 @@ def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source
         if symbole:
             cond.append("symbole=?"); par.append(symbole.upper())
         lignes = [dict(r) for r in db.execute(
-            "SELECT id, source, symbole, sens, ouvert, ferme, entree, stop, tp, sortie, r, propre, mm, note FROM backtests"
+            "SELECT id, source, symbole, sens, ouvert, ferme, entree, stop, tp, sortie, r, propre, mm, note"
+            + (", brut" if source == "plan" else "") + " FROM backtests"
             + (" WHERE " + " AND ".join(cond) if cond else "") + " ORDER BY ouvert", par)]
+        if source == "plan":
+            lignes = _filtre_plan(lignes)
+            for b in lignes:
+                b.pop("brut", None)
         meta = (db.execute("SELECT valeur FROM meta WHERE cle=?", (f"import_v1:{pv1}",)).fetchone()
                 or (db.execute("SELECT valeur FROM meta WHERE cle='import_v1'").fetchone() if pv1 == profils()[0]["profil_v1"] else None))
     finally:

@@ -36,6 +36,79 @@ aside nav a.on{background:linear-gradient(90deg,rgba(59,130,246,.25),rgba(139,92
 .acct b{color:var(--tx);font-size:13.5px;display:flex;align-items:center}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;background:var(--t3)}
 .dot.ok{background:var(--up);box-shadow:0 0 10px var(--up)} .dot.ko{background:var(--dn);box-shadow:0 0 10px var(--dn)}
+/* menu replié (bouton chevron, retenu par appareil : localStorage deskMenuReplie) : icônes seules */
+.replier{margin-left:auto;width:28px;height:28px;display:grid;place-items:center;border-radius:9px;border:1px solid var(--ln);background:rgba(255,255,255,.04);color:var(--t2);cursor:pointer;padding:0;flex:none}
+.replier:hover{color:#fff;background:rgba(255,255,255,.08)}
+.replier svg{transition:transform .2s}
+aside,main{transition:width .2s,margin-left .2s}
+@media (min-width:821px){
+  body.replie aside{width:68px;padding:20px 10px}
+  body.replie .brand{flex-direction:column;padding:0 0 18px;gap:12px}
+  body.replie .brand-nom,body.replie .acct{display:none}
+  body.replie .replier{margin-left:0}
+  body.replie .replier svg{transform:rotate(180deg)}
+  body.replie aside nav a{font-size:0;gap:0;justify-content:center;padding:11px 0}
+  body.replie main{margin-left:100px}
+}
+@media (max-width:820px){ .replier{display:none} }
+@media (prefers-reduced-motion:reduce){ aside,main,.replier svg{transition:none} }
+/* --- accueil : bandeau LIVE + colonne de droite (demande de Tim 02/12) --- */
+.live{display:flex;align-items:stretch;border-radius:14px;overflow:hidden}
+.live-tag{flex:none;display:inline-flex;align-items:center;gap:8px;padding:9px 16px;font-size:11px;font-weight:800;letter-spacing:.18em;color:#C4B5FD;border-right:1px solid var(--ln);background:rgba(139,92,246,.12)}
+.live-tag i{width:7px;height:7px;border-radius:50%;background:var(--violet);box-shadow:0 0 10px var(--violet);animation:livePulse 1.8s ease-in-out infinite}
+.live-fen{flex:1;min-width:0;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 4%,#000 94%,transparent)}
+.live-marq{display:flex;width:max-content;gap:44px;padding:9px 0 9px 20px;white-space:nowrap;animation:liveMarq 75s linear infinite}
+.live-fen:hover .live-marq{animation-play-state:paused}
+.live-marq span{font-size:12px;color:var(--t2)} .live-marq em{font-style:normal;font-weight:800;letter-spacing:.12em;font-size:10.5px;margin-right:8px}
+@keyframes liveMarq{to{transform:translateX(-50%)}}
+@keyframes livePulse{50%{opacity:.35}}
+.dash-haut{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:18px;align-items:start}
+.dash-cote{display:flex;flex-direction:column;gap:18px;min-width:0}
+.pa{display:flex;align-items:center;gap:16px} .pa svg{flex:none;transform:rotate(-90deg)}
+.pa .d{font-size:24px;font-weight:700;letter-spacing:-.02em}
+.mcm{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:9px 0;border-top:1px solid var(--ln)} .mcm:first-child{border-top:0}
+.barre{display:block;grid-column:1/-1;height:5px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden} .barre b{display:block;height:100%;border-radius:4px;transition:width 1s ease}
+.st{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;margin-left:6px;white-space:nowrap}
+.st.fin{background:rgba(52,211,153,.15);color:var(--up)} .st.ch{background:rgba(59,130,246,.18);color:#93C5FD} .st.pe{background:rgba(255,255,255,.08);color:var(--t2)}
+a.mini{text-decoration:none}
+@media (max-width:1100px){.dash-haut{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.live-marq,.live-tag i{animation:none}}
+/* --- onglet Comptes --- */
+.mc-barre{display:flex;gap:14px;flex-wrap:wrap;align-items:center} .mc-barre .seg{flex-wrap:wrap}
+.mc-cartes{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.mc-carte{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:18px;background:rgba(255,255,255,.035);border:1px solid var(--ln);transition:background .15s,border-color .15s,transform .15s}
+.mc-carte:hover{background:rgba(255,255,255,.06);border-color:rgba(139,92,246,.45);transform:translateY(-2px)}
+.mc-carte:focus-visible{outline:2px solid #93C5FD;outline-offset:2px}
+.mc-carte.on{border-color:rgba(139,92,246,.7);background:linear-gradient(135deg,rgba(59,130,246,.16),rgba(139,92,246,.14))}
+.mc-h{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:15px;font-weight:700}
+.mc-big{font-size:24px;font-weight:700;letter-spacing:-.02em}
+.mc-lim{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--t2)}
+.mc-lim .t{display:flex;justify-content:space-between;gap:8px} .mc-lim .t b{color:var(--tx);font-weight:600;text-align:right}
+.mc-carte svg{width:100%;height:38px;display:block}
+.pastille{font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;white-space:nowrap;color:var(--t2)} .pastille.pos{background:rgba(52,211,153,.15);color:var(--up)} .pastille.neg{background:rgba(251,113,133,.15);color:var(--dn)}
+.mc-st{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px}
+.mc-st span{padding:9px 0;border-top:1px solid var(--ln);font-size:13.5px} .mc-st span:nth-child(odd){color:var(--t2)} .mc-st span:nth-child(even){text-align:right;font-weight:600}
+.mc-st span:nth-child(1),.mc-st span:nth-child(2){border-top:0}
+.mc-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.mc-cal .h{font-size:11.5px;color:var(--t3);text-align:center}
+.mc-j{min-height:64px;border-radius:12px;padding:7px 8px;display:flex;flex-direction:column;gap:2px;font-size:11.5px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.05);overflow:hidden}
+.mc-j.hors{opacity:.25} .mc-j.auj{border-color:rgba(147,197,253,.7)} .mc-j.payout{border-color:rgba(52,211,153,.75)} .mc-j.dispo{border:1px dashed rgba(196,181,253,.8)}
+.mc-j .d{color:var(--t3);font-weight:600} .mc-j .v{font-weight:700;font-size:12.5px} .mc-j .p{font-size:10.5px;font-weight:700;color:var(--up)} .mc-j .q{font-size:10.5px;font-weight:700;color:#C4B5FD}
+.mc-leg{display:flex;gap:16px;flex-wrap:wrap;font-size:11.5px;color:var(--t3);margin-top:10px} .mc-leg i{display:inline-block;width:12px;height:12px;border-radius:4px;vertical-align:-2px;margin-right:6px}
+@media (max-width:820px){.mc-j{min-height:46px;padding:5px}.mc-j .p,.mc-j .q{display:none}}
+/* --- Paramètres --- */
+.pr-grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px;align-items:start}
+.pr-champs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.pr-cpt{padding:14px 0;border-top:1px solid var(--ln)} .pr-cpt:first-child{border-top:0;padding-top:0}
+.pr-cpt-h{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;font-size:14px}
+.tr-form select{font:inherit;font-size:14px;font-weight:600;color:var(--tx);background:rgba(0,0,0,.25);border:1px solid var(--ln);border-radius:10px;padding:9px 10px;outline:none}
+.tr-form select option{background:#10162c}
+.cof-l{display:grid;grid-template-columns:1.1fr 1.1fr 1.3fr auto;gap:8px;align-items:end;padding:10px 0;border-top:1px solid var(--ln)}
+.cof-l:first-child{border-top:0}
+.cof-mdp{display:flex;gap:6px} .cof-mdp input{flex:1;min-width:0}
+.cof-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:12px}
+@media (max-width:820px){.cof-l{grid-template-columns:1fr 1fr}}
+#pc-code{letter-spacing:.05em;font-size:17px}
 .acct select{margin-top:6px;width:100%;background:rgba(0,0,0,.25);color:var(--tx);border:1px solid var(--ln);border-radius:9px;padding:6px 8px;font:inherit}
 
 /* --- contenu --- */
@@ -534,11 +607,13 @@ h2.grand{font-size:18px}
 </style>
 </head>
 <body>
+<script>try { if (localStorage.getItem("deskMenuReplie") === "1") document.body.classList.add("replie"); } catch {}</script>
 
 <aside class="glass">
-  <div class="brand"><i><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></i>Desk V2</div>
+  <div class="brand"><i><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></i><span class="brand-nom">Desk V2</span><button class="replier" id="replier" title="Replier le menu" aria-label="Replier le menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button></div>
   <nav>
     <a class="on" href="#dashboard" data-vue="dashboard"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>Dashboard</a>
+    <a href="#comptes" data-vue="comptes"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h12v4"/><path d="M3 7v10a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2z"/><path d="M16 14h.01"/></svg>Comptes</a>
     <a href="#trading" data-vue="trading"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 7 13.5 15.5 8.5 10.5 2 17"/><path d="M16 7h6v6"/></svg>Trading</a>
     <a href="#idees" data-vue="idees"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg>Idée de trade</a>
     <a href="#journal" data-vue="journal"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15z"/><path d="M6.5 17A2.5 2.5 0 0 0 4 19.5 2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Journal</a>
@@ -547,9 +622,10 @@ h2.grand{font-size:18px}
     <a href="#rollover" data-vue="rollover"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>Rollover</a>
     <a href="#backtest" data-vue="backtest"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>Backtest</a>
     <a href="#labo" data-vue="labo"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.5L4.5 19a2 2 0 0 0 1.7 3h11.6a2 2 0 0 0 1.7-3L14 9.5V2"/><path d="M8.5 2h7M7 16h10"/></svg>Labo</a>
+    <a href="#parametres" data-vue="parametres"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Paramètres</a>
   </nav>
   <div class="acct">
-    <div class="profil-l"><button class="profil-btn" id="profil-btn" title="Changer de profil"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span id="profil-nom">—</span></button><button class="mini" id="comptes-btn" title="Comptes MT5 de ce profil">Comptes</button></div>
+    <div class="profil-l"><button class="profil-btn" id="profil-btn" title="Changer de profil"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span id="profil-nom">—</span></button><button class="mini" id="comptes-btn" title="Paramètres de ton profil : code, comptes MT5, coffre à mots de passe">Réglages</button></div>
     <b><span class="dot" id="dot"></span><span id="etat">Connexion…</span></b>
     <span id="acct-id">—</span>
     <button class="mode" id="mode" title="Activer / couper les ordres (code PIN)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Lecture seule</span></button>
@@ -578,6 +654,13 @@ h2.grand{font-size:18px}
     <p class="dim">Jamais de mot de passe ici : MT5 garde la connexion. Un compte = un terminal MT5 ouvert (pour 2 comptes en même temps, 2 MT5 installés dans 2 dossiers).</p>
   </div>
 </div></div>
+<div class="pin-fond" id="pc-fond" hidden><div class="glass pin-boite" role="dialog" aria-modal="true" aria-labelledby="pc-titre">
+  <h2 id="pc-titre"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Profil de <span id="pc-prenom"></span></h2>
+  <p>Ce profil est privé : entre son code pour l'ouvrir sur cet appareil.</p>
+  <input id="pc-code" type="password" autocomplete="current-password" placeholder="Code du profil" aria-label="Code du profil">
+  <div class="pin-err" id="pc-err"></div>
+  <div class="pin-btns"><button class="btn btn-sec" id="pc-autre">Changer de profil</button><button class="btn" id="pc-ok">Ouvrir</button></div>
+</div></div>
 <div class="pin-fond" id="pin-fond" hidden><div class="glass pin-boite" role="dialog" aria-modal="true">
   <h2 id="pin-titre">Activer les ordres</h2>
   <p id="pin-texte"></p>
@@ -589,15 +672,21 @@ h2.grand{font-size:18px}
 <main>
   <div class="top">
     <div><small id="date">—</small><h1 id="bonjour">Bonjour</h1></div>
-    <div class="pills" id="pills"></div>
   </div>
 
   <div class="glass alerte" id="alerte"></div>
 
   <section id="vue-dashboard" class="vue">
+  <div class="glass live" aria-label="Flux d'informations du desk"><span class="live-tag"><i></i>LIVE</span><div class="live-fen"><div class="live-marq" id="live"></div></div></div>
+  <div class="dash-haut">
   <div class="glass panel">
     <div class="hd"><h2>Notifications</h2><span class="info" id="notif-info"></span></div>
     <div id="notifs"></div>
+  </div>
+  <div class="dash-cote">
+    <div class="glass panel"><div class="hd"><h2>Prochaine annonce forte</h2><span class="imp forte">Forte</span></div><div class="pa" id="pa"><div class="dim">Chargement…</div></div></div>
+    <div class="glass panel"><div class="hd"><h2>Mes comptes</h2><a class="mini" href="#comptes">Voir mes comptes</a></div><div id="mcm"><div class="dim">Chargement…</div></div></div>
+  </div>
   </div>
   <div class="glass panel">
     <div class="hd"><h2>Trades en cours</h2><span class="info" id="dpos-info"></span></div>
@@ -607,6 +696,28 @@ h2.grand{font-size:18px}
     <div class="hd"><h2>Annonces du jour</h2><div class="seg" id="ann-filtre"><button data-i="forte">Fortes</button><button data-i="moyenne" class="on">Fortes + moyennes</button><button data-i="toutes">Toutes</button></div></div>
     <div class="tab" id="annonces"></div>
   </div>
+  </section>
+
+  <section id="vue-comptes" class="vue" hidden>
+  <div class="mc-barre"><div class="seg" id="mc-mois"></div><div class="seg" id="mc-sel"></div><span class="dim" id="mc-info" style="margin-left:auto">mise à jour toutes les 30 s</span></div>
+  <div class="row6" id="mc-kpis"></div>
+  <div class="mc-cartes" id="mc-cartes"><div class="vide">Chargement des comptes…</div></div>
+  <div class="duo">
+    <div class="glass panel"><div class="hd"><h2 id="mc-det-titre">Stats du mois</h2><span class="info" id="mc-det-sous"></span></div><div class="mc-st" id="mc-det"></div></div>
+    <div class="glass panel"><div class="hd"><h2 id="mc-cal-titre">Calendrier</h2><span class="info">résultat de chaque jour · payouts</span></div><div class="mc-cal" id="mc-cal"></div>
+      <div class="mc-leg"><span><i style="border:1px solid rgba(52,211,153,.75)"></i>payout reçu</span><span><i style="border:1px dashed rgba(196,181,253,.8)"></i>payout possible à partir de ce jour</span><span><i style="border:1px solid rgba(147,197,253,.7)"></i>aujourd'hui</span></div></div>
+  </div>
+  <div class="glass panel"><div class="hd"><h2>Payouts</h2><span class="info" id="mc-pay-info"></span></div><div class="tab" id="mc-pay"></div></div>
+  </section>
+
+  <section id="vue-parametres" class="vue" hidden>
+  <div class="pr-grille">
+    <div class="glass panel"><div class="hd"><h2>Mon profil</h2><span class="info" id="pr-etat"></span></div><div class="tr-form" id="pr-code"></div></div>
+    <div class="glass panel"><div class="hd"><h2>Coffre à mots de passe</h2><span class="info" id="cof-etat"></span></div><div class="tr-form" id="cof"></div></div>
+  </div>
+  <div class="glass panel"><div class="hd"><h2>Mes comptes</h2><button class="btn btn-sec" id="pr-mt5">Ajouter / modifier mes comptes MT5</button></div>
+    <p class="dim" style="margin-bottom:12px">Connexion MT5 : ouvre le compte une fois dans MetaTrader 5 en cochant « Enregistrer le mot de passe » ; le desk se branche dessus tout seul (le desk en ligne passe par l'agent de ton PC). Les réglages ci-dessous servent à l'onglet Comptes : mets les vraies règles de ta prop firm.</p>
+    <div id="pr-regl"></div></div>
   </section>
 
   <section id="vue-trading" class="vue" hidden>
@@ -755,7 +866,7 @@ h2.grand{font-size:18px}
   <!-- liste : vue générale + sessions par actif (même organisation que la page Backtest de la V1) -->
   <div id="bt-general" class="vue">
     <div class="barre">
-      <div class="seg" id="bt-source" title="Backtests importés de la V1, pris dans la V2, ou les deux"><button data-s="tout" class="on">V1 + V2</button><button data-s="v1">V1</button><button data-s="v2">V2</button></div>
+      <div class="seg" id="bt-source" title="Backtests importés de la V1, pris dans la V2, ou les deux"><button data-s="tout" class="on">V1 + V2</button><button data-s="v1">V1</button><button data-s="v2">V2</button><button data-s="plan" title="Ce que tu DEVRAIS prendre (V1 + V2, calcul auto) : hors 12h30–13h30, hors mercredi/vendredi ≥ 17h, amplitude du jour < 0,7 %, et sur deux setups corrélés le même jour on ne garde que le premier. Mêmes règles que la page Backtest de la V1.">Plan</button></div>
       <div class="seg" id="bt-filtre"><button data-f="tous" class="on">Tous</button><button data-f="propres">Charts propres</button><button data-f="setup">Setup seul</button></div>
       <button class="btn btn-sec droite" id="bt-importer">Importer depuis la V1</button>
       <button class="btn bt-nouveau" title="Prendre un backtest (ou Ctrl+V d'un setup TradingView sur cette page)">+ Nouveau backtest</button>
@@ -914,7 +1025,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-02 13:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-02 18:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -949,6 +1060,7 @@ async function api(u, opts) {
   let j = null;
   try { j = await r.json(); } catch {}
   if (r.status === 401 && j && j.connexion) { location.href = "/connexion"; throw new Error("Code d'accès requis"); }
+  if (r.status === 401 && j && j.profil_verrouille) { demanderCodeProfil(j.profil_verrouille); throw new Error(j.detail); }
   if (!r.ok) throw new Error((j && j.detail) || ("Erreur " + r.status));
   return j;
 }
@@ -1066,9 +1178,6 @@ function afficher(d) {
   $("#k-mg").textContent = argent(d.marge_libre);
   $("#k-mg-s").textContent = d.niveau_marge ? `Niveau ${nb(d.niveau_marge, 0)} %` : "Aucune marge utilisée";
 
-  // pastilles de prix : symboles des positions ouvertes
-  const vus = new Map(); d.positions.forEach(p => vus.set(p.symbole, prix(p.prix, Math.max(deci(p.entree), deci(p.prix)))));
-  $("#pills").innerHTML = [...vus].slice(0, 4).map(([s, v]) => `<span class="glass pill">${esc(s)}<b class="num">${v}</b></span>`).join("");
 
   // derniers trades fermés
   const now = Date.now() / 1000;
@@ -1113,12 +1222,13 @@ async function rafraichir() {
   try {
     await etat();
     const d = await api("/api/dashboard" + qs({jours: 30}));
-    alerte(AVERT); afficher(d);
+    alerte(AVERT); afficher(d); LAST_D = d;
     if (PERIODE === 30) { COURBE = d.courbe; dessinerCourbe(COURBE); }
   } catch (err) {
     alerte(err.message);
     if (err.message.startsWith("Desk injoignable")) { $("#dot").className = "dot ko"; $("#etat").textContent = "Desk injoignable"; }
   }
+  if (VUE === "dashboard") { majProchaine(); majLive(); }
 }
 
 async function courbe() {   // autres périodes que 1M : appel séparé, moins fréquent
@@ -1140,6 +1250,7 @@ let ANN = [], ANN_FILTRE = "moyenne";
 async function notifs() {
   try {
     const l = await api("/api/notifications" + qs());
+    NOTIFS_L = l; majLive();
     $("#notif-info").textContent = l.length ? `${l.length} alerte${l.length > 1 ? "s" : ""}` : "";
     $("#notifs").innerHTML = l.length ? l.map(n => `<div class="notif ${n.niveau}"><div class="pt"></div><div class="txt"><b>${esc(n.titre)}</b><span>${esc(n.detail || "")}</span></div>
       ${n.cle !== "aucun-compte" ? `<button class="x" data-cle="${esc(n.cle)}" title="Supprimer cette notification">✕</button>` : ""}</div>`).join("")
@@ -1154,7 +1265,7 @@ $("#notifs").onclick = async e => {                 // croix : la notification n
 };
 async function annoncesJour(recharger = true) {
   try {
-    if (recharger) { const r = await api("/api/annonces"); ANN = r.annonces; if (r.erreur && !ANN.length) throw new Error(r.erreur); }
+    if (recharger) { const r = await api("/api/annonces"); ANN = r.annonces; if (r.erreur && !ANN.length) throw new Error(r.erreur); majProchaine(); majLive(); }
     const auj = cleParis(Date.now() / 1000), now = Date.now() / 1000;
     const garde = {forte: ["forte"], moyenne: ["forte", "moyenne"], toutes: ["forte", "moyenne", "faible", "ferie"]}[ANN_FILTRE];
     const l = ANN.filter(a => cleParis(a.t) === auj && garde.includes(a.impact));
@@ -2694,7 +2805,7 @@ $("#lo-mode").onclick = e => {
 function choisirProfil(fermable = true) {
   $("#profil-cartes").innerHTML = PROFILS.map(x => `<button class="profil-carte ${x.id === PROFIL ? "on" : ""}" data-p="${esc(x.id)}">
     <span class="av">${esc(x.prenom.charAt(0).toUpperCase())}</span><b>${esc(x.prenom)}</b>
-    <small>${x.comptes.length ? x.comptes.length + " compte" + (x.comptes.length > 1 ? "s" : "") + " MT5" : "aucun compte MT5"}</small></button>`).join("");
+    <small>${x.verrouille ? "privé · code demandé" : x.comptes.length ? x.comptes.length + " compte" + (x.comptes.length > 1 ? "s" : "") + " MT5" : "aucun compte MT5"}</small></button>`).join("");
   $("#profil-fond").hidden = false; $("#profil-fond").dataset.fermable = fermable ? "1" : "";
 }
 $("#profil-cartes").onclick = e => {
@@ -2728,7 +2839,7 @@ async function ouvrirComptes() {
   if (!CPT.edition) cptRemplir(null);
   $("#cpt-fond").hidden = false;
 }
-$("#comptes-btn").onclick = () => { CPT.edition = null; ouvrirComptes(); };
+$("#comptes-btn").onclick = () => { location.hash = "#parametres"; };
 $("#cpt-fermer").onclick = () => { $("#cpt-fond").hidden = true; };
 $("#cpt-fond").onclick = e => { if (e.target.id === "cpt-fond") $("#cpt-fond").hidden = true; };
 $("#cpt-nouveau").onclick = () => cptRemplir(null);
@@ -2751,6 +2862,381 @@ $("#cpt-ok").onclick = async () => {
   } catch (e) { cptMsg("✕ " + e.message); }
 };
 
+// ---------- profils privés : code de chaque profil (demande de Tim 02/12, profil_prive.py) ----------
+let PC_AFFICHE = false;
+function demanderCodeProfil(pid) {
+  if (PC_AFFICHE) return;
+  PC_AFFICHE = true;
+  const p = PROFILS.find(x => x.id === pid);
+  $("#pc-prenom").textContent = p ? p.prenom : pid.charAt(0).toUpperCase() + pid.slice(1);
+  $("#pc-fond").dataset.p = pid; $("#pc-err").textContent = ""; $("#pc-code").value = "";
+  $("#pc-fond").hidden = false; setTimeout(() => $("#pc-code").focus(), 50);
+}
+$("#pc-ok").onclick = async () => {
+  const code = $("#pc-code").value;
+  if (!code) return;
+  $("#pc-ok").disabled = true;
+  try {
+    await api("/api/profil/ouvrir", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({profil: $("#pc-fond").dataset.p, code})});
+    location.reload();
+  } catch (e) { $("#pc-err").textContent = e.message; $("#pc-ok").disabled = false; }
+};
+$("#pc-code").onkeydown = e => { if (e.key === "Enter") $("#pc-ok").click(); };
+$("#pc-autre").onclick = async () => {
+  $("#pc-fond").hidden = true; PC_AFFICHE = false;
+  if (!PROFILS.length) { try { PROFILS = (await api("/api/profil")).profils || []; } catch {} }
+  choisirProfil(false);
+};
+
+// ---------- formats propres aux comptes ----------
+const mon = (v, dev, signe = false) => v == null ? "—" : (signe && v > 0 ? "+" : v < 0 ? "−" : "") +
+  Math.abs(v).toLocaleString("fr-FR", {maximumFractionDigits: 0}) + " " + sym(dev || "USD");
+const dIso = iso => new Date(iso + "T12:00:00Z");
+const dCourte = iso => dIso(iso).toLocaleDateString("fr-FR", {weekday: "short", day: "numeric", month: "short", timeZone: "UTC"});
+const dLong = iso => dIso(iso).toLocaleDateString("fr-FR", {day: "numeric", month: "short", year: "numeric", timeZone: "UTC"});
+const dansTxt = t => { const m = Math.max(0, Math.round((t - Date.now() / 1000) / 60));
+  return m < 60 ? `dans ${m} min` : m < 1440 ? `dans ${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}` : `dans ${Math.round(m / 1440)} j`; };
+const TYPES = {finance: ["Financé", "fin"], challenge: ["Challenge", "ch"], perso: ["Perso", "pe"]};
+const couleurLim = r => r >= .7 ? "var(--dn)" : r >= .5 ? "var(--wn)" : "var(--up)";
+const lim = (l, v, p, col) => `<span class="mc-lim"><span class="t">${l}<b>${v}</b></span><span class="barre"><b style="width:${Math.max(0, Math.min(100, p || 0)).toFixed(1)}%;background:${col}"></b></span></span>`;
+function spark(seq, W = 200, H = 38) {
+  if (!seq || seq.length < 2) seq = [0, 0];
+  let lo = Math.min(...seq), hi = Math.max(...seq);
+  if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
+  const X = i => i / (seq.length - 1) * W, Y = v => (hi - v) / (hi - lo) * (H - 4) + 2;
+  const line = seq.map((v, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1)).join("");
+  return {line, area: line + `L${W} ${H}L0 ${H}Z`};
+}
+// avancement d'un compte : objectif (challenge) ou cycle de payout (financé)
+function avancement(c) {
+  const r = c.reglages, cy = c.cycle;
+  if (r.type === "challenge") {
+    const fait = c.gain_total_pct, reste = Math.max(0, r.objectif_pct - fait);
+    return {l: `Objectif +${nb(r.objectif_pct, 0)} %`, v: reste <= 0 ? "atteint ✓" : `${pct(fait)} · reste ${mon(reste * c.capital / 100, c.devise)}`,
+            p: fait / r.objectif_pct * 100, col: "var(--bleu)",
+            sous: reste <= 0 ? "objectif atteint : passage à l'étape suivante" : `objectif ${nb(Math.max(0, fait / r.objectif_pct * 100), 0)} % · reste ${mon(reste * c.capital / 100, c.devise)}`};
+  }
+  if (r.type === "finance") {
+    const dispo = cy.dans_jours != null && cy.dans_jours <= 0;
+    return {l: "Prochain payout", v: !cy.prochain ? "—" : dispo ? "possible maintenant" : `${dCourte(cy.prochain)} · dans ${cy.dans_jours} j`,
+            p: cy.dans_jours == null ? 0 : (cy.jours - cy.dans_jours) / cy.jours * 100, col: "var(--violet)",
+            sous: (cy.part_estimee > 0 ? `part estimée ${mon(cy.part_estimee, c.devise)}` : "cycle pas encore en gain") +
+                  (cy.prochain ? (dispo ? " · payout possible" : ` · payout dans ${cy.dans_jours} j`) : "")};
+  }
+  return {l: "Gain depuis le départ", v: pct(c.gain_total_pct), p: 0, col: "var(--bleu)", sous: `gain total ${mon(c.gain_total, c.devise, true)}`};
+}
+
+// ---------- accueil : bandeau LIVE, prochaine annonce, mes comptes ----------
+let LAST_D = null, NOTIFS_L = [], MC_MINI = null, LIVE_SIG = "";
+const prochaineForte = () => { const now = Date.now() / 1000; return ANN.filter(a => a.impact === "forte" && a.t >= now).sort((a, b) => a.t - b.t)[0]; };
+function majProchaine() {
+  const f = prochaineForte(), now = Date.now() / 1000;
+  if (!f) { $("#pa").innerHTML = '<div class="calme"><i>✓</i>Plus d\'annonce forte cette semaine</div>'; return; }
+  const off = (226.2 * (1 - Math.min(1, (f.t - now) / 60 / 180))).toFixed(1);
+  $("#pa").innerHTML = `<svg width="86" height="86" viewBox="0 0 86 86" aria-hidden="true"><circle cx="43" cy="43" r="36" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="7"/>
+    <circle cx="43" cy="43" r="36" fill="none" stroke="var(--dn)" stroke-width="7" stroke-linecap="round" stroke-dasharray="226.2" stroke-dashoffset="${off}"/></svg>
+    <div style="min-width:0"><div class="d num">${dansTxt(f.t)}</div><div style="font-weight:600">${esc(f.devise)} · ${esc(f.titre)}</div>
+    <div class="dim">${memeJour(f.t, now) ? "aujourd'hui" : new Date(f.t * 1000).toLocaleDateString("fr-FR", {timeZone: PARIS, weekday: "long", day: "numeric", month: "short"})} à ${hm(f.t)}</div></div>`;
+}
+function majLive() {
+  const it = [], d = LAST_D, f = prochaineForte();
+  it.push(["MT5", ETAT.connecte ? "connecté" + (d ? ` · ${d.positions.length} position${d.positions.length > 1 ? "s" : ""} ouverte${d.positions.length > 1 ? "s" : ""}` : "") : "non connecté", "#93C5FD"]);
+  it.push(["NEWS", f ? `${f.devise} · ${f.titre} à ${hm(f.t)}${memeJour(f.t, Date.now() / 1000) ? "" : " (" + jour(f.t) + ")"}` : "plus d'annonce forte cette semaine", "#FB7185"]);
+  NOTIFS_L.filter(n => n.cle !== "aucun-compte").slice(0, 5).forEach(n =>
+    it.push([n.niveau === "haut" ? "ALERTE" : n.niveau === "moyen" ? "ATTENTION" : "INFO", n.titre, n.niveau === "haut" ? "#FB7185" : n.niveau === "moyen" ? "#FBBF24" : "#C4B5FD"]));
+  if (d) it.push(["JOURNÉE", `P&L du jour ${argent(d.pnl_jour, true)} · ${d.trades_jour} trade${d.trades_jour > 1 ? "s" : ""} fermé${d.trades_jour > 1 ? "s" : ""}`, "#34D399"]);
+  (MC_MINI || []).filter(c => !c.erreur).forEach(c => it.push([c.reglages.type === "finance" ? "PAYOUT" : "COMPTE", `${c.nom} : ${avancement(c).sous}`, "#C4B5FD"]));
+  const html = it.map(([t, x, c]) => `<span><em style="color:${c}">${t}</em>${esc(x)}</span>`).join("");
+  if (html === LIVE_SIG) return;               // rien de neuf : le bandeau continue sans sauter
+  LIVE_SIG = html;
+  $("#live").innerHTML = html + html.replace(/<span>/g, '<span aria-hidden="true">');
+}
+function ligneMini(c) {
+  if (c.erreur) return `<div class="mcm"><span style="font-size:13px;font-weight:600">${esc(c.nom)}</span><span class="dim">—</span><span class="dim" style="grid-column:1/-1;font-size:11.5px">${esc(c.erreur)}</span></div>`;
+  const [tl, tc] = TYPES[c.reglages.type] || TYPES.finance, a = avancement(c);
+  return `<div class="mcm"><span style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.nom)}<span class="st ${tc}">${tl}</span></span>
+    <span class="num ${cls(c.mois.pnl)}" style="font-weight:700;font-size:13px">${c.mois.n ? pct(c.mois.pct) : "—"}</span>
+    <span class="barre"><b style="width:${Math.max(0, Math.min(100, a.p)).toFixed(1)}%;background:${a.col}"></b></span>
+    <span class="dim" style="grid-column:1/-1;font-size:11.5px">${esc(a.sous)}</span></div>`;
+}
+async function chargerComptesMini() {
+  try { MC_MINI = (await api("/api/mes-comptes")).comptes; }
+  catch (e) { $("#mcm").innerHTML = `<div class="dim">${esc(e.message)}</div>`; return; }
+  $("#mcm").innerHTML = MC_MINI.length ? MC_MINI.map(ligneMini).join("") : '<div class="dim">Aucun compte MT5 : ajoute-le dans Paramètres</div>';
+  majLive();
+}
+
+// ---------- onglet Comptes : où en est chaque compte, stats du mois, payouts ----------
+const MC = {mois: null, sel: "tous", data: null};
+const moisListe = () => { const d = new Date(), out = [];
+  for (let i = 2; i >= 0; i--) { const x = new Date(d.getFullYear(), d.getMonth() - i, 1); out.push(x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0")); }
+  return out; };
+const nomMois = m => { const t = new Date(+m.slice(0, 4), +m.slice(5, 7) - 1, 1).toLocaleDateString("fr-FR", {month: "long", year: "numeric"}); return t.charAt(0).toUpperCase() + t.slice(1); };
+async function chargerComptes() {
+  MC.mois = MC.mois || moisListe()[2];
+  try { MC.data = await api("/api/mes-comptes?mois=" + MC.mois); }
+  catch (e) { $("#mc-cartes").innerHTML = `<div class="vide">${esc(e.message)}</div>`; return; }
+  dessinerComptes();
+}
+function carteCompte(c) {
+  const on = MC.sel === c.nom ? "on" : "";
+  if (c.erreur) return `<button class="mc-carte ${on}" data-n="${esc(c.nom)}"><span class="mc-h"><span>${esc(c.nom)}</span></span><span class="dim">${esc(c.erreur)}</span></button>`;
+  const r = c.reglages, [tl, tc] = TYPES[r.type] || TYPES.finance, m = c.mois, up = m.pnl >= 0, col = up ? "#34D399" : "#FB7185", sp = spark(m.courbe), a = avancement(c);
+  const pj = Math.max(0, -c.perte_jour_pct), pm = Math.max(0, -c.perte_max_pct);
+  return `<button class="mc-carte ${on}" data-n="${esc(c.nom)}" aria-pressed="${on ? "true" : "false"}">
+    <span class="mc-h"><span>${esc(c.nom)}<span class="st ${tc}">${tl}</span></span><span class="pastille ${m.n ? (up ? "pos" : "neg") : ""}">${m.n ? pct(m.pct) : "pas de trade"}</span></span>
+    <span style="display:flex;align-items:baseline;justify-content:space-between;gap:8px"><span class="mc-big num">${mon(c.solde, c.devise)}</span><span class="dim">équité ${mon(c.equite, c.devise)}</span></span>
+    <svg viewBox="0 0 200 38" preserveAspectRatio="none" aria-hidden="true"><path d="${sp.area}" fill="${col}" fill-opacity=".12"/><path d="${sp.line}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
+    ${r.type !== "perso" ? lim(a.l, a.v, a.p, a.col) : ""}
+    ${r.type === "finance" ? `<span class="dim">${esc(a.sous.split(" · ")[0])}</span>` : ""}
+    ${lim("Perte du jour", `${nb(pj)} % / ${nb(r.perte_jour_pct, 0)} %`, pj / r.perte_jour_pct * 100, couleurLim(pj / r.perte_jour_pct))}
+    ${lim("Perte max", `${nb(pm)} % / ${nb(r.perte_max_pct, 0)} %`, pm / r.perte_max_pct * 100, couleurLim(pm / r.perte_max_pct))}
+  </button>`;
+}
+function dessinerComptes() {
+  const D = MC.data, tous = D.comptes, ok = tous.filter(c => !c.erreur);
+  if (MC.sel !== "tous" && !tous.some(c => c.nom === MC.sel)) MC.sel = "tous";
+  $("#mc-mois").innerHTML = moisListe().map(m => `<button data-m="${m}" class="${m === MC.mois ? "on" : ""}">${nomMois(m)}</button>`).join("");
+  $("#mc-sel").innerHTML = tous.length > 1 ? [["tous", "Tous les comptes"], ...tous.map(c => [c.nom, c.nom])].map(([k, l]) =>
+    `<button data-n="${esc(k)}" class="${k === MC.sel ? "on" : ""}">${esc(l)}</button>`).join("") : "";
+  if (!tous.length) {
+    $("#mc-kpis").innerHTML = ""; $("#mc-det").innerHTML = ""; $("#mc-cal").innerHTML = ""; $("#mc-pay").innerHTML = "";
+    $("#mc-cartes").innerHTML = '<div class="vide">Aucun compte MT5 dans ton profil : ajoute-le dans Paramètres</div>'; return;
+  }
+  $("#mc-cartes").innerHTML = tous.map(carteCompte).join("");
+  const L = MC.sel === "tous" ? ok : ok.filter(c => c.nom === MC.sel), dev = (L[0] || ok[0] || {}).devise;
+  const somme = f => L.reduce((s, c) => s + (f(c) || 0), 0);
+  const cap = somme(c => c.capital), pnl = somme(c => c.mois.pnl), n = somme(c => c.mois.n), g = somme(c => c.mois.gagnants);
+  const pays = L.flatMap(c => c.payouts.map(p => ({...p, compte: c.nom, devise: c.devise}))).sort((a, b) => b.jour.localeCompare(a.jour));
+  const paysMois = pays.filter(p => p.jour.slice(0, 7) === MC.mois);
+  const fins = L.filter(c => c.reglages.type === "finance" && c.cycle.prochain).sort((a, b) => a.cycle.prochain.localeCompare(b.cycle.prochain));
+  const pr = fins[0], nbFin = L.filter(c => c.reglages.type === "finance").length, nbCh = L.filter(c => c.reglages.type === "challenge").length;
+  const k = (l, v, s, c = "", hero = "") => `<div class="glass kpi ${hero}"><div class="l">${l}</div><div class="big num ${c}">${v}</div><div class="s">${s}</div></div>`;
+  $("#mc-kpis").innerHTML = L.length ? [
+    k("Résultat du mois", mon(pnl, dev, true), `${pct(cap ? pnl / cap * 100 : 0)} sur ${mon(cap, dev)}`, cls(pnl), "hero"),
+    k("Trades du mois", String(n), `${n ? nb(g / n * 100, 0) : 0} % de réussite${L.length > 1 ? " · tous comptes" : ""}`),
+    k("Payouts du mois", mon(paysMois.reduce((s, p) => s + p.part, 0), dev), `${paysMois.length} payout${paysMois.length > 1 ? "s" : ""} · total ${mon(pays.reduce((s, p) => s + p.part, 0), dev)}`, "up"),
+    k("Prochain payout", pr ? (pr.cycle.dans_jours <= 0 ? "Maintenant" : dCourte(pr.cycle.prochain)) : "—",
+      pr ? `${esc(pr.nom)}${pr.cycle.part_estimee > 0 ? " · ~" + mon(pr.cycle.part_estimee, pr.devise) : " · pas encore en gain"}` : "aucun compte financé", "info"),
+    k("Solde total", mon(somme(c => c.solde), dev), `équité ${mon(somme(c => c.equite), dev)}`),
+    k("Comptes suivis", String(L.length), `${nbFin} financé${nbFin > 1 ? "s" : ""} · ${nbCh} challenge${nbCh > 1 ? "s" : ""}`),
+  ].join("") : "";
+
+  // stats détaillées de la sélection
+  const best = L.map(c => c.mois.meilleur && {...c.mois.meilleur, dev: c.devise}).filter(x => x && x.pnl > 0).sort((a, b) => b.pnl - a.pnl)[0];
+  const worst = L.map(c => c.mois.pire && {...c.mois.pire, dev: c.devise}).filter(x => x && x.pnl < 0).sort((a, b) => a.pnl - b.pnl)[0];
+  const ng = g, np = L.reduce((s, c) => s + c.mois.n - c.mois.gagnants, 0);
+  const gm = ng ? somme(c => c.mois.gain_moyen * c.mois.gagnants) / ng : 0;
+  const pmo = L.reduce((s, c) => s + c.mois.perte_moyenne * (c.mois.n - c.mois.gagnants), 0) / (np || 1);
+  $("#mc-det-titre").textContent = `${nomMois(MC.mois)} · ${MC.sel === "tous" ? "tous les comptes" : MC.sel}`;
+  $("#mc-det-sous").textContent = MC.sel === "tous" ? `${L.length} compte${L.length > 1 ? "s" : ""} rassemblé${L.length > 1 ? "s" : ""}` : (TYPES[(L[0] || {reglages: {}}).reglages.type] || [""])[0];
+  const lignes = [
+    ["Résultat", mon(pnl, dev, true), cls(pnl)], ["En %", pct(cap ? pnl / cap * 100 : 0), cls(pnl)],
+    ["Trades", String(n), ""], ["Réussite", n ? nb(g / n * 100, 1) + " %" : "—", ""],
+    ["Gain moyen", ng ? mon(gm, dev, true) : "—", "up"], ["Perte moyenne", np ? mon(pmo, dev, true) : "—", "dn"],
+    ["Meilleur trade", best ? `${esc(best.symbole)} ${mon(best.pnl, best.dev, true)}` : "—", "up"],
+    ["Pire trade", worst ? `${esc(worst.symbole)} ${mon(worst.pnl, worst.dev, true)}` : "—", "dn"],
+    ["Baisse max du mois", mon(somme(c => c.mois.baisse_max), dev, true), "wn"],
+    ["Payouts reçus ce mois", mon(paysMois.reduce((s, p) => s + p.part, 0), dev), "up"],
+    ["Prochain payout possible", pr ? `${dCourte(pr.cycle.prochain)} (${esc(pr.nom)})` : "—", ""],
+  ];
+  $("#mc-det").innerHTML = lignes.map(([a, b, c]) => `<span>${a}</span><span class="num ${c}">${b}</span>`).join("");
+
+  // calendrier du mois
+  const an = +MC.mois.slice(0, 4), mo = +MC.mois.slice(5, 7), nbj = new Date(Date.UTC(an, mo, 0)).getUTCDate();
+  const decal = (new Date(Date.UTC(an, mo - 1, 1)).getUTCDay() + 6) % 7;
+  $("#mc-cal-titre").textContent = nomMois(MC.mois);
+  let h = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map(x => `<span class="h">${x}</span>`).join("") + '<div class="mc-j hors"></div>'.repeat(decal);
+  for (let j = 1; j <= nbj; j++) {
+    const iso = MC.mois + "-" + String(j).padStart(2, "0");
+    let v = 0, a = false;
+    L.forEach(c => { if (c.mois.par_jour[iso] != null) { v += c.mois.par_jour[iso]; a = true; } });
+    const py = pays.filter(p => p.jour === iso), dispo = fins.filter(c => c.cycle.prochain === iso);
+    const al = Math.min(.42, Math.abs(v) / (cap || 10000) * 100 * .14).toFixed(2);
+    const fond = !a ? "" : v > 0 ? `background:rgba(52,211,153,${al})` : v < 0 ? `background:rgba(251,113,133,${al})` : "";
+    const classes = [iso === D.aujourdhui ? "auj" : "", py.length ? "payout" : "", dispo.length ? "dispo" : "", iso > D.aujourdhui ? "hors" : ""].join(" ");
+    h += `<div class="mc-j ${classes}" style="${fond}" title="${a ? esc(dCourte(iso) + " : " + mon(v, dev, true)) : ""}"><span class="d">${j}</span>
+      <span class="v num ${cls(v)}">${a ? mon(v, dev, true) : ""}</span>
+      ${py.length ? `<span class="p">Payout ${mon(py.reduce((s, p) => s + p.part, 0), dev)}</span>` : ""}${dispo.length ? '<span class="q">Payout possible</span>' : ""}</div>`;
+  }
+  $("#mc-cal").innerHTML = h;
+
+  // payouts : à venir puis reçus
+  const avenir = fins.map(c => `<tr><td class="num"><b>${dLong(c.cycle.prochain)}</b></td><td>${esc(c.nom)}</td><td class="n num">${c.cycle.profit > 0 ? mon(c.cycle.profit, c.devise) : "—"}</td>
+    <td class="n num up"><b>${c.cycle.part_estimee > 0 ? "~" + mon(c.cycle.part_estimee, c.devise) : "—"}</b></td><td class="n"><span class="st ch">${c.cycle.dans_jours <= 0 ? "Possible" : "Dans " + c.cycle.dans_jours + " j"}</span></td></tr>`);
+  const recus = pays.map(p => `<tr><td class="num"><b>${dLong(p.jour)}</b></td><td>${esc(p.compte)}</td><td class="n num">${mon(p.montant, p.devise)}</td>
+    <td class="n num up"><b>${mon(p.part, p.devise)}</b></td><td class="n"><span class="st fin">Reçu</span></td></tr>`);
+  $("#mc-pay-info").textContent = `${pays.length} reçu${pays.length > 1 ? "s" : ""} · total ${mon(pays.reduce((s, p) => s + p.part, 0), dev)} pour toi`;
+  $("#mc-pay").innerHTML = avenir.length + recus.length ? `<table><thead><tr><th>Date</th><th>Compte</th><th class="n">Retiré du compte</th><th class="n">Ta part</th><th class="n">Statut</th></tr></thead><tbody>${avenir.join("")}${recus.join("")}</tbody></table>`
+    : '<div class="vide">Aucun payout pour l\'instant</div>';
+}
+$("#mc-mois").onclick = e => { const b = e.target.closest("button[data-m]"); if (!b) return; MC.mois = b.dataset.m; chargerComptes(); };
+$("#mc-sel").onclick = e => { const b = e.target.closest("button[data-n]"); if (!b) return; MC.sel = b.dataset.n; dessinerComptes(); };
+$("#mc-cartes").onclick = e => { const b = e.target.closest(".mc-carte"); if (!b || !MC.data) return; MC.sel = MC.sel === b.dataset.n ? "tous" : b.dataset.n; dessinerComptes(); };
+
+// ---------- Paramètres : code du profil, réglages des comptes, coffre à mots de passe ----------
+const PR = {a_code: false, regl: []};
+const prMsg = (sel, t, ok) => { const m = $(sel); if (m) { m.textContent = t || ""; m.className = "tr-msg " + (ok ? "ok" : "ko"); } };
+const postJson = (u, corps, methode = "POST") => api(u, {method: methode, headers: {"Content-Type": "application/json"}, body: JSON.stringify(corps)});
+async function chargerParametres() {
+  try { const p = await api("/api/profil"); PR.a_code = p.a_code; } catch (e) { alerte(e.message); }
+  dessinerCode(); dessinerCoffre(); chargerReglages();
+}
+function dessinerCode() {
+  $("#pr-etat").innerHTML = PR.a_code ? '<span class="up">✓ profil protégé</span>' : '<span class="wn">pas de code</span>';
+  $("#pr-code").innerHTML = PR.a_code ? `
+    <p class="dim">Ton profil s'ouvre seulement avec ton code, sur chaque appareil (PC, téléphone, desk en ligne). Il sert aussi de clé à ton coffre.</p>
+    <label>Code actuel<input type="password" id="pr-ancien" autocomplete="current-password"></label>
+    <div class="tr-2"><label>Nouveau code<input type="password" id="pr-n1" autocomplete="new-password"></label><label>Retape le nouveau code<input type="password" id="pr-n2" autocomplete="new-password"></label></div>
+    <div class="cpt-btns"><button class="btn btn-sec" id="pr-fermer">Verrouiller sur cet appareil</button><button class="btn" id="pr-changer">Changer de code</button></div>
+    <div class="tr-msg" id="pr-msg"></div>` : `
+    <p class="dim">Sans code, toute personne qui a le code d'accès du desk peut ouvrir ton profil et voir tes comptes. Crée ton code (8 caractères au moins) : il sera demandé une fois par appareil. Il n'y a pas de récupération : note-le bien.</p>
+    <div class="tr-2"><label>Mon code<input type="password" id="pr-n1" autocomplete="new-password"></label><label>Retape le code<input type="password" id="pr-n2" autocomplete="new-password"></label></div>
+    <div class="cpt-btns"><button class="btn" id="pr-creer">Créer mon code</button></div>
+    <div class="tr-msg" id="pr-msg"></div>`;
+  const nouveau = () => { const a = $("#pr-n1").value, b = $("#pr-n2").value;
+    if (a.length < 8) throw new Error("Le code doit faire au moins 8 caractères");
+    if (a !== b) throw new Error("Les deux codes ne sont pas identiques");
+    return a; };
+  if ($("#pr-creer")) $("#pr-creer").onclick = async () => {
+    try { const n = nouveau(); await postJson("/api/profil/code", {profil: PROFIL || (PROFILS[0] || {}).id, nouveau: n});
+      PR.a_code = true; dessinerCode(); dessinerCoffre(); prMsg("#pr-msg", "✓ Code créé : ton profil est maintenant privé", true); }
+    catch (e) { prMsg("#pr-msg", "✕ " + e.message); }
+  };
+  if ($("#pr-changer")) $("#pr-changer").onclick = async () => {
+    try {
+      const n = nouveau(), ancien = $("#pr-ancien").value;
+      if (!ancien) throw new Error("Tape ton code actuel");
+      const bloc = (await api("/api/coffre")).coffre;
+      let coffre = null;
+      if (bloc) {                                  // le coffre est rechiffré avec le nouveau code
+        if (!window.crypto || !crypto.subtle) throw new Error("Ton coffre ne peut être rechiffré qu'ici : desk en ligne (https) ou PC (localhost)");
+        let items;
+        try { items = await cofDechiffrer(bloc, ancien); } catch { throw new Error("Code actuel faux"); }
+        coffre = await cofChiffrer(items, n);
+      }
+      await postJson("/api/profil/code", {profil: PROFIL || (PROFILS[0] || {}).id, ancien, nouveau: n, coffre});
+      cofFermer(); dessinerCode(); dessinerCoffre(); prMsg("#pr-msg", "✓ Code changé", true);
+    } catch (e) { prMsg("#pr-msg", "✕ " + e.message); }
+  };
+  if ($("#pr-fermer")) $("#pr-fermer").onclick = async () => {
+    try { await postJson("/api/profil/fermer", {profil: PROFIL || (PROFILS[0] || {}).id}); location.reload(); }
+    catch (e) { prMsg("#pr-msg", "✕ " + e.message); }
+  };
+}
+async function chargerReglages() {
+  try { PR.regl = (await api("/api/reglages-comptes")).comptes; }
+  catch (e) { $("#pr-regl").innerHTML = `<div class="vide">${esc(e.message)}</div>`; return; }
+  const champ = (k, l, r, attr = "") => `<label ${attr}>${l}<input data-k="${k}" inputmode="decimal" value="${esc(r[k])}"></label>`;
+  $("#pr-regl").innerHTML = PR.regl.length ? PR.regl.map((c, i) => { const r = c.reglages; return `<div class="pr-cpt tr-form" data-i="${i}">
+    <div class="pr-cpt-h"><b>${esc(c.nom)}</b><span class="tr-msg" data-m></span></div>
+    <div class="pr-champs">
+      <label>Type<select data-k="type"><option value="finance">Financé</option><option value="challenge">Challenge</option><option value="perso">Compte perso</option></select></label>
+      ${champ("objectif_pct", "Objectif (%)", r, "data-ch")}
+      ${champ("perte_jour_pct", "Perte du jour max (%)", r)}
+      ${champ("perte_max_pct", "Perte max (%)", r)}
+      ${champ("cycle_jours", "Payout tous les (jours)", r, "data-fin")}
+      ${champ("part_pct", "Ta part (%)", r, "data-fin")}
+      <label data-fin>Début du cycle (vide = dernier payout)<input type="date" data-k="debut_cycle" value="${esc(r.debut_cycle || "")}"></label>
+    </div>
+    <div class="cpt-btns" style="margin-top:10px"><button class="btn" data-ok>Enregistrer</button></div></div>`; }).join("")
+    : '<div class="vide">Aucun compte MT5 dans ton profil : ajoute-le avec le bouton au-dessus</div>';
+  document.querySelectorAll("#pr-regl .pr-cpt").forEach(b => {
+    const sel = b.querySelector("select"), maj = () => {
+      b.querySelectorAll("[data-ch]").forEach(x => x.hidden = sel.value !== "challenge");
+      b.querySelectorAll("[data-fin]").forEach(x => x.hidden = sel.value !== "finance"); };
+    sel.value = PR.regl[+b.dataset.i].reglages.type; sel.onchange = maj; maj();
+  });
+}
+$("#pr-regl").onclick = async e => {
+  const bt = e.target.closest("button[data-ok]"); if (!bt) return;
+  const b = bt.closest(".pr-cpt"), c = PR.regl[+b.dataset.i], r = {}, m = b.querySelector("[data-m]");
+  b.querySelectorAll("[data-k]").forEach(x => { r[x.dataset.k] = x.dataset.k === "type" || x.dataset.k === "debut_cycle" ? x.value : num(x.value); });
+  try { await postJson("/api/reglages-comptes", {nom: c.nom, reglages: r}, "PUT"); m.textContent = "✓ Enregistré"; m.className = "tr-msg ok"; MC.data = null; }
+  catch (er) { m.textContent = "✕ " + er.message; m.className = "tr-msg ko"; }
+};
+$("#pr-mt5").onclick = () => { CPT.edition = null; ouvrirComptes(); };
+
+// coffre : chiffré DANS le navigateur (AES-GCM, clé tirée du code par PBKDF2) ; le serveur ne voit qu'un bloc illisible
+const COF = {code: null, items: null};
+const enB64 = buf => { const u = new Uint8Array(buf); let t = ""; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(t); };
+const deB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function cofCle(code, sel) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({name: "PBKDF2", salt: sel, iterations: 310000, hash: "SHA-256"}, base, {name: "AES-GCM", length: 256}, false, ["encrypt", "decrypt"]);
+}
+async function cofChiffrer(items, code) {
+  const sel = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({name: "AES-GCM", iv}, await cofCle(code, sel), new TextEncoder().encode(JSON.stringify(items)));
+  return {sel: enB64(sel), iv: enB64(iv), data: enB64(data)};
+}
+async function cofDechiffrer(bloc, code) {
+  const clair = await crypto.subtle.decrypt({name: "AES-GCM", iv: deB64(bloc.iv)}, await cofCle(code, deB64(bloc.sel)), deB64(bloc.data));
+  return JSON.parse(new TextDecoder().decode(clair));
+}
+function cofFermer() { COF.code = null; COF.items = null; if (VUE === "parametres" && $("#cof")) dessinerCoffre(); }
+function dessinerCoffre() {
+  const z = $("#cof");
+  $("#cof-etat").textContent = COF.items ? "ouvert" : "fermé";
+  if (!PR.a_code) { z.innerHTML = '<p class="dim">Crée d\'abord le code de ton profil (à gauche) : il sert de clé à ton coffre.</p>'; return; }
+  if (!window.crypto || !crypto.subtle) { z.innerHTML = '<p class="dim">Le coffre s\'ouvre seulement sur le desk en ligne (https) ou sur le PC du desk (localhost), pas par une adresse en http.</p>'; return; }
+  if (!COF.items) {
+    z.innerHTML = `<p class="dim">Tes mots de passe (MT5, prop firms, sites…) sont chiffrés avec ton code avant de quitter cet écran : ni le serveur, ni le Drive, ni l'autre profil ne peuvent les lire.</p>
+      <label>Code de ton profil<input type="password" id="cof-code" autocomplete="current-password"></label>
+      <div class="cpt-btns"><button class="btn" id="cof-ouvrir">Ouvrir le coffre</button></div><div class="tr-msg" id="cof-msg"></div>`;
+    $("#cof-code").onkeydown = e => { if (e.key === "Enter") $("#cof-ouvrir").click(); };
+    $("#cof-ouvrir").onclick = async () => {
+      const code = $("#cof-code").value; if (!code) return;
+      try {
+        const bloc = (await api("/api/coffre")).coffre;
+        if (bloc) { try { COF.items = await cofDechiffrer(bloc, code); } catch { throw new Error("Code faux"); } }
+        else { await postJson("/api/profil/ouvrir", {profil: PROFIL || (PROFILS[0] || {}).id, code}); COF.items = []; }   // coffre vide : on vérifie le code
+        COF.code = code; dessinerCoffre();
+      } catch (e) { prMsg("#cof-msg", "✕ " + e.message); }
+    };
+    return;
+  }
+  z.innerHTML = (COF.items.length ? COF.items.map((x, i) => `<div class="cof-l" data-i="${i}">
+      <label>Site / compte<input data-k="nom" value="${esc(x.nom)}" autocomplete="off"></label>
+      <label>Identifiant<input data-k="id" value="${esc(x.id)}" autocomplete="off"></label>
+      <label>Mot de passe<span class="cof-mdp"><input data-k="mdp" type="password" value="${esc(x.mdp)}" autocomplete="new-password"><button class="mini" data-a="voir" title="Afficher / cacher">Voir</button><button class="mini" data-a="copier" title="Copier le mot de passe">Copier</button></span></label>
+      <button class="mini rouge" data-a="sup" title="Retirer cette ligne" aria-label="Retirer cette ligne">✕</button></div>`).join("")
+    : '<p class="dim">Coffre vide : ajoute une ligne.</p>') +
+    `<div class="cof-btns"><button class="btn btn-sec" id="cof-ajout">+ Ajouter</button><button class="btn btn-sec" id="cof-fermer">Fermer le coffre</button><button class="btn" id="cof-ok">Enregistrer</button></div><div class="tr-msg" id="cof-msg"></div>`;
+  const lire = () => [...z.querySelectorAll(".cof-l")].map(l => ({nom: l.querySelector('[data-k="nom"]').value, id: l.querySelector('[data-k="id"]').value, mdp: l.querySelector('[data-k="mdp"]').value}));
+  $("#cof-ajout").onclick = () => { COF.items = [...lire(), {nom: "", id: "", mdp: ""}]; dessinerCoffre(); };
+  $("#cof-fermer").onclick = () => cofFermer();
+  $("#cof-ok").onclick = async () => {
+    try { COF.items = lire().filter(x => x.nom || x.id || x.mdp);
+      await postJson("/api/coffre", {coffre: await cofChiffrer(COF.items, COF.code)}, "PUT");
+      dessinerCoffre(); prMsg("#cof-msg", "✓ Coffre enregistré (chiffré)", true); }
+    catch (e) { prMsg("#cof-msg", "✕ " + e.message); }
+  };
+  z.onclick = async e => {
+    const b = e.target.closest("button[data-a]"); if (!b) return;
+    const l = b.closest(".cof-l"), mdp = l.querySelector('[data-k="mdp"]');
+    if (b.dataset.a === "voir") { mdp.type = mdp.type === "password" ? "text" : "password"; b.textContent = mdp.type === "password" ? "Voir" : "Cacher"; }
+    else if (b.dataset.a === "copier") { try { await navigator.clipboard.writeText(mdp.value); b.textContent = "Copié"; setTimeout(() => b.textContent = "Copier", 1500); } catch { b.textContent = "Impossible"; } }
+    else if (b.dataset.a === "sup") { COF.items = lire().filter((_, i) => i !== +l.dataset.i); dessinerCoffre(); }
+  };
+}
+
+// ---------- menu repliable (retenu par appareil) ----------
+document.querySelectorAll("aside nav a").forEach(a => { if (!a.title) a.title = a.textContent.trim(); });
+function majReplier() {
+  const r = document.body.classList.contains("replie");
+  $("#replier").title = r ? "Déplier le menu" : "Replier le menu";
+  $("#replier").setAttribute("aria-label", $("#replier").title);
+}
+$("#replier").onclick = () => {
+  const r = document.body.classList.toggle("replie");
+  try { localStorage.setItem("deskMenuReplie", r ? "1" : "0"); } catch {}
+  majReplier();
+  setTimeout(() => window.dispatchEvent(new Event("resize")), 220);   // les graphiques reprennent la largeur
+};
+majReplier();
+
 // ---------- pages (menu) ----------
 let VUE = "dashboard", IDEE_A_POSER = null;
 function montrerVue() {
@@ -2769,9 +3255,12 @@ function montrerVue() {
   } else if (VUE === "journal") { dessinerCourbe(COURBE, true); calendrier();
   } else if (VUE === "idees") { chargerIdees();
   } else if (VUE === "labo") { chargerOB();
+  } else if (VUE === "comptes") { chargerComptes();
+  } else if (VUE === "parametres") { chargerParametres();
   } else if (VUE === "trading") { chargerTrading(); recalculer();
     if (IDEE_A_POSER) { const x = IDEE_A_POSER; IDEE_A_POSER = null; setTimeout(() => poserIdee(x).catch(e => trMsg("✕ " + (e.message || e))), 300); } }
-  else { notifs(); annoncesJour(); }
+  else { notifs(); annoncesJour(); chargerComptesMini(); majProchaine(); majLive(); }
+  if (VUE !== "parametres") cofFermer();      // le coffre se referme dès qu'on quitte Paramètres
 }
 window.addEventListener("hashchange", montrerVue);
 
@@ -2957,20 +3446,25 @@ $("#bt-importer").onclick = async () => {
 
 (async () => {
   horloge(); setInterval(horloge, 15000);
-  montrerVue();
+  let p_verrouille = false;
   try {
     const p = await api("/api/profil");
     $("#version").textContent = "Version " + VERSION_PAGE.slice(8, 10) + "/" + VERSION_PAGE.slice(5, 7) + " " + VERSION_PAGE.slice(11);
     if (p.version !== VERSION_PAGE) alerte(`Le code du desk n'est pas à jour (code ${p.version || "ancien"}, page ${VERSION_PAGE}) : ferme la fenêtre noire puis relance lancer.bat.`);
     PROFILS = p.profils || [];
     if (PROFILS.length && !PROFILS.some(x => x.id === PROFIL)) return choisirProfil(false);   // 1re ouverture sur cet appareil
+    if (p.verrouille) { p_verrouille = true; $("#profil-nom").textContent = p.prenom || "—"; demanderCodeProfil(p.profil); }
     $("#bonjour").textContent = p.prenom ? `Bonjour ${p.prenom}` : "Bonjour";
     $("#profil-nom").textContent = p.prenom || "—";
     $("#compte").innerHTML = p.comptes.map(c => `<option>${esc(c)}</option>`).join("");
     $("#compte").hidden = p.comptes.length < 2;
     $("#compte").onchange = () => { rafraichir(); courbe(); };
   } catch (err) { alerte(err.message); }
-  rafraichir(); setInterval(rafraichir, 5000);
+  if (!p_verrouille) montrerVue();
+  if (p_verrouille) return;                   // profil privé : rien ne se charge avant son code
+  rafraichir(); setInterval(rafraichir, 30000);        // chiffres mis à jour toutes les 30 s (demande de Tim 02/12)
+  setInterval(() => VUE === "comptes" && chargerComptes(), 30000);
+  setInterval(() => VUE === "dashboard" && chargerComptesMini(), 60000);
   setInterval(() => PERIODE !== 30 && courbe(), 60000);
   setInterval(() => VUE === "journal" && calendrier(), 60000);
   setInterval(() => VUE === "trading" && chargerTrading(), 3000);

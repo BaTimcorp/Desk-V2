@@ -232,3 +232,73 @@ def stats_backtests(lignes):
                            "debut": v["debut"], "fin": v["fin"], "sans_r": v["sans_r"]} for k, v in actifs.items()),
                          key=lambda a: a["r"], reverse=True),
     }
+
+
+# ------------------------------------------------------------------ onglet Comptes (demande de Tim 02/12/2026)
+def resume_compte(compte, positions, deals, dec_h, capital, mois, reglages, paris, maintenant=None):
+    """Où en est un compte : solde, mois choisi (gain, trades, jours), payouts (retraits lus dans MT5),
+    prochain payout possible (réglages : rythme en jours, part du trader), limites perte du jour / perte max.
+    `paris(t_utc)` -> datetime naïf de Paris ; `mois` = 'AAAA-MM'."""
+    from datetime import date, timedelta
+    now = maintenant if maintenant is not None else time.time()
+    balance, equite = compte.get("balance") or 0, compte.get("equity") or 0
+    flottant = compte.get("profit") or 0
+    capital = capital or 10000
+    j = lambda t: paris(t).date().isoformat()
+    aujourdhui = paris(now).date()
+
+    trades = sorted(trades_fermes(deals, dec_h), key=lambda t: t["ferme_utc"])
+    du_mois = [t for t in trades if j(t["ferme_utc"])[:7] == mois]
+    par_jour, cumul, pic, dd, seq = {}, 0.0, 0.0, 0.0, [0.0]
+    for t in du_mois:
+        k = j(t["ferme_utc"])
+        par_jour[k] = round(par_jour.get(k, 0) + t["pnl"], 2)
+        cumul += t["pnl"]
+        seq.append(round(cumul, 2))
+        pic = max(pic, cumul)
+        dd = min(dd, cumul - pic)
+    gagnants = [t for t in du_mois if t["pnl"] > 0]
+    perdants = [t for t in du_mois if t["pnl"] < 0]
+
+    mouvements = sorted((d for d in deals if d.get("type") == BALANCE), key=lambda d: d.get("time") or 0)
+    retraits = [{"jour": j(_utc(d.get("time") or 0, dec_h)), "montant": round(-_net(d), 2)} for d in mouvements if _net(d) < 0]
+    part = float(reglages.get("part_pct") or 80) / 100
+    for p in retraits:
+        p["part"] = round(p["montant"] * part, 2)
+
+    debut = reglages.get("debut_cycle") or ""
+    if retraits and retraits[-1]["jour"] > debut:
+        debut = retraits[-1]["jour"]
+    if not debut and trades:
+        debut = j(trades[0]["ferme_utc"])
+    cycle = int(float(reglages.get("cycle_jours") or 14))
+    prochain = None
+    if debut:
+        try:
+            prochain = (date.fromisoformat(debut[:10]) + timedelta(days=cycle)).isoformat()
+        except ValueError:
+            prochain = None
+    gain = balance - capital
+    debut_jour = debut_jour_serveur(dec_h, now)
+    realise_jour = sum(_net(d) for d in deals if d.get("type") in (ACHAT, VENTE) and _utc(d.get("time") or 0, dec_h) >= debut_jour)
+    pnl_jour = realise_jour + flottant
+    return {
+        "devise": compte.get("currency") or "", "login": compte.get("login"), "serveur": compte.get("server"),
+        "solde": round(balance, 2), "equite": round(equite, 2), "flottant": round(flottant, 2), "capital": capital,
+        "gain_total": round(gain, 2), "gain_total_pct": round(gain / capital * 100, 2),
+        "positions": len(positions or []),
+        "mois": {"pnl": round(cumul, 2), "pct": round(cumul / capital * 100, 2), "n": len(du_mois),
+                 "gagnants": len(gagnants), "reussite": round(len(gagnants) / len(du_mois) * 100, 1) if du_mois else 0,
+                 "gain_moyen": round(sum(t["pnl"] for t in gagnants) / len(gagnants), 2) if gagnants else 0,
+                 "perte_moyenne": round(sum(t["pnl"] for t in perdants) / len(perdants), 2) if perdants else 0,
+                 "meilleur": max(du_mois, key=lambda t: t["pnl"], default=None),
+                 "pire": min(du_mois, key=lambda t: t["pnl"], default=None),
+                 "baisse_max": round(dd, 2), "par_jour": par_jour, "courbe": seq},
+        "payouts": retraits,
+        "payouts_mois": [p for p in retraits if p["jour"][:7] == mois],
+        "cycle": {"debut": debut or None, "jours": cycle, "prochain": prochain,
+                  "dans_jours": (date.fromisoformat(prochain) - aujourdhui).days if prochain else None,
+                  "profit": round(gain, 2), "part_estimee": round(max(0.0, gain) * part, 2)},
+        "perte_jour_pct": round(min(0.0, pnl_jour) / capital * 100, 2),
+        "perte_max_pct": round(min(0.0, equite - capital) / capital * 100, 2),
+    }

@@ -11,7 +11,8 @@ s'abîmer). Le partage passe par le dossier du Drive « Desk V2/donnees » :
   - les images des captures (fichiers jamais modifiés, nommés par leur empreinte) sont copiées dans
     « donnees/captures » et récupérées par les autres PC.
 Données partagées : backtests pris dans la V2 (+ captures, phases, PE…), setups TradingView, idées de trade,
-liste des raisons « setup seul », notifications masquées, journal des ordres.
+liste des raisons « setup seul », notifications masquées, journal des ordres, code haché de chaque profil,
+coffre à mots de passe (chiffré par la page) et réglages des comptes (profil_prive.py).
 PAS partagées : les surveillances d'ordres stop (liées au MT5 de chaque PC : les partager ferait annuler un
 ordre deux fois). Les backtests de la V1 : chaque PC les ré-importe tout seul quand la base V1 du Drive change.
 """
@@ -85,7 +86,8 @@ def _enregistrements(db):
         out[f"idee:{r['profil']}:{r['cree_le']}:{r['symbole']}:{r['entree']}:{r['stop']}"] = {k: r[k] for k in CHAMPS_IDEE}
     for r in db.execute("SELECT profil, cle, le FROM notifs_masquees"):
         out["notif:" + json.dumps([r["profil"], r["cle"]])] = {"profil": r["profil"], "cle": r["cle"], "le": r["le"]}
-    for r in db.execute("SELECT cle, valeur FROM meta WHERE cle LIKE 'raisons:%'"):
+    for r in db.execute("SELECT cle, valeur FROM meta WHERE cle LIKE 'raisons:%' OR cle LIKE 'profilcode:%' "
+                        "OR cle LIKE 'coffre:%' OR cle LIKE 'reglages:%'"):     # + code, coffre chiffré et réglages des profils
         out["meta:" + r["cle"]] = {"cle": r["cle"], "valeur": r["valeur"]}
     for r in db.execute(f"SELECT {','.join(CHAMPS_ORDRE)} FROM ordres"):
         out[f"ordre:{r['le']}:{r['login']}:{r['ticket']}:{r['action']}:{r['symbole']}"] = {k: r[k] for k in CHAMPS_ORDRE}

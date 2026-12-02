@@ -30,6 +30,12 @@ Liste vivante : Baptiste et Tim expliquent, Claude note ici et tient l'état à 
 | 19 | Labo : impact (touché, réaction, profondeur) et gain (déclenché, gagnants, R en PE / PE ON / TP) de chaque OB sur les backtests V2 ; Labo V1 complet recopié puis mis de côté | Demande de Baptiste | ⏳ à valider |
 | 20 | Données de la V2 accessibles sur tous les PC (synchro par le Drive : Desk V2/donnees), backtests V1 ré-importés tout seuls | Demande de Baptiste | ⏳ à valider sur 2 PC |
 | 21 | Desk V2 en ligne à la place de la V1 (Render), MT5 par l'agent local, dépôt GitHub privé séparé | Demande de Baptiste | ⏳ dépôt à créer + bascule Render |
+| 22 | Backtest : bouton « Plan » à côté de V1 + V2 / V1 / V2 = backtests V1 + V2 conformes au plan (mêmes règles que la V1 : hors 12h30-13h30, hors mer/ven ≥ 17h, amplitude du jour < 0,7 %, un seul de deux corrélés le même jour), combinable avec Charts propres / Setup seul | Demande de Tim (02/12) | ⏳ à valider en ligne |
+| 23 | Menu de gauche repliable (bouton chevron à côté de « Desk V2 » : icônes seules), retenu par appareil | Demande de Tim (02/12) | ⏳ à valider en ligne |
+| 24 | Accueil : bandeau LIVE (MT5, news, alertes, journée, payouts), carte « Prochaine annonce forte », carte « Mes comptes » ; prix en haut retirés ; chiffres mis à jour toutes les 30 s (Trading reste en direct pour les ordres) | Demande de Tim (02/12) | ⏳ à valider en ligne |
+| 25 | Onglet Comptes : chaque compte du profil (solde, mois, objectif ou prochain payout, perte du jour / max), stats du mois par compte ou tous ensemble, calendrier (gains, jours de payout), payouts reçus (retraits lus dans MT5) et à venir | Demande de Tim (02/12) | ⏳ à valider sur les vrais comptes |
+| 26 | Profils privés : code par profil (8 caractères min.), demandé une fois par appareil, partout (PC et en ligne) ; comptes d'un profil verrouillé cachés | Demande de Tim (02/12) | ⏳ chacun crée son code |
+| 27 | Paramètres : code du profil, réglages des comptes (financé / challenge, objectif, limites, rythme et part des payouts), coffre à mots de passe chiffré dans le navigateur avec le code du profil | Demande de Tim (02/12) | ⏳ à valider en ligne |
 | 3 | Ajouter les autres pages du menu une par une (Baptiste choisit l'ordre) | Le menu ne montre que le Dashboard pour l'instant | ✅ |
 | 4 | Accueil « Bonjour <prénom> » : réglage `prenom` dans config.json (Baptiste par défaut), pas encore testé pour Tim | Desk partagé à deux | 💡 |
 

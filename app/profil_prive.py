@@ -1,0 +1,170 @@
+# -*- coding: utf-8 -*-
+"""Profils privés (demande de Tim 02/12/2026 : « chacun accède à son compte et que ce soit privé »).
+
+- Chaque profil (Baptiste, Tim) peut avoir SON code (8 caractères au moins). Tant qu'un profil a un code,
+  ses données (comptes, positions, backtests, coffre…) ne s'ouvrent qu'avec ce code, une fois par appareil
+  (cookie « desk_profil_<id> », 30 jours, bouton « Verrouiller » pour le refermer). Sur le PC aussi.
+- Le code est rangé HACHÉ (PBKDF2) dans la table meta (`profilcode:<id>`), partagée entre les PC et le desk
+  en ligne par synchro.py : un seul code, valable partout.
+- Coffre à mots de passe (`coffre:<id>`) : chiffré DANS LE NAVIGATEUR avec le code du profil (AES-GCM, clé
+  PBKDF2) ; le serveur, le Drive et l'autre profil ne voient qu'un bloc illisible.
+- Réglages des comptes pour l'onglet Comptes (`reglages:<id>`) : type (financé / challenge), limites,
+  rythme et part des payouts… modifiables aussi en ligne.
+Code oublié : pas de récupération (le coffre serait perdu) ; il faut effacer `profilcode:<id>` dans desk.db.
+"""
+import hashlib
+import hmac
+import json
+import secrets
+import time
+
+from . import stockage
+
+COOKIE = "desk_profil_"
+DUREE = 30 * 86400
+TOURS = 200_000
+_echecs = {}                       # (ip, profil) -> [échecs, bloqué jusqu'à]
+
+
+def _lire(cle):
+    db = stockage.connexion()
+    try:
+        r = db.execute("SELECT valeur FROM meta WHERE cle=?", (cle,)).fetchone()
+        return json.loads(r[0]) if r and r[0] else None
+    except ValueError:
+        return None
+    finally:
+        db.close()
+
+
+def _ecrire(cle, valeur):
+    db = stockage.connexion()
+    try:
+        with db:
+            if valeur is None:
+                db.execute("DELETE FROM meta WHERE cle=?", (cle,))
+            else:
+                db.execute("INSERT OR REPLACE INTO meta(cle, valeur) VALUES (?,?)", (cle, json.dumps(valeur, ensure_ascii=False)))
+    finally:
+        db.close()
+
+
+# ------------------------------------------------------------------ code du profil
+def _hache(code, sel):
+    return hashlib.pbkdf2_hmac("sha256", code.encode("utf-8"), bytes.fromhex(sel), TOURS).hex()
+
+
+def a_un_code(pid):
+    d = _lire(f"profilcode:{pid}")
+    return bool(d and d.get("hache"))
+
+
+def _verifier_force(code):
+    if len(code) < 8:
+        raise ValueError("Le code doit faire au moins 8 caractères (il protège aussi ton coffre à mots de passe)")
+    if len(set(code)) < 3:
+        raise ValueError("Code trop simple : mélange plusieurs caractères")
+
+
+def _bloque(ip, pid):
+    e = _echecs.get((ip, pid))
+    return bool(e and e[1] > time.time())
+
+
+def _echec(ip, pid):
+    e = _echecs.setdefault((ip, pid), [0, 0])
+    e[0] += 1
+    if e[0] >= 5:
+        e[:] = [0, time.time() + 900]
+        raise ValueError("Code faux 5 fois : bloqué 15 minutes")
+    raise ValueError(f"Code faux ({5 - e[0]} essai(s) avant blocage)")
+
+
+def verifier(ip, pid, code):
+    """Bon code -> rien ; sinon ValueError (5 essais puis 15 min de blocage)."""
+    if _bloque(ip, pid):
+        raise ValueError("Trop d'essais : réessaie dans 15 minutes")
+    d = _lire(f"profilcode:{pid}")
+    if not d:
+        raise ValueError("Ce profil n'a pas encore de code")
+    if not hmac.compare_digest(_hache(code or "", d["sel"]), d["hache"]):
+        _echec(ip, pid)
+    _echecs.pop((ip, pid), None)
+
+
+def definir(ip, pid, nouveau, ancien=None, coffre=None):
+    """Crée le code (profil sans code) ou le change (ancien code exigé). `coffre` = coffre rechiffré par la page."""
+    nouveau = nouveau or ""
+    _verifier_force(nouveau)
+    if a_un_code(pid):
+        verifier(ip, pid, ancien)
+    sel = secrets.token_hex(16)
+    _ecrire(f"profilcode:{pid}", {"sel": sel, "hache": _hache(nouveau, sel), "le": int(time.time())})
+    if coffre is not None:
+        ecrire_coffre(pid, coffre)
+    return jeton(pid)
+
+
+def jeton(pid):
+    d = _lire(f"profilcode:{pid}") or {}
+    fin = int(time.time()) + DUREE
+    return f"{fin}.{hmac.new(bytes.fromhex(d.get('hache') or '00'), f'{pid}:{fin}'.encode(), hashlib.sha256).hexdigest()}"
+
+
+def jeton_ok(pid, valeur):
+    d = _lire(f"profilcode:{pid}")
+    if not d or not valeur:
+        return False
+    try:
+        fin = int(valeur.split(".")[0])
+    except ValueError:
+        return False
+    attendu = f"{fin}.{hmac.new(bytes.fromhex(d['hache']), f'{pid}:{fin}'.encode(), hashlib.sha256).hexdigest()}"
+    return fin > time.time() and hmac.compare_digest(valeur, attendu)
+
+
+def ouvert(pid, cookies):
+    """Le profil est-il accessible pour cette requête ? (pas de code = ouvert)"""
+    return not a_un_code(pid) or jeton_ok(pid, cookies.get(COOKIE + pid))
+
+
+# ------------------------------------------------------------------ coffre (bloc chiffré par la page)
+def lire_coffre(pid):
+    return _lire(f"coffre:{pid}")
+
+
+def ecrire_coffre(pid, bloc):
+    if bloc is not None:
+        if not isinstance(bloc, dict) or not all(isinstance(bloc.get(k), str) for k in ("sel", "iv", "data")):
+            raise ValueError("Coffre illisible")
+        if len(bloc["data"]) > 2_000_000:
+            raise ValueError("Coffre trop gros")
+        bloc = {"v": 1, "sel": bloc["sel"], "iv": bloc["iv"], "data": bloc["data"], "le": int(time.time())}
+    _ecrire(f"coffre:{pid}", bloc)
+
+
+# ------------------------------------------------------------------ réglages des comptes (onglet Comptes)
+REGLAGES_DEFAUT = {"type": "finance", "objectif_pct": 10, "perte_jour_pct": 5, "perte_max_pct": 10,
+                   "cycle_jours": 14, "part_pct": 80, "debut_cycle": ""}
+
+
+def reglages(pid):
+    return _lire(f"reglages:{pid}") or {}
+
+
+def ecrire_reglages(pid, nom, r):
+    tout = reglages(pid)
+    propre = {}
+    for k, defaut in REGLAGES_DEFAUT.items():
+        v = r.get(k, defaut)
+        if isinstance(defaut, (int, float)) and not isinstance(defaut, bool):
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                v = defaut
+        propre[k] = v
+    if propre["type"] not in ("finance", "challenge", "perso"):
+        propre["type"] = "finance"
+    tout[nom] = propre
+    _ecrire(f"reglages:{pid}", tout)
+    return tout
