@@ -158,8 +158,15 @@ __MSG__
 </form></body></html>"""
 
 
+AIDE_EN_LIGNE = ("Code d'accès : sur ton PC, dans le fichier <b>Mon Drive › Desk V2 en ligne › code_acces.txt</b> "
+                 "(G:\\Mon Drive\\Desk V2 en ligne\\code_acces.txt).")
+
+
 def page(msg=""):
-    return PAGE.replace("__MSG__", f'<p class="err">{msg}</p>' if msg else "")
+    html = PAGE
+    if os.environ.get("DESK_EN_LIGNE", "").strip() not in ("", "0", "non", "false"):
+        html = html.replace("Code d'accès : il s'affiche dans la fenêtre noire du desk, sur le PC de Baptiste.", AIDE_EN_LIGNE)
+    return html.replace("__MSG__", f'<p class="err">{msg}</p>' if msg else "")
 
 
 # ------------------------------------------------------------------ code PIN des ordres
