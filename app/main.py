@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-02 18:30"
+VERSION = "2026-12-02 20:40"
 
 
 @app.on_event("startup")
@@ -57,7 +57,53 @@ def config():
         f = stockage.DOSSIER / "config.json"
     if not f.exists():
         f = RACINE / "config.exemple.json"
-    return json.loads(f.read_text(encoding="utf-8"))
+    c = json.loads(f.read_text(encoding="utf-8"))
+    return _avec_comptes_web(c) if stockage.EN_LIGNE else c
+
+
+# Comptes ajoutés depuis le desk EN LIGNE (demande de Tim 02/12 : il n'a pas de desk sur son PC). La config vient du PC
+# de Baptiste et est remplacée à chaque échange : ces comptes sont donc gardés à part, dans meta « comptesweb:<profil> »
+# (sauvegardé sur le Drive avec le reste, synchro.py), et ajoutés à la config (même nom = remplace celui du PC).
+def _comptes_web():
+    out = {}
+    try:
+        db = stockage.connexion()
+        try:
+            for cle, val in db.execute("SELECT cle, valeur FROM meta WHERE cle LIKE 'comptesweb:%'").fetchall():
+                out[cle.split(":", 1)[1]] = json.loads(val) if val else []
+        finally:
+            db.close()
+    except Exception:
+        pass
+    return out
+
+
+def _avec_comptes_web(c):
+    web = _comptes_web()
+    if not any(web.values()):
+        return c
+    comptes = [x for x in c.get("comptes") or []]
+    for pid, lst in web.items():
+        for x in lst or []:
+            x = {**x, "profil": pid, "web": True}
+            i = next((k for k, y in enumerate(comptes) if y.get("nom") == x.get("nom")), None)
+            if i is None:
+                comptes.append(x)
+            else:
+                comptes[i] = x
+    return {**c, "comptes": comptes}
+
+
+def _ecrire_comptes_web(retirer=(), ajouter=None):
+    """Retire les noms donnés de tous les profils, puis ajoute `ajouter` (dict avec « profil ») à son profil."""
+    web = _comptes_web()
+    if ajouter:
+        web.setdefault(ajouter["profil"], [])
+    for pid in list(web):
+        lst = [x for x in web[pid] or [] if x.get("nom") not in retirer]
+        if ajouter and ajouter["profil"] == pid:
+            lst.append({k: v for k, v in ajouter.items() if k not in ("profil", "web")})
+        profil_prive._ecrire(f"comptesweb:{pid}", lst if lst else None)
 
 
 # ---------------------------------------------------------------- profils (Baptiste / Tim) et leurs comptes
@@ -396,6 +442,15 @@ def gestion_compte_enregistrer(f: CompteForm, request: Request):
     if f.propfirm:
         nouveau["propfirm"] = True
     i = next((k for k, x in enumerate(comptes) if x.get("nom") == (f.ancien_nom or nom)), None)
+    if stockage.EN_LIGNE:                      # en ligne : gardé à part (la config du PC est remplacée à chaque échange)
+        if i is not None and not comptes[i].get("web") and nom != comptes[i].get("nom"):
+            raise HTTPException(400, "Ce compte vient du desk du PC : renomme-le depuis le PC")
+        ancien = comptes[i] if i is not None else {}
+        _ecrire_comptes_web(retirer={nom, f.ancien_nom or nom},
+                            ajouter={**{k: v for k, v in ancien.items() if k not in ("propfirm", "web")}, **nouveau})
+        mt5_source.oublier()
+        _cache_depots.clear()
+        return {"ok": True}
     if i is None:
         comptes.append(nouveau)
     else:
@@ -420,6 +475,15 @@ def _garder_compte(request, c, nom, profil=None):
 def gestion_compte_supprimer(nom: str, request: Request):
     c = config()
     _garder_compte(request, c, nom)
+    if stockage.EN_LIGNE:
+        x = next((x for x in c.get("comptes") or [] if x.get("nom") == nom), None)
+        if x is None:
+            raise HTTPException(404, f"Compte inconnu : {nom}")
+        if not x.get("web"):
+            raise HTTPException(400, "Ce compte vient du desk du PC : supprime-le depuis le PC")
+        _ecrire_comptes_web(retirer={nom})
+        mt5_source.oublier()
+        return {"ok": True}
     avant = len(c.get("comptes") or [])
     c["comptes"] = [x for x in c.get("comptes") or [] if x.get("nom") != nom]
     if len(c["comptes"]) == avant:
