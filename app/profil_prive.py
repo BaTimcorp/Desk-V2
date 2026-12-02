@@ -60,10 +60,9 @@ def a_un_code(pid):
 
 
 def _verifier_force(code):
-    if len(code) < 8:
-        raise ValueError("Le code doit faire au moins 8 caractères (il protège aussi ton coffre à mots de passe)")
-    if len(set(code)) < 3:
-        raise ValueError("Code trop simple : mélange plusieurs caractères")
+    # 4 chiffres (demande de Tim 02/12 : rapide à taper). Le coffre a SON mot de passe (long), à part.
+    if not (len(code) == 4 and code.isdigit()):
+        raise ValueError("Le code doit faire 4 chiffres")
 
 
 def _bloque(ip, pid):
@@ -80,16 +79,25 @@ def _echec(ip, pid):
     raise ValueError(f"Code faux ({5 - e[0]} essai(s) avant blocage)")
 
 
+_total = {}                        # profil -> [échecs toutes adresses, bloqué jusqu'à] (code court : frein global)
+
+
 def verifier(ip, pid, code):
-    """Bon code -> rien ; sinon ValueError (5 essais puis 15 min de blocage)."""
-    if _bloque(ip, pid):
-        raise ValueError("Trop d'essais : réessaie dans 15 minutes")
+    """Bon code -> rien ; sinon ValueError (5 essais par adresse puis 15 min ; 15 échecs au total puis 30 min)."""
+    t = _total.get(pid)
+    if _bloque(ip, pid) or (t and t[1] > time.time()):
+        raise ValueError("Trop d'essais : réessaie plus tard")
     d = _lire(f"profilcode:{pid}")
     if not d:
         raise ValueError("Ce profil n'a pas encore de code")
     if not hmac.compare_digest(_hache(code or "", d["sel"]), d["hache"]):
+        t = _total.setdefault(pid, [0, 0])
+        t[0] += 1
+        if t[0] >= 15:
+            t[:] = [0, time.time() + 1800]
         _echec(ip, pid)
     _echecs.pop((ip, pid), None)
+    _total.pop(pid, None)
 
 
 def definir(ip, pid, nouveau, ancien=None, coffre=None):

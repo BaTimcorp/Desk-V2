@@ -662,7 +662,7 @@ h2.grand{font-size:18px}
   <p id="pc-txt">Ce profil est privé : entre son code pour l'ouvrir sur cet appareil.</p>
   <input id="pc-code" type="password" autocomplete="current-password" placeholder="Code du profil" aria-label="Code du profil">
   <div id="pc-creer" style="display:none;gap:8px;margin-top:8px">
-    <input id="pc-code2" type="password" autocomplete="new-password" placeholder="Retape le code" aria-label="Retape le code">
+    <input id="pc-code2" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" placeholder="Retape le code" aria-label="Retape le code">
     <input id="pc-acces" inputmode="numeric" autocomplete="off" placeholder="Code d'accès du desk" aria-label="Code d'accès du desk">
   </div>
   <div class="pin-err" id="pc-err"></div>
@@ -1037,7 +1037,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-02 21:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-02 21:20";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2884,10 +2884,11 @@ function demanderCodeProfil(pid, sansCode) {
   PC_CREER = sansCode !== undefined ? !!sansCode : !!(p && p.a_code === false);
   $("#pc-creer").style.display = PC_CREER ? "grid" : "none"; $("#pc-code2").value = ""; $("#pc-acces").value = "";
   $("#pc-txt").textContent = PC_CREER
-    ? "Ce profil n'a pas encore de code. Choisis-en un (8 caractères minimum) : il te sera demandé sur chaque nouvel appareil. La 1re fois, entre aussi le code d'accès du desk (fichier Mon Drive › Desk V2 en ligne › code_acces.txt)."
+    ? "Ce profil n'a pas encore de code. Choisis un code à 4 chiffres : il te sera demandé sur chaque nouvel appareil. La 1re fois, entre aussi le code d'accès du desk (fichier Mon Drive › Desk V2 en ligne › code_acces.txt)."
     : "Ce profil est privé : entre son code pour l'ouvrir sur cet appareil.";
   $("#pc-ok").textContent = PC_CREER ? "Créer le code" : "Ouvrir";
   $("#pc-code").autocomplete = PC_CREER ? "new-password" : "current-password";
+  $("#pc-code").inputMode = "numeric"; $("#pc-code").placeholder = PC_CREER ? "Code à 4 chiffres" : "Code du profil";
   $("#pc-prenom").textContent = p ? p.prenom : pid.charAt(0).toUpperCase() + pid.slice(1);
   $("#pc-fond").dataset.p = pid; $("#pc-err").textContent = ""; $("#pc-code").value = "";
   $("#pc-fond").hidden = false; setTimeout(() => $("#pc-code").focus(), 50);
@@ -2898,6 +2899,7 @@ $("#pc-ok").onclick = async () => {
   $("#pc-ok").disabled = true;
   try {
     if (PC_CREER) {
+      if (!/^\d{4}$/.test(code)) throw new Error("Le code doit faire 4 chiffres");
       if (code !== $("#pc-code2").value) throw new Error("Les deux codes ne sont pas pareils");
       await api("/api/profil/code", {method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({profil: $("#pc-fond").dataset.p, nouveau: code, acces: $("#pc-acces").value})});
@@ -3113,17 +3115,17 @@ async function chargerParametres() {
 function dessinerCode() {
   $("#pr-etat").innerHTML = PR.a_code ? '<span class="up">✓ profil protégé</span>' : '<span class="wn">pas de code</span>';
   $("#pr-code").innerHTML = PR.a_code ? `
-    <p class="dim">Ton profil s'ouvre seulement avec ton code, sur chaque appareil (PC, téléphone, desk en ligne). Il sert aussi de clé à ton coffre.</p>
-    <label>Code actuel<input type="password" id="pr-ancien" autocomplete="current-password"></label>
-    <div class="tr-2"><label>Nouveau code<input type="password" id="pr-n1" autocomplete="new-password"></label><label>Retape le nouveau code<input type="password" id="pr-n2" autocomplete="new-password"></label></div>
+    <p class="dim">Ton profil s'ouvre seulement avec ton code à 4 chiffres, sur chaque appareil (PC, téléphone, desk en ligne).</p>
+    <label>Code actuel<input type="password" inputmode="numeric" id="pr-ancien" autocomplete="current-password"></label>
+    <div class="tr-2"><label>Nouveau code (4 chiffres)<input type="password" inputmode="numeric" maxlength="4" id="pr-n1" autocomplete="new-password"></label><label>Retape le nouveau code<input type="password" inputmode="numeric" maxlength="4" id="pr-n2" autocomplete="new-password"></label></div>
     <div class="cpt-btns"><button class="btn btn-sec" id="pr-fermer">Verrouiller sur cet appareil</button><button class="btn" id="pr-changer">Changer de code</button></div>
     <div class="tr-msg" id="pr-msg"></div>` : `
-    <p class="dim">Sans code, toute personne qui a le code d'accès du desk peut ouvrir ton profil et voir tes comptes. Crée ton code (8 caractères au moins) : il sera demandé une fois par appareil. Il n'y a pas de récupération : note-le bien.</p>
-    <div class="tr-2"><label>Mon code<input type="password" id="pr-n1" autocomplete="new-password"></label><label>Retape le code<input type="password" id="pr-n2" autocomplete="new-password"></label></div>
+    <p class="dim">Crée ton code à 4 chiffres : il sera demandé une fois par appareil pour ouvrir ton profil. Il n'y a pas de récupération : note-le bien.</p>
+    <div class="tr-2"><label>Mon code (4 chiffres)<input type="password" inputmode="numeric" maxlength="4" id="pr-n1" autocomplete="new-password"></label><label>Retape le code<input type="password" inputmode="numeric" maxlength="4" id="pr-n2" autocomplete="new-password"></label></div>
     <div class="cpt-btns"><button class="btn" id="pr-creer">Créer mon code</button></div>
     <div class="tr-msg" id="pr-msg"></div>`;
   const nouveau = () => { const a = $("#pr-n1").value, b = $("#pr-n2").value;
-    if (a.length < 8) throw new Error("Le code doit faire au moins 8 caractères");
+    if (!/^\d{4}$/.test(a)) throw new Error("Le code doit faire 4 chiffres");
     if (a !== b) throw new Error("Les deux codes ne sont pas identiques");
     return a; };
   if ($("#pr-creer")) $("#pr-creer").onclick = async () => {
@@ -3135,16 +3137,8 @@ function dessinerCode() {
     try {
       const n = nouveau(), ancien = $("#pr-ancien").value;
       if (!ancien) throw new Error("Tape ton code actuel");
-      const bloc = (await api("/api/coffre")).coffre;
-      let coffre = null;
-      if (bloc) {                                  // le coffre est rechiffré avec le nouveau code
-        if (!window.crypto || !crypto.subtle) throw new Error("Ton coffre ne peut être rechiffré qu'ici : desk en ligne (https) ou PC (localhost)");
-        let items;
-        try { items = await cofDechiffrer(bloc, ancien); } catch { throw new Error("Code actuel faux"); }
-        coffre = await cofChiffrer(items, n);
-      }
-      await postJson("/api/profil/code", {profil: PROFIL || (PROFILS[0] || {}).id, ancien, nouveau: n, coffre});
-      cofFermer(); dessinerCode(); dessinerCoffre(); prMsg("#pr-msg", "✓ Code changé", true);
+      await postJson("/api/profil/code", {profil: PROFIL || (PROFILS[0] || {}).id, ancien, nouveau: n});   // le coffre a son propre mot de passe
+      dessinerCode(); dessinerCoffre(); prMsg("#pr-msg", "✓ Code changé", true);
     } catch (e) { prMsg("#pr-msg", "✕ " + e.message); }
   };
   if ($("#pr-fermer")) $("#pr-fermer").onclick = async () => {
@@ -3185,7 +3179,8 @@ $("#pr-regl").onclick = async e => {
 };
 $("#pr-mt5").onclick = () => { CPT.edition = null; ouvrirComptes(); };
 
-// coffre : chiffré DANS le navigateur (AES-GCM, clé tirée du code par PBKDF2) ; le serveur ne voit qu'un bloc illisible
+// coffre : chiffré DANS le navigateur (AES-GCM, clé tirée de SON mot de passe par PBKDF2, 8 caractères min. : le code du
+// profil n'a que 4 chiffres) ; le serveur ne voit qu'un bloc illisible. Coffre créé avant le 02/12 21 h : mot de passe = l'ancien code du profil
 const COF = {code: null, items: null};
 const enB64 = buf => { const u = new Uint8Array(buf); let t = ""; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(t); };
 const deB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -3206,22 +3201,31 @@ function cofFermer() { COF.code = null; COF.items = null; if (VUE === "parametre
 function dessinerCoffre() {
   const z = $("#cof");
   $("#cof-etat").textContent = COF.items ? "ouvert" : "fermé";
-  if (!PR.a_code) { z.innerHTML = '<p class="dim">Crée d\'abord le code de ton profil (à gauche) : il sert de clé à ton coffre.</p>'; return; }
+  if (!PR.a_code) { z.innerHTML = '<p class="dim">Crée d\'abord le code de ton profil (à gauche) : sans lui, ton profil n\'est pas privé.</p>'; return; }
   if (!window.crypto || !crypto.subtle) { z.innerHTML = '<p class="dim">Le coffre s\'ouvre seulement sur le desk en ligne (https) ou sur le PC du desk (localhost), pas par une adresse en http.</p>'; return; }
   if (!COF.items) {
-    z.innerHTML = `<p class="dim">Tes mots de passe (MT5, prop firms, sites…) sont chiffrés avec ton code avant de quitter cet écran : ni le serveur, ni le Drive, ni l'autre profil ne peuvent les lire.</p>
-      <label>Code de ton profil<input type="password" id="cof-code" autocomplete="current-password"></label>
-      <div class="cpt-btns"><button class="btn" id="cof-ouvrir">Ouvrir le coffre</button></div><div class="tr-msg" id="cof-msg"></div>`;
-    $("#cof-code").onkeydown = e => { if (e.key === "Enter") $("#cof-ouvrir").click(); };
-    $("#cof-ouvrir").onclick = async () => {
-      const code = $("#cof-code").value; if (!code) return;
-      try {
-        const bloc = (await api("/api/coffre")).coffre;
-        if (bloc) { try { COF.items = await cofDechiffrer(bloc, code); } catch { throw new Error("Code faux"); } }
-        else { await postJson("/api/profil/ouvrir", {profil: PROFIL || (PROFILS[0] || {}).id, code}); COF.items = []; }   // coffre vide : on vérifie le code
-        COF.code = code; dessinerCoffre();
-      } catch (e) { prMsg("#cof-msg", "✕ " + e.message); }
-    };
+    z.innerHTML = '<p class="dim">Chargement du coffre…</p>';
+    api("/api/coffre").then(r => {
+      const bloc = r.coffre;
+      z.innerHTML = `<p class="dim">Tes mots de passe (MT5, prop firms, sites…) sont chiffrés avec le mot de passe du coffre avant de quitter cet écran : ni le serveur, ni le Drive, ni l'autre profil ne peuvent les lire. ${bloc ? "" : "Choisis un mot de passe long (8 caractères minimum), différent de ton code à 4 chiffres. Pas de récupération possible : note-le bien."}</p>
+        ${bloc ? `<label>Mot de passe du coffre<input type="password" id="cof-code" autocomplete="current-password"></label>`
+               : `<div class="tr-2"><label>Mot de passe du coffre<input type="password" id="cof-code" autocomplete="new-password"></label><label>Retape-le<input type="password" id="cof-code2" autocomplete="new-password"></label></div>`}
+        <div class="cpt-btns"><button class="btn" id="cof-ouvrir">${bloc ? "Ouvrir le coffre" : "Créer le coffre"}</button></div><div class="tr-msg" id="cof-msg"></div>`;
+      z.querySelectorAll("input").forEach(i => i.onkeydown = e => { if (e.key === "Enter") $("#cof-ouvrir").click(); });
+      $("#cof-ouvrir").onclick = async () => {
+        const code = $("#cof-code").value; if (!code) return;
+        try {
+          if (bloc) { try { COF.items = await cofDechiffrer(bloc, code); } catch { throw new Error("Mot de passe faux"); } }
+          else {
+            if (code.length < 8) throw new Error("Au moins 8 caractères");
+            if (code !== $("#cof-code2").value) throw new Error("Les deux mots de passe ne sont pas pareils");
+            COF.items = [];
+            await postJson("/api/coffre", {coffre: await cofChiffrer([], code)}, "PUT");
+          }
+          COF.code = code; dessinerCoffre();
+        } catch (e) { prMsg("#cof-msg", "✕ " + e.message); }
+      };
+    }).catch(e => { z.innerHTML = `<div class="vide">${esc(e.message)}</div>`; });
     return;
   }
   z.innerHTML = (COF.items.length ? COF.items.map((x, i) => `<div class="cof-l" data-i="${i}">
