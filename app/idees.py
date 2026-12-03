@@ -237,6 +237,180 @@ def apercu(symbole, entree, stop, tp, risque, close, mt5_infos=None, lots=None, 
     return out
 
 
+# ------------------------------------------------------------------ verdict du plan avant d'entrer (V1 : _entry_plan + _suivi_plan)
+# Demande de Tim (03/12) : dans l'onglet Trading, « est-ce que je dois le prendre », toutes les règles du plan, comme la V1.
+# Repris tel quel de la V1 (main.py _entry_plan / _suivi_plan, telegram_alerts SELL_MIN_SL / SELL_SHIFT) :
+#   - heures : première entrée 7h, dernière 20h ; mer/ven pas de nouveau trade après 17h ; 12h30-13h30 = note ;
+#   - pas d'entrée 3 h avant une clôture forcée : news qui ferait fermer AU PRIX D'ENTRÉE, rollover trop dangereux,
+#     news dans la nuit, mercredi 21h / vendredi soir ;
+#   - news majeure (CPI, NFP, taux) : pas d'entrée 3 h avant, même si le SL tient ; 1 h après une news rouge : attendre ;
+#   - amplitude du jour ≥ 0,7 % : plus d'entrée de la journée ; une seule position par exposition (corrélée) ;
+#   - ventes : seulement les grosses (SL ≥ minimum de la paire), décalage du spread sur 5 paires ; frais ≤ 15 % du SL.
+ENTRY_BLOCK_HOURS = 3
+PLAN_AMP_MAX = 0.7
+MAJOR_NEWS = ("CPI", "Non-Farm", "Federal Funds Rate", "FOMC", "Rate Statement", "Cash Rate", "Official Bank Rate",
+              "Main Refinancing Rate", "Policy Rate", "Overnight Rate", "Official Cash Rate", "Monetary Policy Statement")
+SELL_MIN_SL = {"AUDCAD": 22, "AUDCHF": 16, "AUDJPY": 24, "AUDNZD": 19, "AUDUSD": 19, "CADCHF": 14, "CADJPY": 22,
+               "CHFJPY": 42, "EURAUD": 47, "EURCAD": 35, "EURCHF": 16, "EURGBP": 16, "EURJPY": 32, "EURNZD": 48,
+               "EURUSD": 26, "GBPAUD": 52, "GBPCAD": 36, "GBPCHF": 23, "GBPJPY": 53, "GBPNZD": 72, "GBPUSD": 37,
+               "NZDCAD": 19, "NZDCHF": 12, "NZDJPY": 19, "NZDUSD": 20, "USDCAD": 20, "USDCHF": 19, "USDJPY": 37}
+SELL_SHIFT = {"NZDCHF": 1.2, "CADCHF": 1.2, "NZDCAD": 1.4, "CADJPY": 1.4, "NZDJPY": 1.3}
+
+
+def expo(symbol, direction):
+    """Exposition devise : {base:+1, quote:-1} en long, inversé en short."""
+    s = annonces.symbole_base(symbol)
+    base, quote = s[:3], s[3:6]
+    return {base: 1, quote: -1} if direction != "short" else {base: -1, quote: 1}
+
+
+def _is_major(n):
+    return n.get("impact") == 3 and any(k.lower() in (n.get("title") or "").lower() for k in MAJOR_NEWS)
+
+
+def _news_recentes(pair, now):
+    """Annonces de la paire + USD depuis 1 h (pour « 1 h après une news rouge »), toutes heures de Paris."""
+    curs = marche.devises_paire(pair)
+    data, _ = annonces.semaine()
+    out = []
+    for e in data or []:
+        imp = _IMPACT.get(e.get("impact"))
+        dt = marche.paris(e["t"])
+        if imp and e.get("devise") in curs and now - timedelta(hours=1) < dt <= now:
+            out.append({"dt": dt, "currency": e["devise"], "title": e.get("titre") or "", "impact": imp})
+    return out
+
+
+def plan_entree(sym, direction, entry, stop, close, now=None, amp=None, ouvertes=(), prises=()):
+    """Règles d'entrée du plan pour une position pas encore prise (V1 _entry_plan). amp = amplitude du jour en %
+    (None = MT5 sans réponse) ; ouvertes / prises = [(paire, sens)] des positions en cours et des trades du jour."""
+    now = (now or maintenant()).replace(second=0, microsecond=0)
+    sym = annonces.symbole_base(sym)
+    day = now.date()
+    if now.time() >= close:
+        day += timedelta(days=1)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    at = lambda h, m=0: datetime.combine(day, time(h, m))
+    start = max(now, at(7))
+    end = datetime.combine(day, close)
+    pip = pip_of(sym)
+    sl = abs(entry - stop) / pip
+    H = timedelta(hours=ENTRY_BLOCK_HOURS)
+    blocks, notes = [], []
+    blocks.append((at(20), end, "après 20h : dernière entrée à 20h"))
+    if day.weekday() in (2, 4):
+        blocks.append((at(17), end, f"{'mercredi' if day.weekday() == 2 else 'vendredi'} après 17h : pas de nouveau trade"))
+    if at(13, 30) > start:
+        notes.append({"from": at(12, 30).isoformat(timespec="minutes"), "to": at(13, 30).isoformat(timespec="minutes"),
+                      "text": "12h30-13h30 : seulement un setup magnifique, avec plus d'attention"})
+    news = news_a_venir(sym, now)
+    tl = timeline(sym, direction, stop, entry, news, close, now=start - timedelta(minutes=1))
+    safe = []
+    for st in tl.get("steps", []):
+        t_at = datetime.fromisoformat(st["at"])
+        if st["kind"] == "news":
+            ev = datetime.fromisoformat(st["event_at"])
+            if ev > end:
+                continue
+            label = " · ".join(f"{n['currency']} {n['title']}" for n in st["news"])
+            if st["verdict"] == "fermer":
+                why = (f"{label} à {ev:%Hh%M} te ferait fermer au prix d'entrée "
+                       + (f"(coussin requis {st['req_pips']:g} pips, ton SL {sl:.1f} pips)" if st.get("req_pips") is not None
+                          else "(news inconnue du desk : prudence)"))
+                blocks.append((ev - H, ev, why))
+            else:
+                safe.append({"at": st["event_at"], "news": label, "req": st.get("req_pips")})
+        elif st["kind"] in ("rollover", "night_news") and t_at.date() == day and st["verdict"] == "fermer":
+            why = ("news pendant la nuit" if st["kind"] == "night_news"
+                   else f"rollover trop dangereux pour ton SL (coussin requis {st.get('req_pips')} pips)")
+            blocks.append((t_at - H, t_at, f"{why} : fermeture à {t_at:%Hh%M} au prix d'entrée"))
+        elif st["kind"] == "forced" and t_at.date() == day:
+            blocks.append((t_at - H, t_at, f"clôture forcée {st.get('why')}"))
+    major, red = {}, {}
+    for n in news + _news_recentes(sym, now):
+        if n["dt"].date() != day:
+            continue
+        if _is_major(n):
+            major.setdefault(n["dt"], set()).add(f"{n['currency']} {n['title']}")
+        if n.get("impact") == 3:
+            red.setdefault(n["dt"], set()).add(f"{n['currency']} {n['title']}")
+    for dt, lab in major.items():
+        blocks.append((dt - H, dt, f"news majeure {' · '.join(sorted(lab))} à {dt:%Hh%M} : pas d'entrée avant, même si le SL tient"))
+    for dt, lab in red.items():
+        blocks.append((dt, dt + timedelta(hours=1), f"1 h après la news rouge {' · '.join(sorted(lab))} ({dt:%Hh%M}) : attendre le retour au calme"))
+    cuts = sorted((max(a, start), min(b, end), w) for a, b, w in blocks if b > start and a < end)
+    windows, cur = [], start
+    for a, b, _ in cuts:
+        if a > cur:
+            windows.append((cur, a))
+        cur = max(cur, b)
+    if cur < end:
+        windows.append((cur, end))
+    windows = [(a, b) for a, b in windows if (b - a) >= timedelta(minutes=5)]
+    checks, day_over, day_over_why = [], False, None
+    mini = SELL_MIN_SL.get(sym)
+    if direction == "short" and mini:
+        if sl < mini:
+            day_over, day_over_why = True, f"petite vente : SL {sl:.1f} pips, une vente seulement si SL ≥ {mini} pips sur {sym}"
+            checks.append({"ok": False, "text": day_over_why})
+        else:
+            checks.append({"ok": True, "text": f"Grosse vente : SL {sl:.1f} pips ≥ {mini} pips"})
+            if sym in SELL_SHIFT:
+                s_ = SELL_SHIFT[sym]
+                checks.append({"ok": True, "text": f"Vente {sym} : décale le SL de +{s_:g} pip et le TP de −{s_:g} pip (spread)"})
+    if day == now.date():
+        if amp is None:
+            checks.append({"ok": None, "text": "Amplitude du jour : MT5 sans réponse, à vérifier"})
+        elif amp >= PLAN_AMP_MAX:
+            day_over, day_over_why = True, f"amplitude du jour {amp:.2f} % ≥ {PLAN_AMP_MAX} % : plus d'entrée aujourd'hui"
+            checks.append({"ok": False, "text": day_over_why})
+        else:
+            checks.append({"ok": True, "text": f"Amplitude du jour {amp:.2f} % (max {PLAN_AMP_MAX} %)"})
+        ex = expo(sym, direction)
+        clash = sorted({f"{s} {'Short' if d == 'short' else 'Long'}" for s, d in list(ouvertes) + list(prises)
+                        if (s, d) != (sym, direction) and any(c in ex and ex[c] == v for c, v in expo(s, d).items())})
+        if clash:
+            day_over, day_over_why = True, f"position corrélée déjà prise aujourd'hui ({', '.join(clash)}) : une seule par exposition"
+            checks.append({"ok": False, "text": day_over_why})
+        else:
+            checks.append({"ok": True, "text": "Pas de position corrélée aujourd'hui"})
+    in_now = day == now.date() and not day_over and any(a <= now < b for a, b in windows)
+    now_why = day_over_why or next((w for a, b, w in cuts if a <= now < b), None)
+    if day == now.date() and now < at(7):
+        now_why = "avant 7h : première entrée à 7h"
+    if day != now.date():
+        now_why = f"séance terminée, prochaine séance le {day:%d/%m}"
+    note_now = next((n["text"] for n in notes if n["from"] <= now.isoformat(timespec="minutes") < n["to"]), None)
+    return {"day": day.isoformat(), "sl_pips": round(sl, 1), "now_ok": in_now, "now_why": now_why, "note_now": note_now,
+            "day_over": day_over,
+            "windows": [] if day_over else [{"from": a.isoformat(timespec="minutes"), "to": b.isoformat(timespec="minutes")}
+                                            for a, b in windows],
+            "blocks": [{"from": a.isoformat(timespec="minutes"), "to": b.isoformat(timespec="minutes"), "why": w}
+                       for a, b, w in cuts],
+            "notes": notes, "safe": safe, "checks": checks, "block_hours": ENTRY_BLOCK_HOURS}
+
+
+def verdict_plan(sym, direction, entry, stop, close, spread=None, amp=None, ouvertes=(), prises=(), now=None):
+    """« Je la prends ou non, maintenant » (V1 _suivi_plan) : plan d'entrée + frais (spread + commission ≤ 15 % du SL)."""
+    pl = plan_entree(sym, direction, entry, stop, close, now, amp, ouvertes, prises)
+    c = costs(abs(entry - stop) / pip_of(annonces.symbole_base(sym)), spread)
+    bad, unknown = [], []
+    if pl["day_over"] or not pl["now_ok"]:
+        bad.append(pl["now_why"] or "hors des créneaux du plan")
+    if c["verdict"] == "bad":
+        bad.append(f"frais {100 * c['share']:.1f} % du SL (max {COST_MAX_SHARE * 100:.0f} %)".replace(".", ","))
+    elif c["verdict"] == "unknown":
+        unknown.append("frais")
+    if any(ch["ok"] is None for ch in pl["checks"]):
+        unknown.append("amplitude du jour")
+    info = [ch["text"] for ch in pl["checks"] if ch["ok"] and "décale" in ch["text"]]
+    if pl.get("note_now"):
+        info.append(pl["note_now"])
+    status = "bad" if bad else "unknown" if unknown else "ok"
+    return {"status": status, "bad": bad, "unknown": unknown, "info": info, "entry": pl, "costs": c}
+
+
 # ------------------------------------------------------------------ idées gardées (par profil)
 def _db():
     db = stockage.connexion()

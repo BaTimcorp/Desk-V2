@@ -584,6 +584,13 @@ h2.grand{font-size:18px}
 .tr-recap{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.035);border:1px solid var(--ln);font-size:12.5px;color:var(--t3)}
 .tr-recap b{display:block;color:var(--tx);font-size:14px;font-feature-settings:'tnum'}
 .tr-recap .err{grid-column:1/-1;color:var(--dn)}
+.tr-plan:empty{display:none}
+.tr-plan{padding:12px 14px;border-radius:14px;border:1px solid var(--ln);background:rgba(255,255,255,.035);font-size:12.8px;display:grid;gap:6px}
+.tr-plan .v{font-weight:800;font-size:15px}.tr-plan .v.ok{color:var(--up)}.tr-plan .v.bad{color:var(--dn)}.tr-plan .v.unknown{color:var(--wn)}
+.tr-plan .r{display:grid;gap:1px;padding:6px 9px;border-radius:10px;background:rgba(251,113,133,.08)}.tr-plan .r b{color:var(--dn)}.tr-plan .r span{color:var(--t2)}
+.tr-plan .l{color:var(--t2)}.tr-plan .l.ok::before{content:"✓ ";color:var(--up)}.tr-plan .l.ko::before{content:"✕ ";color:var(--dn)}.tr-plan .l.nsp::before{content:"? ";color:var(--wn)}
+.tr-plan .w{display:inline-block;padding:2px 8px;margin:2px 4px 0 0;border-radius:8px;background:rgba(52,211,153,.12);color:var(--up);font-weight:600}
+.tr-plan .bl{display:grid;grid-template-columns:112px 1fr;gap:8px;color:var(--t2)}.tr-plan .bl b{color:var(--tx)}
 .tr-go{text-align:center;padding:13px;font-size:14.5px}
 .tr-tv{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px}
 .tr-tv-zone{font:inherit;font-size:14px;resize:none;text-align:center;padding:10px;border-radius:11px;color:var(--tx);background:rgba(59,130,246,.08);border:1px dashed rgba(59,130,246,.6);outline:none} .tr-tv-zone[hidden]{display:none}
@@ -758,6 +765,7 @@ h2.grand{font-size:18px}
         <div class="tr-ligne"><span class="dim">Taille</span><div class="seg" id="tr-taille"><button data-m="risque" class="on">Risque %</button><button data-m="lots">Lots</button></div></div>
         <label id="tr-val-l">Risque en % du solde<input id="tr-val" inputmode="decimal" value="0.5"></label>
         <div class="tr-recap" id="tr-recap"><span class="err" style="color:var(--t3)">Mets au moins le symbole et le stop loss</span></div>
+        <div class="tr-plan" id="tr-plan"></div>
         <button class="btn tr-go buy" id="tr-go">Acheter</button>
         <div class="tr-msg" id="tr-msg"></div>
       </div>
@@ -1042,7 +1050,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-02 22:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-03 10:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -1804,7 +1812,44 @@ async function recalculer() {
       <div>R:R<b>${c.rr != null ? "1 : " + nb(c.rr) : "—"}</b></div><div>SL / TP (pips)<b>${c.sl_pips ?? "—"} / ${c.tp_pips ?? "—"}</b></div>
       <div>Marge<b>${c.marge != null ? argent(c.marge) : "—"}</b></div><div>Lots min / pas<b>${c.lot_min} / ${c.lot_pas}</b></div>`;
     $("#tr-go").textContent = `${goTxt} ${c.lots != null ? nb(c.lots) + " lot " : ""}${o.symbole}`;
-  } catch (e) { r.innerHTML = `<span class="err">${esc(e.message)}</span>`; $("#tr-go").textContent = goTxt; }
+    trPlan(o, TR.type === "marche" ? c.entree : o.prix);
+  } catch (e) { r.innerHTML = `<span class="err">${esc(e.message)}</span>`; $("#tr-go").textContent = goTxt;
+    if (TR.type !== "marche" && o.prix) trPlan(o, o.prix); else { TR.plan = null; $("#tr-plan").innerHTML = ""; } }
+}
+
+// ---------- verdict du plan avant d'entrer (comme la V1 « Tu peux la prendre / Pas maintenant », demande de Tim 03/12) ----------
+const PLAN_TITRES = [
+  [/avant 7h|après 20h|après 17h|séance terminée|hors des créneaux/i, "Hors horaires de trading"],
+  [/news majeure/i, "News majeure à venir"], [/te ferait fermer/i, "News qui te ferait fermer"],
+  [/1 h après la news rouge/i, "News rouge il y a moins d'1 h"], [/rollover|nuit/i, "Fermeture du soir trop proche"],
+  [/clôture forcée/i, "Clôture forcée trop proche"], [/amplitude/i, "Amplitude du jour dépassée"],
+  [/corrélée/i, "Position corrélée déjà prise"], [/petite vente/i, "Petite vente (hors plan)"], [/frais/i, "Frais trop élevés"]];
+const planTitre = t => (PLAN_TITRES.find(([re]) => re.test(t)) || [0, "Hors plan"])[1];
+async function trPlan(o, entree) {
+  const z = $("#tr-plan"), cle = [o.symbole, o.sens, entree, o.sl].join("|");
+  if (!o.symbole || !o.sl || !entree) { TR.plan = null; z.innerHTML = '<div class="l">Mets le stop loss : le desk te dira si le trade respecte ton plan.</div>'; return; }
+  TR.planCle = cle;
+  let p;
+  try { p = await api("/api/trading/plan?" + new URLSearchParams({symbole: o.symbole, sens: o.sens, entree, sl: o.sl}) + ($("#compte").value ? "&compte=" + encodeURIComponent($("#compte").value) : "")); }
+  catch (e) { if (TR.planCle === cle) { TR.plan = null; z.innerHTML = `<div class="l">Verdict du plan indisponible : ${esc(e.message)}</div>`; } return; }
+  if (TR.planCle !== cle) return;                       // l'ordre a changé entre-temps
+  TR.plan = p;
+  const h = iso => iso.slice(11, 16).replace(":", "h"), pl = p.entry, c = p.costs;
+  let html = p.status === "bad" ? `<div class="v bad">⛔ Pas maintenant</div>` + p.bad.map(b => `<div class="r"><b>${esc(planTitre(b))}</b><span>${esc(b)}</span></div>`).join("")
+    : p.status === "unknown" ? `<div class="v unknown">⚠️ À vérifier : ${esc(p.unknown.join(", "))} (MT5 sans réponse)</div>`
+    : `<div class="v ok">✅ Tu peux la prendre</div>`;
+  html += (p.info || []).map(x => `<div class="l">ℹ️ ${esc(x)}</div>`).join("");
+  if (c && c.share != null) html += `<div class="l ${c.verdict === "bad" ? "ko" : "ok"}">Frais ${nb(100 * c.share, 1)} % du SL (spread ${nb(c.spread, 1)} + commission ${nb(c.commission_pips, 1)} pips, max 15 %)${c.verdict === "warn" ? " : revérifie le spread en entrant" : ""}</div>`;
+  html += pl.checks.filter(x => !/décale/.test(x.text) && !p.bad.includes(x.text)).map(x => `<div class="l ${x.ok === true ? "ok" : x.ok === false ? "ko" : "nsp"}">${esc(x.text)}</div>`).join("");
+  const auj = pl.day === new Date().toLocaleDateString("fr-CA", {timeZone: PARIS}), jr = auj ? "aujourd'hui" : `le ${pl.day.slice(8, 10)}/${pl.day.slice(5, 7)}`;
+  html += pl.day_over ? `<div class="l"><b>Plus d'entrée possible ${jr}.</b></div>`
+    : pl.windows.length ? `<div class="l">Entrée dans le plan ${jr} : ${pl.windows.map(w => `<span class="w">${h(w.from)} → ${h(w.to)}</span>`).join("")}</div>`
+    : `<div class="l">Aucun créneau d'entrée ${jr}.</div>`;
+  const court = w => w.split(" : ")[0].split(" (")[0].replace(/ te ferait fermer au prix d'entrée/, "").replace(/^(news majeure|1 h après la news rouge) /, "");
+  if (!pl.day_over) html += pl.blocks.filter(b => !/après 20h|après 17h/.test(b.why)).map(b =>
+    `<div class="bl"><b>${h(b.from)} → ${h(b.to)}</b><span>${esc(planTitre(b.why))} · ${esc(court(b.why))}</span></div>`).join("");
+  if (!p.mt5) html += '<div class="l nsp">MT5 sans réponse : amplitude, spread et positions corrélées non vérifiés</div>';
+  z.innerHTML = html;
 }
 const recalc = () => { clearTimeout(TR.minuterie); TR.minuterie = setTimeout(recalculer, 350); };
 ["#tr-sym", "#tr-sl", "#tr-tp", "#tr-prix", "#tr-val"].forEach(id => $(id).addEventListener("input", recalc));
@@ -1829,7 +1874,8 @@ $("#tr-go").onclick = async () => {
   if (!c || c.lots == null) return trMsg("Complète l'ordre : le récapitulatif doit afficher les lots");
   const txt = `${o.sens === "BUY" ? "ACHAT" : "VENTE"} ${nb(c.lots)} lot ${o.symbole} ${o.type === "marche" ? "au marché" : o.type + " à " + o.prix}\n` +
     `SL ${o.sl ?? "aucun"} · TP ${o.tp ?? "aucun"}\n` + (c.risque != null ? `Risque ${argent(c.risque)} (${nb(c.risque_pct)} %)\n` : "Sans stop loss !\n") +
-    (o.annul != null ? `Annulé automatiquement si le prix touche ${o.annul} (${o.sens === "BUY" ? "bas" : "haut"} de l'OB)\n` : "") + "\nCompte DÉMO. Envoyer ?";
+    (o.annul != null ? `Annulé automatiquement si le prix touche ${o.annul} (${o.sens === "BUY" ? "bas" : "haut"} de l'OB)\n` : "") +
+    (TR.plan && TR.plan.status === "bad" ? `\n⛔ HORS PLAN : ${TR.plan.bad.join(" · ")}\n` : "") + "\nCompte DÉMO. Envoyer ?";
   if (!confirm(txt)) return;
   $("#tr-go").disabled = true; trMsg("Envoi…", true);
   try { const r = await poster("/api/trading/ouvrir", {...o, lots: c.lots, risque_pct: null});

@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-02 22:30"
+VERSION = "2026-12-03 10:00"
 
 
 @app.on_event("startup")
@@ -1696,6 +1696,39 @@ def trading_calcul(symbole: str, sens: str, type: str = "marche", sl: float = No
                    prix: float = None, lots: float = None, risque_pct: float = None, compte: str = None):
     """Lots selon le risque, R:R, marge… Aucun ordre envoyé."""
     return _ordre(lambda c: ordres.calcul(symbole, sens, sl, tp, prix, type, risque_pct, None, lots), compte)
+
+
+@app.get("/api/trading/plan")
+def trading_plan(symbole: str, sens: str, entree: float, sl: float, compte: str = None):
+    """Verdict du plan si on prenait ce trade maintenant (onglet Trading, demande de Tim 03/12) : idees.verdict_plan.
+    MT5 donne le spread, l'amplitude du jour, les positions en cours et les trades du jour (corrélation)."""
+    if not entree or not sl or entree == sl:
+        raise HTTPException(400, "Il faut un prix d'entrée et un stop loss")
+    direction = "short" if sens.upper() == "SELL" else "long"
+    auj = idees.maintenant().date()
+
+    def lire():
+        i = _infos_ou_rien(symbole)
+        spread = round((i["ask"] - i["bid"]) / i["pip"], 2) if i and i.get("ask") and i.get("bid") and i.get("pip") else None
+        dec = mt5_source.decalage_serveur()
+        jour = lambda ts: marche.paris(calculs._utc(ts, dec)).date() == auj
+        amp = None
+        try:
+            b = [x for x in mt5_source.bougies(symbole, "M5", 300) if jour(x["time"])]
+            if b and b[0]["open"]:
+                amp = round((max(x["high"] for x in b) - min(x["low"] for x in b)) / b[0]["open"] * 100, 3)
+        except Exception:
+            pass
+        sens_ = lambda t: "long" if t == 0 else "short"
+        ouvertes = {(annonces.symbole_base(p["symbol"]), sens_(p.get("type"))) for p in mt5_source.positions()}
+        prises = {(annonces.symbole_base(d["symbol"]), sens_(d.get("type"))) for d in mt5_source.historique(2)
+                  if d.get("entry") == 0 and d.get("type") in (0, 1) and d.get("symbol") and jour(d.get("time") or 0)}
+        return spread, amp, ouvertes, prises
+
+    r = _mt5_doux(lire, compte)
+    spread, amp, ouvertes, prises = r if r else (None, None, set(), set())
+    out = idees.verdict_plan(symbole, direction, entree, sl, idees.cloture(config()), spread, amp, ouvertes, prises)
+    return {**out, "mt5": r is not None}
 
 
 @app.get("/api/trading/symbole")
