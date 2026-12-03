@@ -561,7 +561,23 @@ h2.grand{font-size:18px}
 .tr-badge.ok{background:rgba(52,211,153,.15);color:var(--up)} .tr-badge.ko{background:rgba(251,113,133,.15);color:var(--dn)}
 .tr-badge.wn{background:rgba(251,191,36,.15);color:var(--wn)}
 .tr-statut .dim{margin-left:auto}
-.tr-grille{display:grid;grid-template-columns:340px 1fr;gap:16px;align-items:start}
+.tr-ordre .hd{flex-wrap:wrap;gap:10px}
+.tr-mode{display:flex;gap:6px;padding:4px;border-radius:14px;background:rgba(0,0,0,.22);border:1px solid var(--ln)}
+.tr-mode button{all:unset;cursor:pointer;display:flex;align-items:center;gap:7px;padding:8px 14px;border-radius:10px;font-size:13px;font-weight:700;color:var(--t3)}
+.tr-mode button:hover{color:var(--t2)} .tr-mode button.on{background:linear-gradient(135deg,rgba(59,130,246,.35),rgba(139,92,246,.35));color:#fff}
+.tr-cols{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:22px;align-items:start}
+.tr-cote{display:flex;flex-direction:column;gap:12px;position:sticky;top:12px}
+.tr-copie{display:flex;flex-direction:column;gap:10px} .tr-copie[hidden]{display:none}
+.tr-colle{min-height:64px;font-size:14.5px;line-height:1.5;padding:14px}
+.tr-colle:focus{background:rgba(59,130,246,.14);border-style:solid}
+.tr-champs{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px;align-items:end}
+.tr-champs .tr-large{grid-column:1/-1}
+#tr-type-c:has(+ #tr-prix-l[hidden]){grid-column:1/-1}     /* au marché : pas de prix, le type prend la ligne */
+.tr-champ{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--t3)}
+.tr-seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;padding:3px;border-radius:12px;background:rgba(0,0,0,.25);border:1px solid var(--ln)}
+.tr-seg button{all:unset;cursor:pointer;text-align:center;white-space:nowrap;padding:8px 4px;border-radius:9px;font-size:13px;font-weight:600;color:var(--t3)}
+.tr-seg button:hover{color:var(--t2)} .tr-seg button.on{background:rgba(255,255,255,.12);color:#fff}
+.tr-bas{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;align-items:start}
 #tr-pos th,#tr-pos td,#tr-att th,#tr-att td{padding-left:6px;padding-right:6px}
 .tr-act{gap:4px} .mini{padding:4px 7px}
 .tr-droite{display:flex;flex-direction:column;gap:16px;min-width:0}
@@ -576,7 +592,7 @@ h2.grand{font-size:18px}
 .tr-form select:focus{border-color:var(--bleu)} .tr-form select option,.tr-form select optgroup{background:#0d1226;color:var(--tx)}
 .tr-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .tr-sens{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.tr-sens button{all:unset;cursor:pointer;text-align:center;padding:11px;border-radius:12px;font-weight:700;font-size:14px;
+.tr-sens button{all:unset;cursor:pointer;text-align:center;padding:10px;border-radius:12px;font-weight:700;font-size:14px;
   background:rgba(255,255,255,.05);border:1px solid var(--ln);color:var(--t2)}
 .tr-sens button.on[data-s=BUY]{background:rgba(52,211,153,.18);border-color:rgba(52,211,153,.5);color:var(--up)}
 .tr-sens button.on[data-s=SELL]{background:rgba(251,113,133,.18);border-color:rgba(251,113,133,.5);color:var(--dn)}
@@ -605,7 +621,8 @@ h2.grand{font-size:18px}
 .tr-edit td{background:rgba(59,130,246,.06)}
 .tr-edit input{font:inherit;width:110px;color:var(--tx);background:rgba(0,0,0,.3);border:1px solid var(--ln);border-radius:8px;padding:6px 8px}
 .desk-tag{font-size:10px;color:#A78BFA;margin-left:6px}
-@media (max-width:1180px){ .tr-grille{grid-template-columns:1fr} }
+@media (max-width:1180px){ .tr-cols,.tr-bas{grid-template-columns:1fr} .tr-cote{position:static} }
+@media (max-width:620px){ .tr-champs{grid-template-columns:1fr} }
 @media (max-width:1180px){ .row{grid-template-columns:1fr 1fr} .mid{grid-template-columns:1fr} }
 @media (max-width:820px){
   body{flex-direction:column}
@@ -746,39 +763,48 @@ h2.grand{font-size:18px}
 
   <section id="vue-trading" class="vue" hidden>
   <div class="glass tr-statut" id="tr-statut"><span class="tr-badge wn">Vérification du compte…</span></div>
-  <div class="tr-grille">
-    <div class="glass panel">
-      <div class="hd"><h2>Nouvel ordre</h2><span class="info" id="tr-prixlive"></span></div>
+  <div class="glass panel tr-ordre">
+    <div class="hd"><h2>Nouvel ordre</h2>
+      <div class="tr-mode" id="tr-mode"><button data-m="copie" class="on"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg> Copier depuis TradingView</button><button data-m="manuel"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg> Saisie manuelle</button></div>
+      <span class="info" id="tr-prixlive"></span></div>
+    <div class="tr-cols">
       <div class="tr-form">
-        <div class="tr-2b">
-        <button class="btn btn-sec tr-tv" id="tr-tv" title="Après un clic sur l'extension « Envoyer au desk » dans TradingView (ou Ctrl+V ici)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg> Coller depuis TradingView</button>
-        <button class="btn btn-sec tr-tv" id="tr-idee" title="Remplit l'ordre avec une idée gardée dans l'onglet « Idée de trade »"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg> Depuis une idée</button>
+        <div class="tr-copie" id="tr-copie">
+          <textarea id="tr-tv-zone" class="tr-tv-zone tr-colle" rows="2" placeholder="Clique ici puis Ctrl+V&#10;(après « Envoyer au desk » dans TradingView)"></textarea>
+          <div class="tr-2b">
+            <button class="btn btn-sec tr-tv" id="tr-tv" title="Lit le presse-papier (après un clic sur l'extension « Envoyer au desk » dans TradingView)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg> Lire le presse-papier</button>
+            <button class="btn btn-sec tr-tv" id="tr-idee" title="Remplit l'ordre avec une idée gardée dans l'onglet « Idée de trade »"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg> Depuis une idée</button>
+          </div>
+          <div class="tr-idees" id="tr-idees" hidden></div>
         </div>
-        <div class="tr-idees" id="tr-idees" hidden></div>
-        <textarea id="tr-tv-zone" class="tr-tv-zone" rows="1" placeholder="Ctrl+V ici" hidden></textarea>
-        <div class="tr-sens" id="tr-sens"><button data-s="BUY" class="on">Acheter</button><button data-s="SELL">Vendre</button></div>
-        <label>Actif<select id="tr-sym"><option value="">Chargement des actifs MT5…</option></select></label>
-        <div class="tr-ligne"><span class="dim">Type</span><div class="seg" id="tr-type"><button data-t="marche" class="on">Au marché</button><button data-t="limite">Limite</button><button data-t="stop">Stop</button></div></div>
-        <label id="tr-prix-l" hidden>Prix d'entrée<input id="tr-prix" inputmode="decimal" placeholder="prix de l'ordre"></label>
-        <label id="tr-annul-l" hidden><span id="tr-annul-t">Annuler l'ordre si le prix touche le bas de l'OB</span><input id="tr-annul" inputmode="decimal" placeholder="vide = pas d'annulation auto"></label>
-        <div class="tr-2"><label>Stop loss<input id="tr-sl" inputmode="decimal" placeholder="prix"></label><label>Take profit<input id="tr-tp" inputmode="decimal" placeholder="prix (facultatif)"></label></div>
-        <div class="tr-ligne"><span class="dim">Taille</span><div class="seg" id="tr-taille"><button data-m="risque" class="on">Risque %</button><button data-m="lots">Lots</button></div></div>
-        <label id="tr-val-l">Risque en % du solde<input id="tr-val" inputmode="decimal" value="0.5"></label>
+        <div class="tr-champs">
+          <div class="tr-champ"><span>Sens</span><div class="tr-sens" id="tr-sens"><button data-s="BUY" class="on">Acheter</button><button data-s="SELL">Vendre</button></div></div>
+          <label>Actif<select id="tr-sym"><option value="">Chargement des actifs MT5…</option></select></label>
+          <div class="tr-champ" id="tr-type-c"><span>Type d'ordre</span><div class="tr-seg" id="tr-type"><button data-t="marche" class="on">Au marché</button><button data-t="limite">Limite</button><button data-t="stop">Stop</button></div></div>
+          <label id="tr-prix-l" hidden>Prix d'entrée<input id="tr-prix" inputmode="decimal" placeholder="prix de l'ordre"></label>
+          <label id="tr-annul-l" class="tr-large" hidden><span id="tr-annul-t">Annuler l'ordre si le prix touche le bas de l'OB</span><input id="tr-annul" inputmode="decimal" placeholder="vide = pas d'annulation auto"></label>
+          <label>Stop loss<input id="tr-sl" inputmode="decimal" placeholder="prix"></label>
+          <label>Take profit<input id="tr-tp" inputmode="decimal" placeholder="prix (facultatif)"></label>
+          <div class="tr-champ"><span>Taille</span><div class="tr-seg" id="tr-taille"><button data-m="risque" class="on">Risque %</button><button data-m="lots">Lots</button></div></div>
+          <label id="tr-val-l">Risque en % du solde<input id="tr-val" inputmode="decimal" value="0.5"></label>
+        </div>
+      </div>
+      <div class="tr-cote">
         <div class="tr-recap" id="tr-recap"><span class="err" style="color:var(--t3)">Mets au moins le symbole et le stop loss</span></div>
         <div class="tr-plan" id="tr-plan"></div>
         <button class="btn tr-go buy" id="tr-go">Acheter</button>
         <div class="tr-msg" id="tr-msg"></div>
       </div>
     </div>
-    <div class="tr-droite">
-      <div class="glass panel">
-        <div class="hd"><h2>Positions</h2><span class="info" id="tr-pos-info"></span><button class="mini rouge" id="tr-tout">Tout fermer</button></div>
-        <div class="tab" id="tr-pos"></div>
-      </div>
-      <div class="glass panel">
-        <div class="hd"><h2>Ordres en attente</h2></div>
-        <div class="tab" id="tr-att"></div>
-      </div>
+  </div>
+  <div class="tr-bas">
+    <div class="glass panel">
+      <div class="hd"><h2>Positions</h2><span class="info" id="tr-pos-info"></span><button class="mini rouge" id="tr-tout">Tout fermer</button></div>
+      <div class="tab" id="tr-pos"></div>
+    </div>
+    <div class="glass panel">
+      <div class="hd"><h2>Ordres en attente</h2></div>
+      <div class="tab" id="tr-att"></div>
     </div>
   </div>
   <div class="glass panel">
@@ -1050,7 +1076,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-03 10:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-03 11:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -1749,8 +1775,16 @@ async function poster(u, corps) {
 }
 function trMsg(t, ok) { const m = $("#tr-msg"); m.textContent = t || ""; m.className = "tr-msg " + (ok ? "ok" : "ko"); }
 
+// Liste de secours quand MT5 ne donne pas ses actifs (agent coupé, MT5 fermé) : la saisie manuelle reste possible.
+const ACTIFS_SECOURS = ["EURUSD","GBPUSD","USDJPY","USDCHF","USDCAD","AUDUSD","NZDUSD","EURGBP","EURJPY","EURCHF","EURCAD","EURAUD","EURNZD",
+  "GBPJPY","GBPCHF","GBPCAD","GBPAUD","GBPNZD","AUDJPY","AUDCHF","AUDCAD","AUDNZD","NZDJPY","NZDCHF","NZDCAD","CADJPY","CADCHF","CHFJPY",
+  "XAUUSD","XAGUSD","US100","US500","US30","GER40","USOIL","BTCUSD"];
+function actifsSecours() {
+  if (!ACTIFS.length) remplirActifs(ACTIFS_SECOURS);    // la vraie liste MT5 la remplacera dès qu'elle répond
+}
 async function chargerTrading() {
-  if (!TR.syms) { TR.syms = true; api("/api/symboles" + qs()).then(remplirActifs).catch(() => TR.syms = false); }
+  if (!TR.syms) { TR.syms = true; api("/api/symboles" + qs()).then(l => l && l.length ? remplirActifs(l) : (TR.syms = false, actifsSecours()))
+    .catch(() => { TR.syms = false; actifsSecours(); }); }
   let d;
   try { d = await api("/api/trading" + qs()); } catch (e) {
     $("#tr-statut").innerHTML = `<span class="tr-badge ko">Trading indisponible</span><span>${esc(e.message)}</span>`; return;
@@ -1888,7 +1922,7 @@ async function trAction(u, corps, txt) {
   try { await poster(u, corps); trMsg("✓ " + txt, true); } catch (e) { trMsg("✕ " + e.message); }
   TR.edit = null; chargerTrading();
 }
-document.querySelector("#vue-trading .tr-droite").addEventListener("click", async e => {
+document.querySelector("#vue-trading .tr-bas").addEventListener("click", async e => {
   const b = e.target.closest("button[data-a]"); if (!b) return;
   const t = b.dataset.t, a = b.dataset.a, ligne = b.closest("tr"), sym = ligne.querySelector("b").textContent;
   if (a === "fermer" && confirm(`Fermer la position ${sym} (ticket ${t}) ?`)) trAction(`/api/trading/${t}/fermer`, {}, `${sym} fermée`);
@@ -1936,12 +1970,12 @@ async function collerTV(txt) {
     // le navigateur peut demander la permission (bulle en haut) ou refuser : on n'attend pas plus de 4 s
     try { txt = await Promise.race([navigator.clipboard.readText(), new Promise((_, ko) => setTimeout(ko, 4000))]); } catch { txt = null; }
     if (txt == null || !estTV(txt)) {
-      $("#tr-tv-zone").hidden = false; $("#tr-tv-zone").value = ""; $("#tr-tv-zone").focus();
-      return trMsg(txt == null ? "Le navigateur bloque la lecture du presse-papier : fais Ctrl+V dans la case bleue sous « Coller depuis TradingView »"
-        : "Rien de TradingView dans le presse-papier : clique d'abord sur l'extension « Envoyer au desk » dans TradingView, puis Ctrl+V dans la case bleue sous « Coller depuis TradingView »");
+      trMode("copie"); $("#tr-tv-zone").value = ""; $("#tr-tv-zone").focus();
+      return trMsg(txt == null ? "Le navigateur bloque la lecture du presse-papier : clique dans la case bleue puis Ctrl+V"
+        : "Rien de TradingView dans le presse-papier : clique d'abord sur l'extension « Envoyer au desk » dans TradingView, puis Ctrl+V dans la case bleue");
     }
   }
-  $("#tr-tv-zone").hidden = true;
+  $("#tr-tv-zone").value = ""; $("#tr-tv-zone").blur();
   if (!txt.trim()) return;
   let d; try { d = JSON.parse(txt.trim()); } catch { return trMsg("Rien de TradingView dans le presse-papier : clique d'abord sur l'extension dans TradingView"); }
   if (d.desk === "tv-debug") return trMsg("L'extension TradingView a échoué (" + (d.err || "?") + ") : envoie ce message à Claude");
@@ -1975,6 +2009,17 @@ async function appliquerTV(d, origine, risqueArgent) {
   TR.ob = d.ob || null;                       // OB lu par l'extension V2 (servira à l'annulation auto des ordres stop)
 }
 $("#tr-tv").onclick = () => collerTV().catch(e => trMsg("✕ " + (e.message || e)));
+// 2 façons d'entrer un ordre (Tim 03/12) : copier depuis TradingView, ou saisie manuelle (actif, sens, SL…). Retenu par appareil.
+function trMode(m) {
+  document.querySelectorAll("#tr-mode button").forEach(b => b.classList.toggle("on", b.dataset.m === m));
+  $("#tr-copie").hidden = m !== "copie";
+  try { localStorage.setItem("deskTrMode", m); } catch {}
+}
+document.querySelectorAll("#tr-mode button").forEach(b => b.onclick = () => {
+  trMode(b.dataset.m);
+  if (b.dataset.m === "copie") $("#tr-tv-zone").focus(); else $("#tr-sym").focus();
+});
+try { trMode(localStorage.getItem("deskTrMode") === "manuel" ? "manuel" : "copie"); } catch { trMode("copie"); }
 // « Depuis une idée » : liste des idées gardées dans l'onglet Idée de trade, un clic remplit l'ordre
 function idSens(x) { return x.stop < x.entree ? "long" : "short"; }
 function idObjet(x) { let ob = null; try { ob = x.ob ? JSON.parse(x.ob) : null; } catch {}
