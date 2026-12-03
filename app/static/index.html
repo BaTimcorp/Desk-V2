@@ -501,6 +501,10 @@ h2.grand{font-size:18px}
 .cliquable tbody tr{cursor:pointer}
 @keyframes btflash{0%,60%{background:rgba(59,130,246,.35)}100%{background:transparent}} .bt-flash td{animation:btflash 3s ease-out} .cliquable tbody tr:hover td{background:rgba(255,255,255,.04)}
 /* --- Idée de trade (= ancien « Suivi du trade » de la V1) --- */
+.aide{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;border:1px solid var(--ln);
+  color:var(--t3);font-family:inherit;font-size:10px;font-weight:700;line-height:1;font-style:normal;cursor:help;margin-left:6px;vertical-align:middle;opacity:.65;flex:none;
+  text-transform:none;letter-spacing:0} .aide:hover{opacity:1;color:var(--tx)}
+.aide-coin{float:right;align-self:flex-end;margin:0 0 6px 8px}
 .sv-note{font-size:12.5px;color:var(--t2);margin:0 0 14px;line-height:1.55;max-width:820px}
 .sv-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
 .sv-form label{display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--t3);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
@@ -682,7 +686,6 @@ h2.grand{font-size:18px}
       <label class="cpt-case"><span>Prop firm (lecture seule)</span><input type="checkbox" id="cpt-pf"></label></div>
     <div class="cpt-btns"><button class="btn btn-sec" id="cpt-nouveau">Nouveau</button><button class="btn" id="cpt-ok">Enregistrer</button></div>
     <div class="tr-msg" id="cpt-msg"></div>
-    <p class="dim">Jamais de mot de passe ici : MT5 garde la connexion. Un compte = un terminal MT5 ouvert (pour 2 comptes en même temps, 2 MT5 installés dans 2 dossiers).</p>
   </div>
 </div></div>
 <div class="pin-fond" id="pc-fond" hidden><div class="glass pin-boite" role="dialog" aria-modal="true" aria-labelledby="pc-titre">
@@ -719,7 +722,7 @@ h2.grand{font-size:18px}
     <div id="notifs"></div>
   </div>
   <div class="dash-cote">
-    <div class="glass panel"><div class="hd"><h2>Puis-je entrer ?</h2><span class="info">règles du plan</span></div><div id="pa"><div class="dim">Chargement…</div></div></div>
+    <div class="glass panel"><div class="hd"><h2>Puis-je entrer ?</h2></div><div id="pa"><div class="dim">Chargement…</div></div></div>
     <div class="glass panel"><div class="hd"><h2>Mes comptes</h2><a class="mini" href="#comptes">Voir mes comptes</a></div><div id="mcm"><div class="dim">Chargement…</div></div></div>
   </div>
   </div>
@@ -735,12 +738,12 @@ h2.grand{font-size:18px}
   </section>
 
   <section id="vue-comptes" class="vue" hidden>
-  <div class="mc-barre"><div class="seg" id="mc-mois"></div><div class="seg" id="mc-sel"></div><span class="dim" id="mc-info" style="margin-left:auto">mise à jour toutes les 30 s</span></div>
+  <div class="mc-barre"><div class="seg" id="mc-mois"></div><div class="seg" id="mc-sel"></div><span class="dim" id="mc-info" style="margin-left:auto"></span></div>
   <div class="row6" id="mc-kpis"></div>
   <div class="mc-cartes" id="mc-cartes"><div class="vide">Chargement des comptes…</div></div>
   <div class="duo">
     <div class="glass panel"><div class="hd"><h2 id="mc-det-titre">Stats du mois</h2><span class="info" id="mc-det-sous"></span></div><div class="mc-st" id="mc-det"></div></div>
-    <div class="glass panel"><div class="hd"><h2 id="mc-cal-titre">Calendrier</h2><span class="info">résultat de chaque jour · payouts</span></div><div class="mc-cal" id="mc-cal"></div>
+    <div class="glass panel"><div class="hd"><h2 id="mc-cal-titre">Calendrier</h2></div><div class="mc-cal" id="mc-cal"></div>
       <div class="mc-leg"><span><i style="border:1px solid rgba(52,211,153,.75)"></i>payout reçu</span><span><i style="border:1px dashed rgba(196,181,253,.8)"></i>payout possible à partir de ce jour</span><span><i style="border:1px solid rgba(147,197,253,.7)"></i>aujourd'hui</span></div></div>
   </div>
   <div class="glass panel"><div class="hd"><h2>Payouts</h2><span class="info" id="mc-pay-info"></span></div><div class="tab" id="mc-pay"></div></div>
@@ -752,12 +755,11 @@ h2.grand{font-size:18px}
     <div class="glass panel"><div class="hd"><h2>Coffre à mots de passe</h2><span class="info" id="cof-etat"></span></div><div class="tr-form" id="cof"></div></div>
   </div>
   <div class="glass panel"><div class="hd"><h2>Extension TradingView</h2><span class="info" id="ext-version"></span></div>
-    <div class="ext-l"><div><p class="dim">« Envoyer au desk V2 » : un clic dans TradingView copie l'outil Position, l'OB et le Fibo (+ captures) ; ensuite « Coller depuis TradingView » dans le desk remplit tout.</p>
+    <div class="ext-l"><div><p class="dim">« Envoyer au desk V2 » : remplit le desk depuis TradingView en un clic.</p>
       <ol class="ext-etapes"><li>Télécharge le fichier et dézippe-le (clic droit › Extraire tout).</li><li>Dans Chrome, ouvre <b>chrome://extensions</b> et active le <b>Mode développeur</b> (en haut à droite).</li>
       <li>Clique <b>Charger l'extension non empaquetée</b> et choisis le dossier <b>extension-desk-v2</b>.</li><li>Nouvelle version : remplace le dossier puis clique ↻ sur l'extension.</li></ol></div>
       <a class="btn" href="/extension-desk-v2.zip" download>Télécharger l'extension</a></div></div>
   <div class="glass panel"><div class="hd"><h2>Mes comptes</h2><button class="btn btn-sec" id="pr-mt5">Ajouter / modifier mes comptes MT5</button></div>
-    <p class="dim" style="margin-bottom:12px">Connexion MT5 : ouvre le compte une fois dans MetaTrader 5 en cochant « Enregistrer le mot de passe » ; le desk se branche dessus tout seul (le desk en ligne passe par l'agent de ton PC). Les réglages ci-dessous servent à l'onglet Comptes : mets les vraies règles de ta prop firm.</p>
     <div id="pr-regl"></div></div>
   </section>
 
@@ -808,14 +810,14 @@ h2.grand{font-size:18px}
     </div>
   </div>
   <div class="glass panel">
-    <div class="hd"><h2>Journal des ordres</h2><span class="info">tout ordre envoyé par le desk, accepté ou refusé</span></div>
+    <div class="hd"><h2>Journal des ordres</h2></div>
     <div class="tab defile" id="tr-journal"></div>
   </div>
   </section>
 
   <section id="vue-idees" class="vue" hidden>
   <div class="glass panel">
-    <div class="sv-note">Le plan de gestion de chaque position, chiffré en <b>prix de bascule</b> : avant chaque étape, regarde le prix — du bon côté du niveau tu tiens, sinon tu fermes. News de jour (7h-22h, toutes couleurs, paire + USD) : bascule = stop ± mèche FTMO réelle de la news (spread compris en vente). News entre 22h et 7h : fermer à 22h. Nuit sans news : rollover (survie 85 %). Coupes mercredi 21h / vendredi 22h.</div>
+    <span class="aide aide-coin" title="Le plan de gestion de chaque position, chiffré en prix de bascule : avant chaque étape, regarde le prix — du bon côté du niveau tu tiens, sinon tu fermes. News de jour (7h-22h, toutes couleurs, paire + USD) : bascule = stop ± mèche FTMO réelle de la news (spread compris en vente). News entre 22h et 7h : fermer à 22h. Nuit sans news : rollover (survie 85 %). Coupes mercredi 21h / vendredi 22h.">i</span>
     <div class="sv-head" style="margin-bottom:10px"><h2 style="margin:0;font-size:15px">Préparer un trade</h2><button class="sv-btn" id="id-tv" title="Remplit actif, entrée, stop et TP avec l'outil Position copié par l'extension « Envoyer au desk »">Coller depuis TradingView</button></div>
     <textarea id="id-tv-zone" class="tr-tv-zone" rows="1" placeholder="Ctrl+V ici" hidden style="width:100%;margin-bottom:10px"></textarea>
     <div class="sv-form">
@@ -828,7 +830,7 @@ h2.grand{font-size:18px}
     <div class="tr-msg" id="id-msg"></div>
     <div id="id-prep"></div>
   </div>
-  <div class="sv-titre"><h2>Idées en attente</h2><span class="sv-dim" style="font-size:12px">gardées ici + ordres en attente sur MT5 · frais au spread actuel, recalculés toutes les 30 s</span></div>
+  <div class="sv-titre"><h2>Idées en attente</h2></div>
   <div id="id-attente"></div>
   <div class="sv-titre"><h2>Positions en cours</h2><button id="id-demo" class="sv-btn">Simuler (démo)</button></div>
   <div id="id-positions"></div>
@@ -885,8 +887,7 @@ h2.grand{font-size:18px}
   <div class="glass panel">
     <div class="dgr-check-h"><b>Vérifier une paire avant d'entrer</b>
       <select id="dgrCheckPair"></select>
-      <select id="dgrCheckHours"><option value="24">prochaines 24h</option><option value="48">48h</option><option value="72" selected>72h</option><option value="168">7 jours</option></select>
-      <span class="dim">→ les news à venir sur cette paire + faut-il clôturer</span></div>
+      <select id="dgrCheckHours"><option value="24">prochaines 24h</option><option value="48">48h</option><option value="72" selected>72h</option><option value="168">7 jours</option></select></div>
     <div id="dgrCheckBody"></div>
   </div>
   <div class="glass panel" id="dgrTrades"></div>
@@ -899,7 +900,7 @@ h2.grand{font-size:18px}
 
   <section id="vue-rollover" class="vue" hidden>
   <div class="glass panel">
-    <div class="ro-note">Vraies mèches + spread du <b>rollover FTMO</b> (minuit serveur, fenêtre ±1h), nuits de semaine seulement. Le <b>seuil</b> = coussin prix→SL nécessaire pour survivre à la nuit (mèche pire côté + spread), au percentile choisi.</div>
+    <span class="aide aide-coin" title="Vraies mèches + spread du rollover FTMO (minuit serveur, fenêtre ±1h), nuits de semaine seulement. Le seuil = coussin prix→SL nécessaire pour survivre à la nuit (mèche pire côté + spread), au percentile choisi.">i</span>
     <div class="ro-blk-title">Tes positions ouvertes cette nuit</div>
     <div id="roPositions"></div>
   </div>
@@ -925,10 +926,10 @@ h2.grand{font-size:18px}
     <div class="barre" id="bt-annees-barre"><span class="lbl">Années</span><div class="seg" id="bt-annees"></div></div>
     <div class="row6" id="bt-kpis"></div>
     <div class="glass panel">
-      <div class="hd"><h2>Courbe d'équité globale</h2><span class="info">tous actifs, ordre chronologique</span></div>
+      <div class="hd"><h2>Courbe d'équité globale</h2></div>
       <div class="chart" id="chart-bt"><div class="bulle" id="bulle-bt"></div></div>
     </div>
-    <div class="glass panel"><div class="hd"><h2>Par année</h2><span class="info">R total de chaque mois · survole une case pour le détail</span></div><div class="tab" id="bt-annee"></div></div>
+    <div class="glass panel"><div class="hd"><h2>Par année</h2></div><div class="tab" id="bt-annee"></div></div>
     <div class="glass panel">
       <div class="hd"><h2>Sessions par actif</h2>
         <div class="seg" id="bt-tri"><button data-t="r" class="on">R total</button><button data-t="n">Trades</button><button data-t="nom">A → Z</button></div>
@@ -941,10 +942,10 @@ h2.grand{font-size:18px}
     <div class="barre"><a class="retour" href="#backtest">← Toutes les paires</a><h2 class="titre-actif" id="ba-titre"></h2><span class="info" id="ba-periode"></span><button class="btn bt-nouveau droite">+ Nouveau backtest</button></div>
     <div class="row6" id="ba-kpis"></div>
     <div class="glass panel">
-      <div class="hd"><h2>Courbe d'équité</h2><span class="info">R cumulés</span></div>
+      <div class="hd"><h2>Courbe d'équité</h2></div>
       <div class="chart" id="chart-ba"><div class="bulle" id="bulle-ba"></div></div>
     </div>
-    <div class="glass panel"><div class="hd"><h2>Par année</h2><span class="info">R total de chaque mois</span></div><div class="tab" id="ba-annee"></div></div>
+    <div class="glass panel"><div class="hd"><h2>Par année</h2></div><div class="tab" id="ba-annee"></div></div>
     <div class="glass panel"><div class="hd"><h2>Trades</h2><span class="info" id="ba-n"></span></div><div class="tab defile" id="ba-liste"></div></div>
   </div>
   </section>
@@ -958,9 +959,7 @@ h2.grand{font-size:18px}
     <div class="glass panel">
       <div class="hd"><h2>Impact et gain de chaque OB</h2><span class="info" id="lo-n"></span></div>
       <div class="tab" id="lo-tableau"></div>
-      <div class="sv-dim lo-note"><b>Impact</b> = le prix revient toucher l'OB après le 0 du Fibo ; réaction = jusqu'où il repart
-        (en pips, depuis l'entrée de l'OB) avant de revenir au 0 ou de casser l'OB ; profondeur = jusqu'où il rentre dans l'OB.
-        <b>Gain</b> = un ordre limite posé sur cet OB, même stop, cible = ton TP : déclenché ou pas, puis le résultat en R.</div>
+      <div class="lo-note"><span class="aide" title="Impact = le prix revient toucher l&#x27;OB après le 0 du Fibo ; réaction = jusqu&#x27;où il repart (en pips, depuis l&#x27;entrée de l&#x27;OB) avant de revenir au 0 ou de casser l&#x27;OB ; profondeur = jusqu&#x27;où il rentre dans l&#x27;OB. Gain = un ordre limite posé sur cet OB, même stop, cible = ton TP : déclenché ou pas, puis le résultat en R.">i</span></div>
     </div>
   </section>
   <!-- « Réaction aux niveaux » : retiré de l'affichage du Labo le 29/11 (code gardé) -->
@@ -994,7 +993,7 @@ h2.grand{font-size:18px}
     <button data-t="pe">PE</button><button data-t="news">News</button><button data-t="rollover">Rollover</button></div>
 
   <div class="bte-pane on" data-p="infos">
-    <div class="bte-tv"><button class="sv-btn bleu" id="bte-tv">Coller depuis TradingView</button><span class="sv-dim" id="bte-tv-info">outil Position + rectangle de l'OB + Fibo → tout se remplit, captures comprises</span></div>
+    <div class="bte-tv"><button class="sv-btn bleu" id="bte-tv">Coller depuis TradingView</button><span class="sv-dim" id="bte-tv-info"></span></div>
     <textarea id="bte-tv-zone" class="tr-tv-zone" rows="1" placeholder="Ctrl+V ici" hidden style="width:100%;margin-bottom:10px"></textarea>
     <div class="bte-g4">
       <label class="bte-l">Actif<select id="bte-sym"><option value="">Chargement des actifs MT5…</option></select></label>
@@ -1011,18 +1010,18 @@ h2.grand{font-size:18px}
       <div class="bte-l">Session (auto)<div class="bte-ro" id="bte-session">—</div></div>
     </div>
     <div class="bte-pris">
-      <div class="bte-l">Je l'aurais pris ? <span class="sv-dim" style="text-transform:none;letter-spacing:0;font-weight:400">— qualité du chart seulement (taille de l'OB, mouvement…), pas l'heure ni les news</span></div>
+      <div class="bte-l">Je l'aurais pris ? <span class="aide" title="Qualité du chart seulement (taille de l&#x27;OB, mouvement…), pas l&#x27;heure ni les news">i</span></div>
       <div class="bte-seg" id="bte-propre"><button data-p="1"><span>✓</span> Oui, chart propre</button><button data-p="0"><span>✕</span> Non, juste le setup</button></div>
-      <div id="bte-raisons-box" hidden><div class="sv-dim" style="font-size:12px;margin:10px 0 6px">Ce qui me dérange — coche une ou plusieurs raisons</div>
+      <div id="bte-raisons-box" hidden><div class="sv-dim" style="font-size:12px;margin:10px 0 6px">Ce qui me dérange</div>
         <div class="bte-chips" id="bte-raisons"></div><div class="sv-dim" id="bte-raisons-auto" style="font-size:11.5px;margin-top:6px"></div></div>
     </div>
   </div>
 
   <div class="bte-pane" data-p="captures">
-    <div class="bte-tv"><button class="sv-btn bleu" id="bte-coller-img">📋 Coller la capture</button><span class="sv-dim">colle l'image copiée (presse-papier) · les captures de l'extension arrivent toutes seules avec « Coller depuis TradingView »</span></div>
+    <div class="bte-tv"><button class="sv-btn bleu" id="bte-coller-img">📋 Coller la capture</button><span class="aide" title="Colle l&#x27;image copiée (presse-papier). Les captures de l&#x27;extension arrivent toutes seules avec « Coller depuis TradingView ».">i</span></div>
     <div id="bte-caps"></div>
     <div class="bte-carte">
-      <div class="bte-carte-h"><div><b>Vérifier sur le graphique</b><span class="sv-dim">les bougies du calcul (bougies du PC, sinon MT5), avec ton entrée, ton stop, ton TP et tous les niveaux</span></div>
+      <div class="bte-carte-h"><div><b>Vérifier sur le graphique</b><span class="aide" title="Les bougies du calcul (bougies du PC, sinon MT5), avec ton entrée, ton stop, ton TP et tous les niveaux">i</span></div>
         <button class="sv-btn bleu" id="bte-graph-btn">Afficher le graphique</button></div>
       <div id="bte-graph-box" hidden><div class="seg bte-tf" id="bte-tf"><button data-tf="1">M1</button><button data-tf="5" class="on">M5</button><button data-tf="15">M15</button><span class="bte-leg" id="bte-leg"></span></div>
         <div class="bte-graph" id="bte-graph"></div><div class="bte-fins" id="bte-fins"></div></div>
@@ -1030,14 +1029,14 @@ h2.grand{font-size:18px}
   </div>
 
   <div class="bte-pane" data-p="mm">
-    <div class="mm-head">Résultat (R) + durée par mode <span class="sv-dim">— déduit des bougies M1 de MT5 ; tu peux corriger à la main</span></div>
+    <div class="mm-head">Résultat (R) + durée par mode <span class="aide" title="Déduit des bougies M1 de MT5 ; tu peux corriger à la main">i</span></div>
     <div id="bte-mm" class="bte-mm"></div>
     <div class="sv-actions" style="margin-top:12px"><button class="sv-btn bleu" id="bte-mm-calc">Déduire depuis le graphique (MT5)</button><button class="sv-btn" id="bte-mm-graph">Voir les bougies</button></div>
     <div class="bte-note" id="bte-mm-note"></div>
   </div>
 
   <div class="bte-pane" data-p="pe">
-    <div class="mm-head">PE de chaque niveau <span class="sv-dim">— ordre à l'entrée de la zone (haut en achat, bas en vente), même stop, cible = ton TP. Déclenché si le prix l'atteint avant le TP</span></div>
+    <div class="mm-head">PE de chaque niveau <span class="aide" title="Ordre à l&#x27;entrée de la zone (haut en achat, bas en vente), même stop, cible = ton TP. Déclenché si le prix l&#x27;atteint avant le TP. PE = clôture du soir ; PE ON = tenu la nuit (coupes news / mercredi / vendredi comme le MM).">i</span></div>
     <div id="bte-pe"></div>
   </div>
 
@@ -1047,10 +1046,9 @@ h2.grand{font-size:18px}
   </div>
 
   <div class="bte-pane" data-p="rollover">
-    <div class="mm-head">Tenir ou fermer à <b>22h</b> ? <span class="sv-dim">— verdict rollover pour CE trade, d'après tes vraies nuits FTMO (seuil 85 % de survie)</span></div>
+    <div class="mm-head">Tenir ou fermer à <b>22h</b> ? <span class="aide" title="Verdict rollover pour CE trade, d&#x27;après tes vraies nuits FTMO (seuil 85 % de survie). Le verdict compare ton coussin (prix→SL) aux vraies mèches + spread de rollover mesurées sur ton terminal FTMO. Guide sur ~50 nuits/paire, pas une vérité gravée.">i</span></div>
     <div id="bte-ro"><div class="sv-empty">Renseigne la paire et le stop du trade.</div></div>
     <div class="bte-ro-prix"><label for="bte-ro-px">Prix à 22h</label><input id="bte-ro-px" inputmode="decimal" placeholder="prix"><span class="sv-dim" id="bte-ro-tag"></span></div>
-    <div class="sv-dim" style="font-size:11.5px;margin-top:10px">Le verdict compare ton coussin (prix→SL) aux vraies mèches + spread de rollover mesurées sur ton terminal FTMO. Guide sur ~50 nuits/paire, pas une vérité gravée.</div>
   </div>
 
   <div class="bte-pied"><button class="btn btn-sec rouge-txt" id="bte-suppr" hidden>Supprimer</button><span class="tr-msg" id="bte-msg"></span>
@@ -1076,7 +1074,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-03 11:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-03 12:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -1104,10 +1102,13 @@ const qs = (extra = "") => {
 let PROFIL = "", PROFILS = [];
 try { PROFIL = localStorage.getItem("deskProfil") || ""; } catch {}
 const avecProfil = u => !PROFIL || !u.startsWith("/api/") || /[?&]profil=/.test(u) ? u : u + (u.includes("?") ? "&" : "?") + "profil=" + encodeURIComponent(PROFIL);
+// Appel qui échoue sans réponse = internet coupé, ou serveur en ligne qui redémarre (~1 min après chaque mise à jour).
+// On ne l'affiche qu'après 3 échecs de suite (~15 s) : une micro-coupure ne fait plus apparaître de bandeau.
+let COUPURES = 0;
 async function api(u, opts) {
   let r;
-  try { r = await fetch(avecProfil(u), opts); }
-  catch { throw new Error("Desk injoignable (réseau coupé ou PC éteint) : reconnexion automatique…"); }
+  try { r = await fetch(avecProfil(u), opts); COUPURES = 0; }
+  catch { COUPURES++; throw new Error("Desk injoignable"); }
   let j = null;
   try { j = await r.json(); } catch {}
   if (r.status === 401 && j && j.connexion) { location.href = "/connexion"; throw new Error("Code d'accès requis"); }
@@ -1276,8 +1277,8 @@ async function rafraichir() {
     alerte(AVERT); afficher(d); LAST_D = d;
     if (PERIODE === 30) { COURBE = d.courbe; dessinerCourbe(COURBE); }
   } catch (err) {
-    alerte(err.message);
-    if (err.message.startsWith("Desk injoignable")) { $("#dot").className = "dot ko"; $("#etat").textContent = "Desk injoignable"; }
+    if (err.message !== "Desk injoignable") alerte(err.message);
+    else if (COUPURES >= 3) { alerte("Connexion au desk perdue (internet coupé ou desk en train de redémarrer) : ça revient tout seul."); $("#dot").className = "dot ko"; $("#etat").textContent = "Connexion perdue"; }
   }
   if (VUE === "dashboard") { majProchaine(); majLive(); majManagement(); }
 }
@@ -1551,7 +1552,7 @@ function renderDgrTrades() {
   if (!td) { box.innerHTML = '<div class="dim">Trades en cours indisponibles.</div>'; return; }
   const T = DGR.T, lvl2 = T * (1 + DGR.marg);
   const head = `<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px"><b>Tes trades en cours × news des 48h</b>
-    <span class="dim">verdict avec TES réglages : spike P(≥${lvl2.toFixed(2)} ATR)≥${Math.round(DGR.dec * 100)}% · retour. P(≥${DGR.rvt.toFixed(2)} ATR sur ${DGR.revH === "r4" ? "4h" : "2h"})≥${Math.round(DGR.rdec * 100)}%</span></div>`;
+    <span class="aide" title="Verdict avec tes réglages : spike P(≥${lvl2.toFixed(2)} ATR)≥${Math.round(DGR.dec * 100)}% · retour P(≥${DGR.rvt.toFixed(2)} ATR sur ${DGR.revH === "r4" ? "4h" : "2h"})≥${Math.round(DGR.rdec * 100)}%">i</span></div>`;
   if (!td.trades || !td.trades.length) { box.innerHTML = head + '<div class="dim">Aucun trade en cours sur MT5.</div>'; return; }
   box.innerHTML = head + td.trades.map(t => {
     const body = t.upcoming.length
@@ -2114,7 +2115,7 @@ async function idPrep() {
   const out = $("#id-prep"), sy = $("#id-sym").value, e = num($("#id-entree").value), st = num($("#id-stop").value);
   const tp = num($("#id-tp").value), rk = num($("#id-risque").value) || 150;
   idStore("ideeSym", sy); idStore("ideeRisque", String(rk));
-  if (!sy || e == null || st == null || e === st) { out.innerHTML = '<div class="sv-dim" style="margin-top:12px">Renseigne l\'entrée et le stop (le TP est optionnel).</div>'; return; }
+  if (!sy || e == null || st == null || e === st) { out.innerHTML = ''; return; }
   const seq = ++ID.seq, p = new URLSearchParams({symbole: sy, entree: e, stop: st, risque: rk});
   if (tp != null) p.set("tp", tp);
   let d;
@@ -2191,7 +2192,7 @@ async function idAttente() {
     ? `<div class="glass sv-card"><div class="sv-head"><div><span class="sv-sym">${esc(o.symbole)}</span><span class="sv-badge">Ordre MT5 · ${esc(o.type)}</span></div></div><div class="sv-warn">Ordre sans stop : impossible de calculer le plan et les frais.</div></div>`
     : idCarte(o, d.devise, "Ordre MT5 · " + o.type, null)));
   box.innerHTML = (d.hold_db ? "" : '<div class="sv-warn" style="margin:0 0 10px">Base des mèches de news (Desk Trading/marche/news_hold.db) introuvable : prix de bascule des news indisponibles.</div>')
-    + (cartes.length ? cartes.join("") : `<div class="sv-empty">Aucune idée en attente. Prépare un trade ci-dessus puis clique sur « Garder cette idée », ou pose un ordre en attente sur MT5${d.mt5 ? "" : " (MT5 non connecté : ordres invisibles)"}.</div>`);
+    + (cartes.length ? cartes.join("") : `<div class="sv-empty">Aucune idée en attente${d.mt5 ? "" : " (MT5 non connecté)"}</div>`);
   box.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     try { await api("/api/idees/" + b.dataset.del, {method: "DELETE"}); idMsg("Idée retirée", true); } catch (e) { idMsg("✕ " + e.message); }
     idAttente();
@@ -2209,7 +2210,7 @@ async function idPositions() {
   bt.textContent = ID.demo ? "Quitter la démo" : "Simuler (démo)"; bt.classList.toggle("on", ID.demo);
   let d;
   try { d = await api("/api/idees/positions" + qs(ID.demo ? "demo=1" : "")); } catch (e) { box.innerHTML = `<div class="sv-empty">Indisponible : ${esc(e.message)}</div>`; return; }
-  if (!d.positions.length) { box.innerHTML = `<div class="sv-empty">Aucune position ouverte sur MT5${d.mt5 === false ? " (MT5 non connecté)" : ""}. Le plan s'affiche ici dès que tu es en position (actualisé toutes les 30 s).</div>`; return; }
+  if (!d.positions.length) { box.innerHTML = `<div class="sv-empty">Aucune position ouverte${d.mt5 === false ? " (MT5 non connecté)" : ""}</div>`; return; }
   const dev = d.devise;
   box.innerHTML = (d.demo ? `<div class="sv-demo">DÉMO — fausses positions et fausses news. Heure simulée : <b>${svWhen(d.demo_now)}</b>. Mèches et rollover = vraies données. Rien n'est enregistré.</div>` : "")
     + d.positions.map(p => { const dg = p.digits ?? 5, short = p.direction === "short", next = (p.steps || [])[0];
@@ -2345,7 +2346,7 @@ const SEUILS_T = ["0.2", "0.4", "0.6", "0.8", "1"];
 const touchesTxt = t => t ? SEUILS_T.map(k => (t[k] || {}).n ?? "—").join(" · ") : "—";
 function bteTouches(t) {                 // les 5 compteurs d'un OB, en pastilles
   if (!t) return "";
-  return `<div class="ph-touches"><span class="sv-dim">Touches (entre deux touches : clôture M15 à k R + 2 bougies M15 hors de l'OB) :</span>${SEUILS_T.map(k => { const x = t[k] || {n: 0, le: []};
+  return `<div class="ph-touches"><span class="sv-dim">Touches <span class="aide" title="Entre deux touches : clôture M15 à k R + 2 bougies M15 hors de l'OB">i</span> :</span>${SEUILS_T.map(k => { const x = t[k] || {n: 0, le: []};
     return `<span class="ph-t" title="${esc((x.le || []).map(quandTxt).join(" · "))}"><b>${x.n}</b> à ${k.replace(".", ",")} R</span>`; }).join("")}</div>`;
 }
 function bteRenduPhases() {
@@ -2589,7 +2590,7 @@ function bteRenduPE(auto) {
   box.innerHTML = `<div class="tab"><table class="bte-pe"><thead><tr><th>Niveau</th><th class="n">Entrée</th><th>État</th><th class="n">RR</th><th class="n">PE</th><th class="n">PE ON</th></tr></thead><tbody>${
     P.map(z => `<tr><td><b>${esc(z.nom || z.cle)}</b><div class="zone">${z.haut == null ? "" : z.haut === z.bas ? prix(z.haut, k) : prix(z.bas, k) + " → " + prix(z.haut, k)}</div></td>
       <td class="n num">${z.entree == null ? "—" : prix(z.entree, k)}</td><td>${etat(z)}</td><td class="n num">${z.rr == null ? "—" : "1 : " + nb(z.rr)}</td>${rcase(z.pe, z.why_pe)}${rcase(z.pe_on, z.why_on)}</tr>`).join("")}</tbody></table></div>
-    <div class="sv-dim" style="font-size:12px;margin-top:8px">${dec.length} niveau${dec.length > 1 ? "x" : ""} déclenché${dec.length > 1 ? "s" : ""} sur ${P.length}. PE = clôture du soir ; PE ON = tenu la nuit (coupes news / mercredi / vendredi comme le MM).</div>`;
+    <div class="sv-dim" style="font-size:12px;margin-top:8px">${dec.length} niveau${dec.length > 1 ? "x" : ""} déclenché${dec.length > 1 ? "s" : ""} sur ${P.length}.</div>`;
 }
 
 // --- onglet News (identique à la V1) ---
@@ -3255,7 +3256,7 @@ async function chargerParametres() {
 function dessinerCode() {
   $("#pr-etat").innerHTML = PR.a_code ? '<span class="up">✓ profil protégé</span>' : '<span class="wn">pas de code</span>';
   $("#pr-code").innerHTML = PR.a_code ? `
-    <p class="dim">Ton profil s'ouvre seulement avec ton code à 4 chiffres, sur chaque appareil (PC, téléphone, desk en ligne).</p>
+    
     <label>Code actuel<input type="password" inputmode="numeric" id="pr-ancien" autocomplete="current-password"></label>
     <div class="tr-2"><label>Nouveau code (4 chiffres)<input type="password" inputmode="numeric" maxlength="4" id="pr-n1" autocomplete="new-password"></label><label>Retape le nouveau code<input type="password" inputmode="numeric" maxlength="4" id="pr-n2" autocomplete="new-password"></label></div>
     <div class="cpt-btns"><button class="btn btn-sec" id="pr-fermer">Verrouiller sur cet appareil</button><button class="btn" id="pr-changer">Changer de code</button></div>
@@ -3347,7 +3348,7 @@ function dessinerCoffre() {
     z.innerHTML = '<p class="dim">Chargement du coffre…</p>';
     api("/api/coffre").then(r => {
       const bloc = r.coffre;
-      z.innerHTML = `<p class="dim">Tes mots de passe (MT5, prop firms, sites…) sont chiffrés avec le mot de passe du coffre avant de quitter cet écran : ni le serveur, ni le Drive, ni l'autre profil ne peuvent les lire. ${bloc ? "" : "Choisis un mot de passe long (8 caractères minimum), différent de ton code à 4 chiffres. Pas de récupération possible : note-le bien."}</p>
+      z.innerHTML = `${bloc ? "" : '<p class="dim">8 caractères minimum, différent de ton code. Pas de récupération : note-le.</p>'}
         ${bloc ? `<label>Mot de passe du coffre<input type="password" id="cof-code" autocomplete="current-password"></label>`
                : `<div class="tr-2"><label>Mot de passe du coffre<input type="password" id="cof-code" autocomplete="new-password"></label><label>Retape-le<input type="password" id="cof-code2" autocomplete="new-password"></label></div>`}
         <div class="cpt-btns"><button class="btn" id="cof-ouvrir">${bloc ? "Ouvrir le coffre" : "Créer le coffre"}</button></div><div class="tr-msg" id="cof-msg"></div>`;
