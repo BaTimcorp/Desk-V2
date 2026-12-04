@@ -11,6 +11,7 @@ import html as htmllib
 import json
 import os
 import re
+import threading
 import time
 import urllib.request
 from datetime import datetime, timezone
@@ -22,7 +23,49 @@ INV_PAYS = ["5", "72", "17", "22", "10", "26", "4", "35", "12", "6", "25", "43"]
 MAJEURES = {"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"}
 FF_IMPACT = {"High": "forte", "Medium": "moyenne", "Low": "faible", "Holiday": "ferie"}
 _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-_cache = {"t": 0, "data": [], "erreur": None, "source": ""}
+_cache = {"t": 0, "data": [], "erreur": None, "source": "", "lu": 0}
+_verrou = threading.Lock()      # un seul téléchargement à la fois : Forex Factory renvoie « 429 Rate Limited »
+                                # dès quelques appels rapprochés depuis la même connexion (vu le 04/12)
+CLE_META = "calendrier_ff"      # dernier calendrier lu, gardé dans desk.db (et dans la sauvegarde du desk en ligne)
+
+
+def _sauver(data, src):
+    try:
+        from . import stockage
+        db = stockage.connexion()
+        try:
+            with db:
+                db.execute("INSERT OR REPLACE INTO meta(cle, valeur) VALUES (?,?)",
+                           (CLE_META, json.dumps({"lu": int(time.time()), "source": src, "data": data})))
+        finally:
+            db.close()
+    except Exception:
+        pass
+
+
+def _relire():
+    """Dernier calendrier enregistré, s'il couvre encore la semaine (après un redémarrage du desk en ligne)."""
+    try:
+        from . import stockage
+        db = stockage.connexion()
+        try:
+            r = db.execute("SELECT valeur FROM meta WHERE cle=?", (CLE_META,)).fetchone()
+        finally:
+            db.close()
+        d = json.loads(r["valeur"]) if r else None
+    except Exception:
+        return None
+    if not d or not d.get("data") or max(e["t"] for e in d["data"]) < time.time():
+        return None
+    return d
+
+
+def _agent_present():
+    try:
+        from . import distant
+        return any(a.get("calendar") for a in distant.agent_status().values())
+    except Exception:
+        return False
 
 # devises qui font bouger un symbole (paires FX = les 2 devises ; or, indices = devise du marché)
 SYMBOLES = {"XAU": ["USD"], "XAG": ["USD"], "NAS": ["USD"], "US30": ["USD"], "US500": ["USD"], "SPX": ["USD"],
@@ -132,15 +175,36 @@ def _investing():
 
 def semaine(forcer=False):
     """Annonces des 2 semaines (8 devises majeures), triées par heure. forcer : bouton « Rafraîchir »
-    (au plus 1 fois par minute, Forex Factory bloque sinon)."""
+    (au plus 1 fois par minute, Forex Factory bloque sinon). Si Forex Factory ne répond pas, on garde le
+    dernier calendrier lu (même après un redémarrage) : l'erreur ne s'affiche que s'il n'y a rien du tout."""
+    if not _cache["data"] and not _cache["t"]:
+        d = _relire()
+        if d:
+            _cache.update(data=d["data"], source=d.get("source", ""), lu=d["lu"])
     age = time.time() - _cache["t"]
     if (age < 1800 or (forcer and age < 60)) and (_cache["data"] or _cache["erreur"]):
         return _cache["data"], _cache["erreur"]
+    if not _verrou.acquire(blocking=False):         # un autre appel télécharge déjà : on rend ce qu'on a
+        return _cache["data"], _cache["erreur"]
+    try:
+        return _telecharger()
+    finally:
+        _verrou.release()
+
+
+def _telecharger():
     ff, ff_ok = _forex_factory()
-    if not ff_ok:                                   # sans FF on garde l'ancien cache (comme la V1)
+    if not ff_ok:                                   # sans FF on garde l'ancien calendrier (comme la V1)
         from . import stockage
-        _cache.update(t=time.time() - 1500, erreur="Calendrier indisponible : Forex Factory bloque le serveur, il passe par "
-                      "l'agent MT5 d'un PC (lance l'agent)" if stockage.EN_LIGNE else "Forex Factory indisponible (pas d'internet ?)")
+        if _cache["data"]:
+            err = None                              # on montre le dernier calendrier lu, sans bandeau
+        elif not stockage.EN_LIGNE:
+            err = "Forex Factory indisponible (pas d'internet ?)"
+        elif not _agent_present():
+            err = "Calendrier en attente de l'agent MT5 : lance-le sur ton PC (raccourci « Desk Trading »)"
+        else:
+            err = "Forex Factory limite les téléchargements : nouvel essai dans 5 min"
+        _cache.update(t=time.time() - 1500, erreur=err)   # nouvel essai dans 5 min
         return _cache["data"], _cache["erreur"]
     inv, inv_ok = _investing()
     out, pris = [], set()
@@ -160,8 +224,9 @@ def semaine(forcer=False):
                         "prevision": i["prevision"], "precedent": i["precedent"], "reel": i["reel"],
                         "source": "Investing"})
     out.sort(key=lambda e: e["t"])
-    _cache.update(t=time.time(), data=out, erreur=None,
-                  source="Forex Factory + Investing" if inv_ok else "Forex Factory (Investing indisponible)")
+    src = "Forex Factory + Investing" if inv_ok else "Forex Factory (Investing indisponible)"
+    _cache.update(t=time.time(), data=out, erreur=None, source=src, lu=int(time.time()))
+    _sauver(out, src)
     return out, None
 
 
