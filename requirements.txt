@@ -1,4 +1,5 @@
 fastapi
 uvicorn[standard]
 httpx
+numpy                  # bougies MT5 envoyées par l agent (distant.py) : calcul des phases et du MM en ligne
 MetaTrader5; sys_platform == "win32"
