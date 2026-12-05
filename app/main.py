@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-05 12:00"
+VERSION = "2026-12-05 12:30"
 
 
 @app.on_event("startup")
@@ -511,6 +511,30 @@ def gestion_compte_supprimer(nom: str, request: Request):
     _ecrire_config(c)
     mt5_source.oublier()
     return {"ok": True}
+
+
+_cache_etat_comptes = {}
+
+
+@app.get("/api/etat-comptes")
+def etat_comptes():
+    """Bloc du bas à gauche (demande de Tim 05/12) : chaque compte du profil est-il lu dans MT5 ? (pastille verte / rouge)"""
+    p = profil_actif()
+    cache = _cache_etat_comptes.get(p["id"])
+    if cache and time.time() - cache[0] < 20:
+        return cache[1]
+    out = []
+    for c in comptes_du_profil(p["id"]):
+        nom = c.get("nom")
+        try:
+            info = _mt5(mt5_source.compte, nom)
+            ok = bool(info) and (not c.get("login") or info.get("login") == c.get("login"))
+            out.append({"nom": nom, "ok": ok, "erreur": None if ok else "MT5 ne renvoie pas ce compte"})
+        except HTTPException as e:
+            out.append({"nom": nom, "ok": False, "erreur": str(e.detail)})
+    res = {"comptes": out}
+    _cache_etat_comptes[p["id"]] = (time.time(), res)
+    return res
 
 
 @app.get("/api/etat")
