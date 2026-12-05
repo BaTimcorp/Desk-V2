@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-05 11:30"
+VERSION = "2026-12-05 12:00"
 
 
 @app.on_event("startup")
@@ -157,8 +157,9 @@ def _mt5(fn, compte=None, *args, **kwargs):
     if not mt5_source.disponible():
         raise HTTPException(503, "MT5 indisponible : le desk V2 doit tourner sous Windows avec MetaTrader 5 installé")
     try:
-        mt5_source.utiliser_compte(_compte(compte))
-        return fn(*args, **kwargs)
+        with mt5_source._verrou:                # bascule + lecture d'un seul tenant : pas de compte mélangé
+            mt5_source.utiliser_compte(_compte(compte))
+            return fn(*args, **kwargs)
     except HTTPException:
         raise
     except PermissionError as e:

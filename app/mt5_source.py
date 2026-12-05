@@ -34,6 +34,11 @@ TIMEFRAMES = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1":
 
 _verrou = threading.RLock()
 _compte_actif = None
+# Desk EN LIGNE : l'agent (distant.py) retient le terminal de CHAQUE fil (dernier initialize de ce fil). Un fil qui
+# n'a pas lui-même branché ce compte doit donc refaire initialize, sinon il lit le terminal d'un autre compte
+# (bug du 05/12 : le 10K affichait les trades du 100K, −20 %). `_fil.nom` = compte branché par CE fil.
+_fil = threading.local()
+_EN_LIGNE = os.environ.get("DESK_EN_LIGNE", "").strip() not in ("", "0", "non", "false")
 
 
 def _appel(nom, *args, **kwargs):
@@ -59,7 +64,8 @@ def utiliser_compte(compte):
     """Se connecte au terminal du compte (dict de config.json : nom, terminal, login)."""
     global _compte_actif
     with _verrou:
-        if _compte_actif and _compte_actif.get("nom") == compte.get("nom"):
+        if (_compte_actif and _compte_actif.get("nom") == compte.get("nom")
+                and (not _EN_LIGNE or getattr(_fil, "nom", None) == compte.get("nom"))):
             # MT5 fermé / relancé, PC sorti de veille, réseau changé : le lien est mort -> on se rebranche
             if _appel("terminal_info") is not None:
                 return True
@@ -88,7 +94,9 @@ def utiliser_compte(compte):
                 erreur = f"Le terminal est connecté au compte {info.login}, pas à {compte['login']}"
                 continue
             _compte_actif = compte
+            _fil.nom = compte.get("nom")
             return True
+        _fil.nom = None
         raise RuntimeError(erreur)
 
 
@@ -273,6 +281,7 @@ def oublier():
         except Exception:
             pass
         _compte_actif = None
+        _fil.nom = None
         _ref["nom"] = None
 
 

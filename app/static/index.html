@@ -1075,7 +1075,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-05 11:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-05 12:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -3152,7 +3152,10 @@ async function chargerComptes() {
 function carteCompte(c) {
   const on = MC.sel === c.nom ? "on" : "";
   if (c.erreur) return `<button class="mc-carte ${on}" data-n="${esc(c.nom)}"><span class="mc-h"><span>${esc(c.nom)}</span></span><span class="dim">${esc(c.erreur)}</span></button>`;
-  const r = c.reglages, [tl, tc] = TYPES[r.type] || TYPES.finance, m = c.mois, up = m.pnl >= 0, col = up ? "#34D399" : "#FB7185", sp = spark(m.courbe), a = avancement(c);
+  const r = c.reglages, [tl, tc] = TYPES[r.type] || TYPES.finance, m = c.mois, up = m.pnl >= 0,
+    // couleur de la courbe = état du COMPTE (demande de Tim 05/12) : vert au-dessus du capital de départ, rouge en drawdown,
+    // même si le mois est positif (la pastille du mois garde la couleur du mois)
+    col = c.solde >= c.capital ? "#34D399" : "#FB7185", sp = spark(m.courbe), a = avancement(c);
   const pj = Math.max(0, -c.perte_jour_pct), pm = Math.max(0, -c.perte_max_pct);
   return `<button class="mc-carte ${on}" data-n="${esc(c.nom)}" aria-pressed="${on ? "true" : "false"}">
     <span class="mc-h"><span>${esc(c.nom)}<span class="st ${tc}">${tl}</span></span><span class="pastille ${m.n ? (up ? "pos" : "neg") : ""}">${m.n ? pct(m.pct) : "pas de trade"}</span></span>
