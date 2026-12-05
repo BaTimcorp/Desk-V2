@@ -69,20 +69,27 @@ def utiliser_compte(compte):
             except Exception:
                 pass
             _compte_actif = None
-        # chemin du terminal : utilisé seulement s'il existe ; sinon on se branche sur le MT5 déjà ouvert
-        chemin = (compte.get("terminal") or "").strip()
+        # chemin du terminal : utilisé seulement s'il existe ; sinon on se branche sur le MT5 déjà ouvert.
+        # Plusieurs chemins séparés par « ; » (un par PC, demande de Tim 05/12) : on essaie chacun, dans l'ordre,
+        # jusqu'au premier qui répond avec le bon login. En ligne, l'existence se juge côté agent (initialize).
         en_ligne = os.environ.get("DESK_EN_LIGNE", "").strip() not in ("", "0", "non", "false")
-        kw = {"path": chemin} if chemin and (en_ligne or os.path.exists(chemin)) else {}
-        if not _appel("initialize", **kw):
-            conseil = ("" if kw else " — ouvre MetaTrader 5 puis réessaie (ou mets le bon chemin de "
-                       "terminal64.exe dans config.json)")
-            raise RuntimeError(f"MT5 ne répond pas pour « {compte.get('nom')} » : {_appel('last_error')}{conseil}")
-        info = _appel("account_info")
-        if compte.get("login") and info is not None and info.login != compte["login"]:
-            _appel("shutdown")
-            raise RuntimeError(f"Le terminal est connecté au compte {info.login}, pas à {compte['login']}")
-        _compte_actif = compte
-        return True
+        chemins = [c.strip() for c in (compte.get("terminal") or "").split(";") if c.strip()]
+        essais = [{"path": c} for c in chemins if en_ligne or os.path.exists(c)] or [{}]
+        erreur = None
+        for kw in essais:
+            if not _appel("initialize", **kw):
+                conseil = ("" if kw else " — ouvre MetaTrader 5 puis réessaie (ou mets le bon chemin de "
+                           "terminal64.exe dans config.json)")
+                erreur = f"MT5 ne répond pas pour « {compte.get('nom')} » : {_appel('last_error')}{conseil}"
+                continue
+            info = _appel("account_info")
+            if compte.get("login") and info is not None and info.login != compte["login"]:
+                _appel("shutdown")
+                erreur = f"Le terminal est connecté au compte {info.login}, pas à {compte['login']}"
+                continue
+            _compte_actif = compte
+            return True
+        raise RuntimeError(erreur)
 
 
 def _dict(obj):

@@ -682,7 +682,7 @@ h2.grand{font-size:18px}
     <div class="hd" style="margin:4px 0 0"><h2 id="cpt-titre">Ajouter un compte</h2></div>
     <div class="tr-2"><label>Nom du compte<input id="cpt-nom" placeholder="ex. FTMO Tim, Démo Tim"></label>
       <label>Login MT5 (facultatif)<input id="cpt-login" inputmode="numeric" placeholder="vérifie le bon compte"></label></div>
-    <label>Chemin de terminal64.exe (facultatif)<input id="cpt-terminal" placeholder="vide = le MT5 déjà ouvert sur le PC"></label>
+    <label>Chemin de terminal64.exe (facultatif)<input id="cpt-terminal" placeholder="vide = le MT5 déjà ouvert ; 2 PC : chemin1;chemin2"></label>
     <div class="tr-2"><label>Capital de départ<input id="cpt-capital" inputmode="decimal" placeholder="ex. 10000 (vide = 1er dépôt)"></label>
       <label class="cpt-case"><span>Prop firm (lecture seule)</span><input type="checkbox" id="cpt-pf"></label></div>
     <div class="cpt-btns"><button class="btn btn-sec" id="cpt-nouveau">Nouveau</button><button class="btn" id="cpt-ok">Enregistrer</button></div>
@@ -1075,7 +1075,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-05 10:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-05 10:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
