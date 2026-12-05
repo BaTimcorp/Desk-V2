@@ -1099,7 +1099,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-05 15:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-05 15:10";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -3189,25 +3189,25 @@ function majProchaine() {
 setInterval(() => { if (VUE === "dashboard") { majProchaine(); annoncesJour(false); majAccueil(); } }, 30000);
 
 // Accueil plus rempli (Tim 05/12) : résumé de la semaine, derniers trades fermés, compte à rebours entrée / annonce forte
-const dureeTxt = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), d = Math.floor(h / 24); return d ? `${d} j ${h % 24} h` : h ? `${h} h ${Math.floor(s % 3600 / 60)} min` : `${Math.ceil(s / 60)} min`; };
-const jourHeure = t => new Intl.DateTimeFormat("fr-FR", {timeZone: PARIS, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}).format(new Date(t * 1000));
-function entreeOk(t) {          // mêmes horaires que « Puis-je entrer ? » (sans les news)
+const dureeAcc = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), d = Math.floor(h / 24); return d ? `${d} j ${h % 24} h` : h ? `${h} h ${Math.floor(s % 3600 / 60)} min` : `${Math.ceil(s / 60)} min`; };
+const jourHeureAcc = t => new Intl.DateTimeFormat("fr-FR", {timeZone: PARIS, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}).format(new Date(t * 1000));
+function entreeOkAcc(t) {          // mêmes horaires que « Puis-je entrer ? » (sans les news)
   const P = Object.fromEntries(new Intl.DateTimeFormat("fr-FR", {timeZone: PARIS, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23"}).formatToParts(new Date(t * 1000)).map(x => [x.type, x.value]));
   const jr = P.weekday.replace(".", ""), mn = +P.hour * 60 + +P.minute;
   return !(jr === "sam" || jr === "dim" || mn < 7 * 60 || mn >= 20 * 60 || ((jr === "mer" || jr === "ven") && mn >= 17 * 60));
 }
-function prochaineEntree(now) {
-  if (entreeOk(now)) return now;
+function prochaineEntreeAcc(now) {
+  if (entreeOkAcc(now)) return now;
   let t = Math.ceil(now / 900) * 900;
-  for (let i = 0; i < 4 * 96 && !entreeOk(t); i++) t += 900;
+  for (let i = 0; i < 4 * 96 && !entreeOkAcc(t); i++) t += 900;
   return t;
 }
-const caseAcc = (titre, val, sous, coul) => `<div class="glass" style="padding:10px 12px;border-radius:12px;min-width:0"><div class="dim" style="font-size:11.5px">${titre}</div><div style="font-weight:750;font-size:17px${coul ? ";color:" + coul : ""}">${val}</div>${sous ? `<div class="dim" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${sous}</div>` : ""}</div>`;
+const caseAccueil = (titre, val, sous, coul) => `<div class="glass" style="padding:10px 12px;border-radius:12px;min-width:0"><div class="dim" style="font-size:11.5px">${titre}</div><div style="font-weight:750;font-size:17px${coul ? ";color:" + coul : ""}">${val}</div>${sous ? `<div class="dim" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${sous}</div>` : ""}</div>`;
 function majPaPlus() {
-  const now = Date.now() / 1000, e = prochaineEntree(now), f = (ANN || []).find(a => a.impact === "forte" && a.t > now);
+  const now = Date.now() / 1000, e = prochaineEntreeAcc(now), f = (ANN || []).find(a => a.impact === "forte" && a.t > now);
   $("#pa-plus").innerHTML = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">
-    ${caseAcc("Prochaine entrée possible", e <= now ? "maintenant" : "dans " + dureeTxt(e - now), e <= now ? "" : esc(jourHeure(e)), e <= now ? "var(--up)" : "")}
-    ${caseAcc("Prochaine annonce forte", f ? "dans " + dureeTxt(f.t - now) : "—", f ? esc(`${f.devise} · ${f.titre} · ${jourHeure(f.t)}`) : "aucune d'ici 8 jours", f ? "var(--dn)" : "")}</div>`;
+    ${caseAccueil("Prochaine entrée possible", e <= now ? "maintenant" : "dans " + dureeAcc(e - now), e <= now ? "" : esc(jourHeureAcc(e)), e <= now ? "var(--up)" : "")}
+    ${caseAccueil("Prochaine annonce forte", f ? "dans " + dureeAcc(f.t - now) : "—", f ? esc(`${f.devise} · ${f.titre} · ${jourHeureAcc(f.t)}`) : "aucune d'ici 8 jours", f ? "var(--dn)" : "")}</div>`;
 }
 let ACC_T = 0;
 async function majAccueil(force) {
@@ -3219,12 +3219,12 @@ async function majAccueil(force) {
   const s = a.semaine;
   $("#acc-sem").innerHTML = `<div class="dim" style="font-size:12.5px;margin-top:10px">Ta semaine (depuis lundi${a.erreurs.length ? " · pas lu : " + esc(a.erreurs.join(", ")) : ""})</div>
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:8px">
-      ${caseAcc("P&L semaine", argent(s.pnl, true), "", col(s.pnl))}
-      ${caseAcc("Trades", `${s.n} <span class="dim" style="font-size:12px;font-weight:500">· ${s.gagnants} gagnant${s.gagnants > 1 ? "s" : ""}</span>`, "")}
-      ${caseAcc("Réussite", s.n ? Math.round(s.reussite) + " %" : "—", "")}</div>
+      ${caseAccueil("P&L semaine", argent(s.pnl, true), "", col(s.pnl))}
+      ${caseAccueil("Trades", `${s.n} <span class="dim" style="font-size:12px;font-weight:500">· ${s.gagnants} gagnant${s.gagnants > 1 ? "s" : ""}</span>`, "")}
+      ${caseAccueil("Réussite", s.n ? Math.round(s.reussite) + " %" : "—", "")}</div>
     <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:12.5px">${Object.entries(s.pct_par_compte).map(([c, v]) => `<span><span class="dim">${esc(c)}</span> <b style="color:${col(v)}">${pct(v)}</b></span>`).join("")}</div>`;
   $("#dderniers").innerHTML = a.derniers.length ? `<table><thead><tr><th>Fermé</th><th>Paire</th><th>Sens</th><th>Comptes</th><th class="n">Résultat</th></tr></thead><tbody>${a.derniers.map(t =>
-    `<tr><td>${esc(jourHeure(t.ferme_utc))}</td><td><b>${esc(t.symbole)}</b></td><td><span class="side ${t.sens.toLowerCase()}">${t.sens}</span></td>
+    `<tr><td>${esc(jourHeureAcc(t.ferme_utc))}</td><td><b>${esc(t.symbole)}</b></td><td><span class="side ${t.sens.toLowerCase()}">${t.sens}</span></td>
      <td class="muted">${Object.entries(t.pct_par_compte).map(([c, v]) => `${esc(c.replace(/^FTMO /, ""))} <span style="color:${col(v)}">${pct(v)}</span>`).join(" · ")}</td>
      <td class="n num ${cls(t.pnl)}" style="font-weight:700">${argent(t.pnl, true)}</td></tr>`).join("")}</tbody></table>`
     : '<div class="vide">Aucune position ouverte · aucun trade fermé ces 3 dernières semaines</div>';
