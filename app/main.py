@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-05 17:50"
+VERSION = "2026-12-05 19:30"
 
 
 @app.on_event("startup")
@@ -1654,19 +1654,26 @@ def rollover_positions(compte: str = None):
 
 
 # ---------------------------------------------------------------- Idée de trade (= ancien « Suivi du trade » de la V1, idees.py)
-def _mt5_doux(fn, compte=None):
-    """Comme _mt5, mais renvoie None si MT5 ne répond pas : l'onglet reste utilisable (plan sans les lots)."""
+def _mt5_doux(fn, compte=None, raison=None):
+    """Comme _mt5, mais renvoie None si MT5 ne répond pas : l'onglet reste utilisable (plan sans les lots).
+    raison = liste où noter POURQUOI MT5 n'a pas répondu (affiché à Tim au lieu de « — »)."""
+    def noter(t):
+        if raison is not None:
+            raison.append(t)
     if not mt5_source.disponible():
+        noter("MT5 éteint : l'agent MT5 du PC n'est pas branché")
         return None
     try:
         c = _compte(compte)
         mt5_source.utiliser_compte(c)
         with mt5_source._verrou:
             return fn()
-    except HTTPException:
+    except HTTPException as e:
+        noter(str(e.detail))
         return None
-    except Exception:
+    except Exception as e:
         mt5_source.oublier()
+        noter(str(e) or "MT5 ne répond pas")
         return None
 
 
@@ -1696,8 +1703,21 @@ def idees_apercu(symbole: str, entree: float, stop: float, tp: float = None, ris
     _marche()
     if entree == stop:
         raise HTTPException(400, "L'entrée et le stop doivent être différents")
-    i, dev = _mt5_doux(lambda: (_infos_ou_rien(symbole), _devise()), compte) or (None, "")
-    return idees.apercu(symbole, entree, stop, tp, risque, idees.cloture(config()), i, devise=dev)
+    raison = []
+    i, dev = _mt5_doux(lambda: (_infos_ou_rien(symbole), _devise()), compte, raison) or (None, "")
+    out = idees.apercu(symbole, entree, stop, tp, risque, idees.cloture(config()), i, devise=dev)
+    return {**out, "mt5_raison": _raison_lots(raison, i, symbole)}
+
+
+def _raison_lots(raison, infos, symbole):
+    """Pourquoi les lots ne sont pas calculés (None si tout va bien)."""
+    if raison:
+        return raison[0]
+    if not infos:
+        return f"MT5 ne connaît pas {symbole} (actif absent de Market Watch ou nom différent chez le courtier)"
+    if not (infos.get("tick_taille") and infos.get("tick_valeur")):
+        return f"MT5 ne donne pas la valeur du pip de {symbole} (marché fermé ?)"
+    return None
 
 
 @app.get("/api/idees")
@@ -1717,10 +1737,21 @@ def idees_attente(compte: str = None):
             infos.setdefault(o["symbol"], _infos_ou_rien(o["symbol"]))
             ordres_mt5.append(o)
         return infos, ordres_mt5, _devise()
-    infos, ordres_mt5, dev = _mt5_doux(tout, compte) or ({}, [], "")
-    cartes = [{**idees.apercu(x["symbole"], x["entree"], x["stop"], x["tp"], x["risque"], close, infos.get(x["symbole"]), devise=dev),
-               "id": x["id"], "entree": x["entree"], "stop": x["stop"], "tp": x["tp"], "risque": x["risque"],
-               "ob": x["ob"], "cree_le": x["cree_le"]} for x in lst]
+    raison = []
+    infos, ordres_mt5, dev = _mt5_doux(tout, compte, raison) or ({}, [], "")
+    cartes = []
+    for x in lst:
+        rs = idees.risques_de(x)
+        c = idees.apercu(x["symbole"], x["entree"], x["stop"], x["tp"], rs[0] if rs else x["risque"], close,
+                         infos.get(x["symbole"]), devise=dev)
+        tailles = [c["sizing"]] if c.get("sizing") else []
+        for r in rs[1:]:
+            z = idees.apercu(x["symbole"], x["entree"], x["stop"], x["tp"], r, close, infos.get(x["symbole"]), devise=dev)
+            tailles.append(z.get("sizing"))
+        cartes.append({**c, "id": x["id"], "entree": x["entree"], "stop": x["stop"], "tp": x["tp"], "risque": x["risque"],
+                       "risques": rs, "tailles": tailles if c.get("sizing") else [],
+                       "mt5_raison": _raison_lots(raison, infos.get(x["symbole"]), x["symbole"]),
+                       "ob": x["ob"], "cree_le": x["cree_le"]})
     cartes_mt5 = []
     for o in ordres_mt5:
         base = {"ticket": o["ticket"], "symbole": o["symbol"], "type": ordres.NOM_TYPE.get(o["type"], str(o["type"])),
@@ -1732,6 +1763,7 @@ def idees_attente(compte: str = None):
         cartes_mt5.append({**idees.apercu(o["symbol"], base["entree"], base["stop"], base["tp"], None, close,
                                           infos.get(o["symbol"]), lots=base["lots"], devise=dev), **base})
     return {"idees": cartes, "ordres": cartes_mt5, "devise": dev, "mt5": bool(infos or ordres_mt5 or dev),
+            "mt5_raison": raison[0] if raison else None,
             "hold_db": marche.base("news_hold") is not None}
 
 
@@ -1745,6 +1777,19 @@ def idees_liste():
 def idees_garder(f: IdeeForm):
     try:
         return {"ok": True, "id": idees.garder(profil_actif()["id"], f.symbole, f.entree, f.stop, f.tp, f.risque, f.ob)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+class RisquesForm(BaseModel):
+    risques: list[float]
+
+
+@app.put("/api/idees/{iid}/risques")
+def idees_risques(iid: int, f: RisquesForm):
+    """Changer le risque d'une idée en attente, ou en mettre plusieurs (ex. 150 et 1500) : lots recalculés."""
+    try:
+        return {"ok": True, "risques": idees.changer_risques(profil_actif()["id"], iid, f.risques)}
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -1867,10 +1912,18 @@ def trading_plan(symbole: str, sens: str, entree: float, sl: float, compte: str 
                   if d.get("entry") == 0 and d.get("type") in (0, 1) and d.get("symbol") and jour(d.get("time") or 0)}
         return spread, amp, ouvertes, prises
 
-    r = _mt5_doux(lire, compte)
+    raison = []
+    r = _mt5_doux(lire, compte, raison)
     spread, amp, ouvertes, prises = r if r else (None, None, set(), set())
     out = idees.verdict_plan(symbole, direction, entree, sl, idees.cloture(config()), spread, amp, ouvertes, prises)
-    return {**out, "mt5": r is not None}
+    if r is None:                       # sans MT5, on ne sait pas si une position corrélée est déjà prise
+        for ch in out["entry"]["checks"]:
+            if ch["text"] == "Pas de position corrélée aujourd'hui":
+                ch.update(ok=None, text="Position corrélée : MT5 sans réponse, à vérifier")
+                out["unknown"].append("corrélation")
+                if out["status"] == "ok":
+                    out["status"] = "unknown"
+    return {**out, "mt5": r is not None, "mt5_raison": raison[0] if raison else None}
 
 
 @app.get("/api/trading/symbole")

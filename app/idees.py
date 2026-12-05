@@ -420,7 +420,41 @@ def _db():
         id INTEGER PRIMARY KEY AUTOINCREMENT, profil TEXT, cree_le TEXT,
         symbole TEXT, entree REAL, stop REAL, tp REAL, risque REAL,
         ob TEXT DEFAULT '')""")
+    colonne_risques(db)
     return db
+
+
+def colonne_risques(db):
+    """Risques de l'idée (« 150;1500 ») : plusieurs risques pour ne pas tout recalculer (demande de Tim 05/12)."""
+    if "risques" not in [r[1] for r in db.execute("PRAGMA table_info(idees)")]:
+        db.execute("ALTER TABLE idees ADD COLUMN risques TEXT DEFAULT ''")
+
+
+def risques_de(x):
+    """Liste des risques d'une idée (au moins son risque d'origine)."""
+    out = []
+    for t in str(x.get("risques") or "").split(";"):
+        try:
+            v = float(t)
+        except ValueError:
+            continue
+        if v > 0:
+            out.append(v)
+    return out or ([float(x["risque"])] if x.get("risque") else [])
+
+
+def changer_risques(profil, iid, risques):
+    vals = [round(float(v), 2) for v in risques if v and float(v) > 0][:4]
+    if not vals:
+        raise ValueError("Au moins un risque supérieur à 0")
+    db = _db()
+    try:
+        with db:
+            db.execute("UPDATE idees SET risque=?, risques=? WHERE id=? AND profil=?",
+                       (vals[0], ";".join(f"{v:g}" for v in vals), iid, profil))
+    finally:
+        db.close()
+    return vals
 
 
 def liste(profil):

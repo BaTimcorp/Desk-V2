@@ -60,6 +60,8 @@ def _preparer(db):
         db.execute("UPDATE backtests SET uid=? WHERE id=?", (uuid.uuid4().hex, bid))
     db.execute("CREATE TABLE IF NOT EXISTS idees(id INTEGER PRIMARY KEY AUTOINCREMENT, profil TEXT, cree_le TEXT, "
                "symbole TEXT, entree REAL, stop REAL, tp REAL, risque REAL, ob TEXT DEFAULT '')")
+    if "risques" not in [r[1] for r in db.execute("PRAGMA table_info(idees)")]:
+        db.execute("ALTER TABLE idees ADD COLUMN risques TEXT DEFAULT ''")
 
 
 # ------------------------------------------------------------------ ce que ce PC a (clé -> contenu)
@@ -67,7 +69,7 @@ CHAMPS_BT = ("source", "symbole", "sens", "ouvert", "ferme", "entree", "stop", "
              "raisons", "note", "brut")
 CHAMPS_SETUP = ("profil", "cree_le", "symbole_tv", "symbole", "sens", "ut", "debut", "fin", "fibo", "zones", "ob",
                 "entree", "stop", "tp", "resultats", "statut")
-CHAMPS_IDEE = ("profil", "cree_le", "symbole", "entree", "stop", "tp", "risque", "ob")
+CHAMPS_IDEE = ("profil", "cree_le", "symbole", "entree", "stop", "tp", "risque", "ob", "risques")
 CHAMPS_ORDRE = ("le", "login", "action", "symbole", "demande", "retcode", "ticket", "resultat")
 
 
