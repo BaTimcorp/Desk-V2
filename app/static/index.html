@@ -1171,7 +1171,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-05 21:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-05 21:45";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2608,8 +2608,9 @@ function bteTouches(t) {                 // les 5 compteurs d'un OB, en pastille
 function bteRenduPhases() {
   const box = $("#bte-phases"), P = (BTE.calc && BTE.calc.phases) || BTE.phases;
   if (!BTE.fibo) { box.innerHTML = ""; return; }
+  if (!P && BTE.calc) { box.innerHTML = '<div class="ph" style="text-align:center">✕ Phases non calculées : pas de bougies MT5 après le 0 du Fibo, ou Fibo incomplet (reclique l’extension en M15)</div>'; return; }
   if (!P) { box.innerHTML = '<div class="ph" style="text-align:center">Phases du setup : calcul sur les bougies… <button class="mini" id="bte-ph-calc">Calculer</button></div>';
-    $("#bte-ph-calc").onclick = () => bteCalcul(); return; }
+    $("#bte-ph-calc").onclick = () => { if (!bteValide()) return; bteCalcul(); }; return; }
   const e = bteNum("#bte-entree"), L = P.par_ob || [];
   const sel = L.find(x => e != null && Math.abs(x.entree - e) < 1e-9) || L.find(x => x.cle === "ob_fibo") || {correction: P.correction, reaction: P.reaction, nom: "OB classique"};
   const I = P.impulsion, C = sel.correction, R = sel.reaction;
@@ -2764,10 +2765,18 @@ async function bteCalcul(passe = 0) {
   if (!bteValide()) return null;
   const note = $("#bte-mm-note"), cle = bteCleCalc();
   note.textContent = "Lecture des bougies M1 de MT5 + news éco…";
+  // Tim 05/12 : le bouton « Calculer » des phases ne montrait rien (message seulement en bas, dans le MM)
+  const ph = $("#bte-phases"), sansPhases = BTE.fibo && !((BTE.calc && BTE.calc.phases) || BTE.phases);
+  if (sansPhases) ph.innerHTML = '<div class="ph" style="text-align:center">Phases du setup : lecture des bougies M1 de MT5… (quelques secondes)</div>';
   $("#bte-pe").innerHTML = '<div class="sv-empty">Calcul en cours…</div>';
   let d;
   try { d = await api("/api/bt/calcul" + qs(), {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(bteCorps({tf: BTE.tf}))}); }
-  catch (e) { note.textContent = "✕ " + e.message; $("#bte-pe").innerHTML = `<div class="sv-empty">${esc(e.message)}</div>`; return null; }
+  catch (e) {
+    note.textContent = "✕ " + e.message; $("#bte-pe").innerHTML = `<div class="sv-empty">${esc(e.message)}</div>`;
+    if (sansPhases) { ph.innerHTML = `<div class="ph" style="text-align:center">✕ Calcul impossible : ${esc(e.message)} <button class="mini" id="bte-ph-calc">Réessayer</button></div>`;
+      $("#bte-ph-calc").onclick = () => bteCalcul(); }
+    return null;
+  }
   BTE.calc = d; BTE.calcCle = cle; BTE.mmAll = d.management || {};
   if (passe < 1 && bteHeureMinute(d)) return bteCalcul(1);   // heure corrigée : on refait le MM depuis la bonne minute (1 fois)
   BTE.why = {}; Object.entries(BTE.mmAll).forEach(([k, v]) => { if (v && v.why) BTE.why[k] = {why: v.why, r: v.r}; });
