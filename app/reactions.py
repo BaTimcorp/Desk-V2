@@ -155,6 +155,30 @@ def charger(db, profil=None):
 
 
 # ------------------------------------------------------------------ OB calculés sur les bougies M15 de MT5
+CLES_OB_CALCULES = ("ob_1_bougie", "ob_contre_dessus", "ob_contre_dessous", "ob_base_dessus", "ob_base_dessous")
+
+
+def OB_CALCULES(achat):
+    c = "baissier" if achat else "haussier"
+    return (("ob_1_bougie", "OB 1 bougie"), ("ob_contre_dessus", f"OB {c} au-dessus du 0,618"),
+            ("ob_contre_dessous", f"OB {c} en dessous du 0,618"), ("ob_base_dessus", "OB toutes couleurs au-dessus du 0,618"),
+            ("ob_base_dessous", "OB toutes couleurs en dessous du 0,618"))
+
+
+def ob_calcules_invalides(fibo, niveaux):
+    """Backtests déjà enregistrés : True si la bougie du 1 dépassait à elle seule le 0,618 (OB 1 bougie dont l'entrée
+    est au-delà du 0,618) -> les 5 OB calculés ne comptent pas dans le Labo (Tim 05/12)."""
+    if not fibo or fibo.get("n618") is None:
+        return False
+    z = next((z for z in niveaux or [] if z.get("cle") == "ob_1_bougie"), None)
+    if not z:
+        return False
+    if z.get("invalide"):
+        return True
+    achat = fibo.get("sens") == "achat"
+    px = z.get("haut") if achat else z.get("bas")
+    return px is not None and (px >= fibo["n618"] if achat else px <= fibo["n618"])
+
 # (mêmes règles que l'extension V2 avant le 26/11 ; demande Baptiste : niveaux basés sur le M15, sans toucher
 #  à l'unité de temps du graphique TradingView)
 def zones_bougies(fibo, ob, bars, dur=900, ut="M15"):
@@ -193,13 +217,21 @@ def zones_bougies(fibo, ob, bars, dur=900, ut="M15"):
     # bougie du 1 : la mèche extrême autour du point 1 du Fibo (±2 bougies), sinon sur toute la période
     pres = [b for b in tri if fibo["debut"] - 2 * dur <= b["t"] <= fibo["debut"] + dur] or [b for b in tri if b["t"] <= fibo["fin"]]
     if not pres:
-        for cle, nom in (("ob_1_bougie", "OB 1 bougie"), ("ob_contre_dessus", f"OB {'baissier' if achat else 'haussier'} au-dessus du 0,618"),
-                         ("ob_contre_dessous", f"OB {'baissier' if achat else 'haussier'} en dessous du 0,618"),
-                         ("ob_base_dessus", "OB toutes couleurs au-dessus du 0,618"), ("ob_base_dessous", "OB toutes couleurs en dessous du 0,618")):
+        for cle, nom in OB_CALCULES(achat):
             ajoute(cle, nom, None, "pas de bougies M15 dans MT5")
         return zones
     bas1 = min(pres, key=lambda b: b["l"]) if achat else max(pres, key=lambda b: b["h"])
     i1 = tri.index(bas1)
+    if not dedans(bas1):
+        # Tim 05/12 : la bougie du 1 dépasse à elle seule le 0,618 (grosse bougie de news qui mèche par-dessus l'OB) :
+        # ce n'est pas un vrai OB, et tous les OB calculés en partent -> non valables, hors du Labo
+        pourquoi = (f"non valable : la bougie du {'plus bas' if achat else 'plus haut'} ({heure(bas1)}) dépasse à elle seule "
+                    f"le 0,618 (grosse bougie de news ?)")
+        for cle, nom in OB_CALCULES(achat):
+            ajoute(cle, nom, None, pourquoi)
+        for z in zones:
+            z["invalide"] = True
+        return zones
     ajoute("ob_1_bougie", "OB 1 bougie", bord(bas1), f"bougie du {'plus bas' if achat else 'plus haut'} ({heure(bas1)})")
 
     def remonte(baissier, au_dessus):

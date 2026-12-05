@@ -53,6 +53,7 @@ Liste vivante : Baptiste et Tim expliquent, Claude note ici et tient l'état à 
 | 42 | Journal : bouton « Tous les comptes » (équité, P&L, courbe, derniers trades et calendrier additionnés ; un trade copié sur plusieurs comptes = 1 trade ; drawdown = le pire compte) ; bloc « Positions ouvertes » retiré du Journal ; case « Phase suivante » : R qui manquent pour l'objectif du challenge (1 R = réglage du compte, sinon 2,5 % jusqu'à 25 000 et 2 % au-dessus) | Demande de Tim (05/12) | ✅ validé par Tim (05/12) |
 | 43 | Onglets Danger news et Rollover retirés du menu (le desk garde leurs données pour ses calculs) | Demande de Tim (05/12) | ✅ validé par Tim (05/12) |
 | 44 | Backtest : barre du haut écrasée (2 styles « barre » en conflit, touchait aussi le Labo) corrigée ; « Meilleur mode » passe à la ligne au lieu d'être coupé ; backtest vide de la V1 (carte « ? 0 R ») retiré | Demande de Tim (05/12) | ✅ validé par Tim (05/12) |
+| 45 | Backtest V2 : si la bougie du 1 du Fibo dépasse à elle seule le 0,618 (grosse bougie de news qui mèche par-dessus l'OB), les 5 OB calculés sont marqués « non valables » et ne comptent pas dans le Labo (anciens backtests compris) ; OB Fibo classique et niveaux 0,618 / 0,5 inchangés | Demande de Tim (05/12) | ⏳ à valider en ligne |
 | 3 | Ajouter les autres pages du menu une par une (Baptiste choisit l'ordre) | Le menu ne montre que le Dashboard pour l'instant | ✅ |
 | 4 | Accueil « Bonjour <prénom> » : réglage `prenom` dans config.json (Baptiste par défaut), pas encore testé pour Tim | Desk partagé à deux | 💡 |
 

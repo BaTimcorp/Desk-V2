@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-05 20:30"
+VERSION = "2026-12-05 21:00"
 
 
 @app.on_event("startup")
@@ -2215,8 +2215,12 @@ def labo_ob(propres: str = "tous"):
             a_calculer += 1                                  # le rattrapage de fond les calculera
             continue
         n_bt += 1
+        # bougie du 1 trop grande (news) : les 5 OB calculés de ce backtest ne comptent pas (Tim 05/12)
+        exclus = set(reactions.CLES_OB_CALCULES) if reactions.ob_calcules_invalides(brut["fibo"], brut.get("niveaux")) else set()
         for o in ph["par_ob"]:
             cle = alias.get(o.get("cle"), o.get("cle"))
+            if cle in exclus:
+                continue
             L = par_ob.setdefault(cle, {"cle": cle, "nom": o.get("nom") or cle, "n": 0, "touche": 0, "reac": [], "dans": [],
                                         "decl": 0, "r": {k: [] for k in modes}})
             L["n"] += 1
@@ -2228,7 +2232,7 @@ def labo_ob(propres: str = "tous"):
                     L["dans"].append(o["reaction"]["dans_ob_pct"])
         for x in pe:
             cle = alias.get(x.get("cle"), x.get("cle"))
-            if cle not in par_ob or x.get("etat") != "oui":
+            if cle not in par_ob or cle in exclus or x.get("etat") != "oui":
                 continue
             L = par_ob[cle]
             L["decl"] += 1
