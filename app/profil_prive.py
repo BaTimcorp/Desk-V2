@@ -185,3 +185,25 @@ def ecrire_reglages(pid, nom, r):
     tout[nom] = propre
     _ecrire(f"reglages:{pid}", tout)
     return tout
+
+
+# ------------------------------------------------------------------ journal psy (Tim 05/12 : 7 derniers jours sur l'accueil)
+def journal_psy(pid):
+    """{"AAAA-MM-JJ": {"texte": ..., "le": horodatage}} : ce que Tim écrit chaque jour sur sa psychologie (privé)."""
+    return _lire(f"journalpsy:{pid}") or {}
+
+
+def ecrire_journal_psy(pid, date, texte):
+    import re
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date or ""):
+        raise ValueError("Date invalide (AAAA-MM-JJ)")
+    texte = (texte or "").strip()
+    if len(texte) > 20000:
+        raise ValueError("Texte trop long")
+    tout = journal_psy(pid)
+    if texte:
+        tout[date] = {"texte": texte, "le": int(time.time())}
+    else:
+        tout.pop(date, None)
+    _ecrire(f"journalpsy:{pid}", tout)
+    return tout

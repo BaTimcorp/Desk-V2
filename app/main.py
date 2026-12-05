@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-05 15:10"
+VERSION = "2026-12-05 16:00"
 
 
 @app.on_event("startup")
@@ -738,6 +738,25 @@ def notifications_masquer(m: Masque):
     return {"ok": True}
 
 
+class JournalPsyForm(BaseModel):
+    date: str
+    texte: str = ""
+
+
+@app.get("/api/journal-psy")
+def journal_psy_lire():
+    """Journal psy du profil (privé, comme les comptes) : un texte par jour."""
+    return profil_prive.journal_psy(profil_actif()["id"])
+
+
+@app.put("/api/journal-psy")
+def journal_psy_ecrire(f: JournalPsyForm):
+    try:
+        return profil_prive.ecrire_journal_psy(profil_actif()["id"], f.date, f.texte)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 _cache_accueil = {}   # profil -> (heure, réponse) : relu au plus toutes les 60 s
 
 
@@ -774,7 +793,11 @@ def accueil():
            "semaine": {"n": st["n"], "gagnants": st["gagnants"], "reussite": st["reussite"],
                        "pnl": round(sum(t["pnl"] for t in sem), 2),
                        "pct_par_compte": {k: round(sum(t["pct_par_compte"].get(k, 0) for t in sem), 2) for k in capitaux}},
-           "derniers": [{k: t[k] for k in ("symbole", "sens", "pnl", "ferme_utc", "ouvert_utc", "pct_par_compte")} for t in trades[:5]]}
+           "derniers": [{k: t[k] for k in ("symbole", "sens", "pnl", "ferme_utc", "ouvert_utc", "pct_par_compte")} for t in trades[:5]],
+           # 7 derniers jours (Tim 05/12) : trades fermés chaque jour (heure de Paris), le texte vient de /api/journal-psy
+           "jours": [{"date": j, "trades": [{k: t[k] for k in ("symbole", "sens", "pnl", "ferme_utc", "pct_par_compte")}
+                                           for t in reversed(trades) if marche.paris(t["ferme_utc"]).date().isoformat() == j]}
+                     for j in [(maintenant - timedelta(days=i)).date().isoformat() for i in range(6, -1, -1)]]}
     _cache_accueil[p["id"]] = (time.time(), out)
     return out
 

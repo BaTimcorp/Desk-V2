@@ -87,7 +87,7 @@ def _enregistrements(db):
     for r in db.execute("SELECT profil, cle, le FROM notifs_masquees"):
         out["notif:" + json.dumps([r["profil"], r["cle"]])] = {"profil": r["profil"], "cle": r["cle"], "le": r["le"]}
     for r in db.execute("SELECT cle, valeur FROM meta WHERE cle LIKE 'raisons:%' OR cle LIKE 'profilcode:%' "
-                        "OR cle LIKE 'coffre:%' OR cle LIKE 'reglages:%' OR cle LIKE 'comptesweb:%' OR cle = 'calendrier_ff'"):     # + code, coffre chiffré et réglages des profils
+                        "OR cle LIKE 'coffre:%' OR cle LIKE 'reglages:%' OR cle LIKE 'comptesweb:%' OR cle LIKE 'journalpsy:%' OR cle = 'calendrier_ff'"):     # + code, coffre chiffré et réglages des profils
         out["meta:" + r["cle"]] = {"cle": r["cle"], "valeur": r["valeur"]}
     for r in db.execute(f"SELECT {','.join(CHAMPS_ORDRE)} FROM ordres"):
         out[f"ordre:{r['le']}:{r['login']}:{r['ticket']}:{r['action']}:{r['symbole']}"] = {k: r[k] for k in CHAMPS_ORDRE}
