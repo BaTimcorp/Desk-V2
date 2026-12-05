@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-05 13:45"
+VERSION = "2026-12-05 14:15"
 
 
 @app.on_event("startup")
@@ -539,11 +539,16 @@ def flux():
     else:
         out["agent"] = {"ok": any(c["ok"] for c in comptes), "info": "MT5 lu directement sur ce PC"}
         out["drive"] = {"ok": True, "info": "dossier Desk V2 du Drive"}
+    annonces.semaine()                       # relit si > 30 min (sinon le schéma disait « pas encore lu » après un redémarrage)
     c = annonces._cache
-    lu = c.get("lu") or 0
-    out["calendrier"] = {"ok": bool(c.get("data")) and not c.get("erreur") and time.time() - lu < 6 * 3600,
-                         "info": c.get("erreur") or (("lu il y a %d min" % ((time.time() - lu) // 60)) if lu else "pas encore lu"),
+    lu, so = c.get("lu") or 0, c.get("sources") or {}
+    age = ("lu il y a %d min" % ((time.time() - lu) // 60)) if lu else "pas encore lu"
+    frais = bool(c.get("data")) and time.time() - lu < 6 * 3600
+    out["calendrier"] = {"ok": frais and so.get("ff", True) and not c.get("erreur"),
+                         "info": c.get("erreur") or (age if so.get("ff", True) else "ne répond pas, réessai dans 5 min"),
                          "source": c.get("source") or ""}
+    out["tradingview"] = {"ok": frais and bool(so.get("tv")),
+                          "info": age if so.get("tv") else ("pas encore lu" if not lu else "ne répond pas")}
     return out
 
 

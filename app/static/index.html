@@ -1097,7 +1097,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-05 13:45";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-05 14:15";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -1311,7 +1311,8 @@ async function majFlux() {
   N.push(noeud("ff", 10, Math.min(H - nh - 10, Math.max(yFF, 175)), "Forex Factory", d ? d.calendrier.info : "—", d && d.calendrier.ok, d ? (d.calendrier.source || d.calendrier.info) : ""));
   const enLigne = !d || d.en_ligne;
   N.push(noeud("ag", 255, 95, enLigne ? "Agent (ton PC)" : "Desk du PC", d ? d.agent.info : "—", d && d.agent.ok, d ? d.agent.info : ""));
-  N.push(noeud("dk", 495, 95, enLigne ? "Desk en ligne" : "Desk local", d ? "version " + d.version.slice(5) : "injoignable", !!d, d ? "Le desk répond" : "Le desk ne répond pas (redémarrage ou internet)"));
+  N.push(noeud("dk", 495, 95, enLigne ? "Render (desk)" : "Desk local", d ? "version " + d.version.slice(5) : "injoignable", !!d, d ? (enLigne ? "Le serveur Render qui fait tourner le desk en ligne répond" : "Le desk répond") : "Le desk ne répond pas (redémarrage ou internet)"));
+  N.push(noeud("tv", 255, 190, "TradingView", d && d.tradingview ? d.tradingview.info : "—", !!(d && d.tradingview && d.tradingview.ok), "Annonces de la semaine suivante (Forex Factory ne publie que la semaine en cours)"));
   N.push(noeud("pg", 495, 12, "Ta page", page ? "à jour" : "coupée", page, "Ce navigateur reçoit les données"));
   N.push(noeud("dr", 495, 190, "Google Drive", d ? d.drive.info : "—", d && d.drive.ok, d ? d.drive.info : ""));
   const P = Object.fromEntries(N.map(n => [n.id, n]));
@@ -1321,6 +1322,7 @@ async function majFlux() {
   cps.forEach((c, i) => L.push([courbe(bord(P["c" + i], "d"), bord(P.ag, "g")), c.ok && P.ag.ok]));
   L.push([courbe(bord(P.ff, "d"), bord(P.ag, "g")), P.ff.ok && P.ag.ok]);
   L.push([courbe(bord(P.ag, "d"), bord(P.dk, "g")), P.ag.ok && P.dk.ok]);
+  L.push([courbe(bord(P.tv, "d"), bord(P.dk, "g")), P.tv.ok && P.dk.ok]);
   L.push([courbe(bord(P.dk, "h"), bord(P.pg, "b")), P.dk.ok && P.pg.ok]);
   L.push([courbe(bord(P.dk, "b"), bord(P.dr, "h")), P.dk.ok && P.dr.ok]);
   const sig = JSON.stringify(N.map(n => [n.titre, n.sous, n.ok]));

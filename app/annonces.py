@@ -18,12 +18,15 @@ from datetime import datetime, timezone
 
 FF_URLS = [os.environ.get("DESKV2_FF_URL") or "https://nfs.faireconomy.media/ff_calendar_thisweek.json",   # variable = tests
            "https://nfs.faireconomy.media/ff_calendar_nextweek.json"]
+TV_URL = "https://economic-calendar.tradingview.com/events"   # semaine suivante : FF ne publie que la semaine en cours
+TV_PAYS = "US,EU,DE,FR,IT,GB,JP,CH,CA,AU,NZ"
+TV_IMPACT = {1: "forte", 0: "moyenne", -1: "faible"}
 INV_URL = "https://www.investing.com/economic-calendar/Service/getCalendarFilteredData"
 INV_PAYS = ["5", "72", "17", "22", "10", "26", "4", "35", "12", "6", "25", "43"]   # mêmes pays que la V1
 MAJEURES = {"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"}
 FF_IMPACT = {"High": "forte", "Medium": "moyenne", "Low": "faible", "Holiday": "ferie"}
 _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-_cache = {"t": 0, "data": [], "erreur": None, "source": "", "lu": 0}
+_cache = {"t": 0, "data": [], "erreur": None, "source": "", "lu": 0, "sources": {}}
 _verrou = threading.Lock()      # un seul téléchargement à la fois : Forex Factory renvoie « 429 Rate Limited »
                                 # dès quelques appels rapprochés depuis la même connexion (vu le 04/12)
 CLE_META = "calendrier_ff"      # dernier calendrier lu, gardé dans desk.db (et dans la sauvegarde du desk en ligne)
@@ -133,6 +136,31 @@ def _forex_factory():
     return out, ok
 
 
+def _tradingview(debut, fin):
+    """Annonces de TradingView entre 2 horodatages (Tim 05/12 : le samedi, FF n'a pas encore lundi ;
+    son fichier « semaine prochaine » n'existe plus : 404)."""
+    q = (f"?from={datetime.fromtimestamp(debut, timezone.utc):%Y-%m-%dT%H:%M:%S.000Z}"
+         f"&to={datetime.fromtimestamp(fin, timezone.utc):%Y-%m-%dT%H:%M:%S.000Z}&countries={TV_PAYS}")
+    try:
+        brut = json.loads(_get(TV_URL + q, headers={"Origin": "https://www.tradingview.com"}))
+    except Exception:
+        return [], False
+    out = []
+    for ev in brut.get("result", []) if isinstance(brut, dict) else []:
+        dev = (ev.get("currency") or "").upper()
+        if dev not in MAJEURES:
+            continue
+        try:
+            t = int(datetime.fromisoformat((ev.get("date") or "").replace("Z", "+00:00")).timestamp())
+        except ValueError:
+            continue
+        f = lambda k: "" if ev.get(k) is None else f"{ev[k]:g}{ev.get('scale') or ''}{ev.get('unit') or ''}" if isinstance(ev[k], (int, float)) else str(ev[k])
+        out.append({"t": t, "devise": dev, "ff": "", "etoiles": 0, "impact": TV_IMPACT.get(ev.get("importance"), "faible"),
+                    "titre": (ev.get("title") or "").strip(), "prevision": f("forecast"), "precedent": f("previous"),
+                    "reel": f("actual"), "source": "TradingView"})
+    return out, True
+
+
 def _cellule(ligne, motif):
     m = re.search(motif, ligne, re.S)
     return htmllib.unescape(re.sub(r"<[^>]+>", "", m.group(1))).strip() if m else ""
@@ -194,6 +222,12 @@ def semaine(forcer=False):
 
 def _telecharger():
     ff, ff_ok = _forex_factory()
+    if not ff_ok and not _cache["data"]:            # rien du tout : TradingView seul, en attendant FF
+        tv, tv_ok = _tradingview(time.time() - 86400, time.time() + 8 * 86400)
+        if tv_ok and tv:
+            _cache.update(t=time.time() - 1500, data=tv, erreur=None, source="TradingView (Forex Factory pas encore lu)",
+                          lu=int(time.time()), sources={"ff": False, "tv": True})   # FF : nouvel essai dans 5 min
+            return _cache["data"], None
     if not ff_ok:                                   # sans FF on garde l'ancien calendrier (comme la V1)
         from . import stockage
         if _cache["data"]:
@@ -204,7 +238,7 @@ def _telecharger():
             err = "Calendrier en attente de l'agent MT5 : lance-le sur ton PC (raccourci « Desk Trading »)"
         else:
             err = "Forex Factory limite les téléchargements : nouvel essai dans 5 min"
-        _cache.update(t=time.time() - 1500, erreur=err)   # nouvel essai dans 5 min
+        _cache.update(t=time.time() - 1500, erreur=err, sources={**_cache.get("sources", {}), "ff": False})   # nouvel essai dans 5 min
         return _cache["data"], _cache["erreur"]
     inv, inv_ok = _investing()
     out, pris = [], set()
@@ -223,9 +257,14 @@ def _telecharger():
             out.append({"t": t, "devise": dev, "ff": "", "etoiles": 3, "impact": "forte", "titre": i["titre"],
                         "prevision": i["prevision"], "precedent": i["precedent"], "reel": i["reel"],
                         "source": "Investing"})
+    # TradingView pour ce que FF n'a pas encore (la semaine suivante) : 8 jours après la dernière annonce FF
+    fin_ff = max((e["t"] for e in ff), default=int(time.time()))
+    tv, tv_ok = _tradingview(fin_ff + 60, max(fin_ff, int(time.time())) + 8 * 86400)
+    out += tv
     out.sort(key=lambda e: e["t"])
-    src = "Forex Factory + Investing" if inv_ok else "Forex Factory (Investing indisponible)"
-    _cache.update(t=time.time(), data=out, erreur=None, source=src, lu=int(time.time()))
+    src = "Forex Factory" + (" + Investing" if inv_ok else "") + (" + TradingView (semaine suivante)" if tv_ok else "")
+    _cache.update(t=time.time(), data=out, erreur=None, source=src, lu=int(time.time()),
+                  sources={"ff": True, "inv": inv_ok, "tv": tv_ok})
     _sauver(out, src)
     return out, None
 
