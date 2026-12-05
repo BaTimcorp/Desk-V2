@@ -62,7 +62,7 @@ def liste(bt, racine):
     """Captures d'un backtest SANS les images : [{cle, nom, v}] (v = empreinte, pour le cache du navigateur)."""
     out = []
     src = bt["source"] or ""
-    if src.startswith("v1:"):
+    if src.startswith(("v1:", "r1:")):      # vrais trades V1 (r1:) : même base V1
         c = _copie_v1(src[3:])
         if c:
             try:
@@ -92,7 +92,7 @@ def _data_url(texte):
 def image(bt, cle, racine):
     """(octets, type) de la capture `cle` du backtest, ou FileNotFoundError."""
     src = bt["source"] or ""
-    if src.startswith("v1:"):
+    if src.startswith(("v1:", "r1:")):      # vrais trades V1 (r1:) : même base V1
         profil = src[3:]
         c = _copie_v1(profil)
         if not c:

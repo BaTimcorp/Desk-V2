@@ -498,6 +498,7 @@ h2.grand{font-size:18px}
 .btf-charger{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px;border-radius:12px;border:1px dashed rgba(59,130,246,.55);background:rgba(59,130,246,.06);font-size:13px;color:var(--t2)}
 .vtag{font-size:10px;font-weight:800;letter-spacing:.04em;padding:2px 7px;border-radius:6px;background:rgba(139,92,246,.18);color:#C4B5FD}
 .vtag.v2{background:rgba(59,130,246,.18);color:#93C5FD}
+.vtag.reel{background:rgba(16,185,129,.18);color:#6EE7B7}
 .cliquable tbody tr{cursor:pointer}
 @keyframes btflash{0%,60%{background:rgba(59,130,246,.35)}100%{background:transparent}} .bt-flash td{animation:btflash 3s ease-out} .cliquable tbody tr:hover td{background:rgba(255,255,255,.04)}
 /* --- Idée de trade (= ancien « Suivi du trade » de la V1) --- */
@@ -918,7 +919,7 @@ h2.grand{font-size:18px}
   <!-- liste : vue générale + sessions par actif (même organisation que la page Backtest de la V1) -->
   <div id="bt-general" class="vue">
     <div class="barre">
-      <div class="seg" id="bt-source" title="Backtests importés de la V1, pris dans la V2, ou les deux"><button data-s="tout" class="on">V1 + V2</button><button data-s="v1">V1</button><button data-s="v2">V2</button><button data-s="plan" title="Ce que tu DEVRAIS prendre (V1 + V2, calcul auto) : hors 12h30–13h30, hors mercredi/vendredi ≥ 17h, amplitude du jour < 0,7 %, et sur deux setups corrélés le même jour on ne garde que le premier. Mêmes règles que la page Backtest de la V1.">Plan</button></div>
+      <div class="seg" id="bt-source" title="Backtests importés de la V1, pris dans la V2, ou les deux"><button data-s="tout" class="on">V1 + V2</button><button data-s="v1">V1</button><button data-s="v2">V2</button><button data-s="reels" title="Tes vrais trades, journalisés dans la V1 (pas des backtests). Mêmes stats, même fiche.">Réels</button><button data-s="plan" title="Ce que tu DEVRAIS prendre (V1 + V2, calcul auto) : hors 12h30–13h30, hors mercredi/vendredi ≥ 17h, amplitude du jour < 0,7 %, et sur deux setups corrélés le même jour on ne garde que le premier. Mêmes règles que la page Backtest de la V1.">Plan</button></div>
       <div class="seg" id="bt-filtre"><button data-f="tous" class="on">Tous</button><button data-f="propres">Charts propres</button><button data-f="setup">Setup seul</button></div>
       <button class="btn btn-sec droite" id="bt-importer">Importer depuis la V1</button>
       <button class="btn bt-nouveau" title="Prendre un backtest (ou Ctrl+V d'un setup TradingView sur cette page)">+ Nouveau backtest</button>
@@ -1074,7 +1075,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-04 10:45";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-05 10:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -3489,7 +3490,7 @@ async function chargerBacktests() {
       $("#bt-kpis").innerHTML = ""; BT_COURBE = [];
       dessinerCourbe(BT_COURBE, true, optsBT());
       $("#bt-annee").innerHTML = "";
-      $("#bt-actifs").innerHTML = `<div class="vide">${BT_SOURCE === "v2" ? "Aucun backtest pris dans la V2 pour l'instant" : imp ? "Aucun backtest avec ce filtre" : "Clique sur « Importer depuis la V1 » pour récupérer tes backtests"}</div>`;
+      $("#bt-actifs").innerHTML = `<div class="vide">${BT_SOURCE === "v2" ? "Aucun backtest pris dans la V2 pour l'instant" : BT_SOURCE === "reels" ? "Aucun vrai trade : clique sur « Importer depuis la V1 » pour récupérer ton journal" : imp ? "Aucun backtest avec ce filtre" : "Clique sur « Importer depuis la V1 » pour récupérer tes backtests"}</div>`;
       return;
     }
     const mm = d.meilleur_mode;
@@ -3544,7 +3545,7 @@ function tableBT(lst, avecSym) {
       <td><span class="side ${achat ? "buy" : "sell"}">${achat ? "LONG" : "SHORT"}</span></td>
       <td class="n num">${prix(b.entree, k)}</td><td class="n num muted">${prix(b.stop, k)}</td><td class="n num muted">${prix(b.tp, k)}</td>
       <td class="n num ${cls(b.r)}">${b.r == null ? '<span class="tag" style="color:var(--wn)">MM à calculer</span>' : rr(b.r)}</td>
-      <td><span class="tag">${b.propre === 0 ? "Setup seul" : "Propre"}</span></td><td><span class="vtag ${b.v}">${(b.v || "v1").toUpperCase()}</span></td></tr>`; }).join("")}</tbody></table>`;
+      <td><span class="tag">${b.propre === 0 ? "Setup seul" : "Propre"}</span></td><td><span class="vtag ${b.v}">${b.v === "reel" ? "RÉEL" : (b.v || "v1").toUpperCase()}</span></td></tr>`; }).join("")}</tbody></table>`;
 }
 document.addEventListener("click", e => {
   const tr = e.target.closest("tr[data-bt]");
@@ -3558,7 +3559,7 @@ async function ouvrirFiche(id) {
   try { b = await api("/api/backtests/" + id); } catch (e) { $("#btf-titre").textContent = "—"; $("#btf-corps").innerHTML = `<div class="vide">${esc(e.message)}</div>`; return; }
   const k = Math.min(5, Math.max(deci(b.entree), deci(b.stop), deci(b.tp))), achat = b.sens !== "short";
   $("#btf-titre").innerHTML = `${esc(b.symbole)} <span class="side ${achat ? "buy" : "sell"}">${achat ? "LONG" : "SHORT"}</span>
-    <span class="vtag ${b.v}">${b.v.toUpperCase()}</span><span class="muted" style="font-size:13px;font-weight:500">${dateCourte(b.ouvert)} ${(b.ouvert || "").slice(11, 16)}${b.ferme ? " → " + dateCourte(b.ferme) + " " + b.ferme.slice(11, 16) : ""}</span>`;
+    <span class="vtag ${b.v}">${b.v === "reel" ? "RÉEL" : b.v.toUpperCase()}</span><span class="muted" style="font-size:13px;font-weight:500">${dateCourte(b.ouvert)} ${(b.ouvert || "").slice(11, 16)}${b.ferme ? " → " + dateCourte(b.ferme) + " " + b.ferme.slice(11, 16) : ""}</span>`;
   const case_ = (l, v, c = "") => `<div>${l}<b class="${c}">${v}</b></div>`;
   const EXTRA = {session: "Session", confidence: "Confiance", emotion: "Émotion", risk_pct: "Risque %", timeframe: "UT", setup: "Setup"};
   const raisons = (b.raisons || []).filter(Boolean);

@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-04 10:45"
+VERSION = "2026-12-05 10:00"
 
 
 @app.on_event("startup")
@@ -719,10 +719,19 @@ def backtests_import():
 
 def _sources_bt(source="tout"):
     """Sources des backtests du profil actif : v1 (importés de la V1), v2 (pris dans la V2) ou les deux
-    (« tout » et « plan » : le plan se calcule sur V1 + V2)."""
+    (« tout » et « plan » : le plan se calcule sur V1 + V2) ; « reels » = vrais trades du journal de la V1
+    (source r1:, jamais mélangés aux backtests)."""
     p = profil_actif()
     v1, v2 = f"v1:{p['profil_v1']}", f"v2:{p['id']}"
+    if source == "reels":
+        return [f"r1:{p['profil_v1']}"]
     return [v1] if source == "v1" else [v2] if source == "v2" else [v1, v2]
+
+
+def _v(source):
+    """Pastille d'une ligne : v1 | v2 | reel."""
+    s = source or "v1"
+    return "reel" if s.startswith("r1:") else s[:2]
 
 
 # « Plan » = ce que Tim DEVRAIT prendre : mêmes règles que la page Backtest de la V1 (`_plan_set`, `_keep_plan`,
@@ -816,7 +825,7 @@ def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source
     for b in lignes:
         b.pop("mm", None)
     for b in lignes:
-        b["v"] = (b.pop("source") or "v1")[:2]           # v1 | v2 (pastille dans les listes)
+        b["v"] = _v(b.pop("source"))                     # v1 | v2 | reel (pastille dans les listes)
     return {**st, "toutes_annees": toutes, "import": json.loads(meta[0]) if meta else None,
             "liste": list(reversed(lignes))}
 
@@ -828,7 +837,7 @@ def _backtest(bid):
         r = db.execute("SELECT * FROM backtests WHERE id=?", (bid,)).fetchone()
     finally:
         db.close()
-    if not r or r["source"] not in _sources_bt():
+    if not r or r["source"] not in _sources_bt() + _sources_bt("reels"):
         raise HTTPException(404, "Backtest introuvable")
     return dict(r)
 
@@ -860,7 +869,7 @@ def backtest_fiche(bid: int):
     extra = {k: brut.get(k) for k in ("session", "confidence", "emotion", "risk_pct", "timeframe", "setup")
              if brut.get(k) not in (None, "")}
     v2 = {k: brut.get(k) for k in ("niveaux", "fibo", "ob", "ut", "symbole_mt5", "session", "phases")} if (b["source"] or "").startswith("v2:") else {}
-    return {**v2, "id": b["id"], "v": (b["source"] or "v1")[:2], "symbole": b["symbole"], "sens": b["sens"], "mm": mm,
+    return {**v2, "id": b["id"], "v": _v(b["source"]), "symbole": b["symbole"], "sens": b["sens"], "mm": mm,
             "ouvert": b["ouvert"], "ferme": b["ferme"], "entree": b["entree"], "stop": b["stop"], "tp": b["tp"],
             "sortie": b["sortie"], "r": b["r"], "rr_tp": rr_tp, "propre": b["propre"],
             "raisons": raisons if isinstance(raisons, list) else [str(raisons)], "note": b.get("note") or "",

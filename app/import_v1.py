@@ -47,38 +47,45 @@ def importer(config, racine, profil=None):
         cols = [r["name"] for r in v1.execute("PRAGMA table_info(trades)")]
         if "kind" not in cols:
             raise ValueError("Cette base V1 n'a pas de backtests (colonne « kind » absente)")
-        lignes = v1.execute(
-            f"SELECT {','.join(c for c in cols if c not in LOURDES)} FROM trades "
-            "WHERE kind='backtest'" + (" AND COALESCE(draft,0)=0" if "draft" in cols else "") +
-            " ORDER BY opened_at").fetchall()
+        sel = f"SELECT {','.join(c for c in cols if c not in LOURDES)} FROM trades WHERE kind=?" +             (" AND COALESCE(draft,0)=0" if "draft" in cols else "") + " ORDER BY opened_at"
+        lignes = v1.execute(sel, ("backtest",)).fetchall()
+        reels = v1.execute(sel, ("real",)).fetchall()     # vrais trades de la V1 : bouton « Réels » de la page Backtest
     finally:
         v1.close()
 
     maintenant = datetime.now().isoformat(timespec="seconds")
-    source = f"v1:{profil}"
     db = stockage.connexion()
-    avant = db.execute("SELECT COUNT(*) FROM backtests WHERE source=?", (source,)).fetchone()[0]
+    avant = db.execute("SELECT COUNT(*) FROM backtests WHERE source=?", (f"v1:{profil}",)).fetchone()[0]
     with db:
-        for r in lignes:
-            d = dict(r)
-            db.execute(
-                "INSERT INTO backtests(source, source_id, symbole, sens, ouvert, ferme, entree, stop, tp, sortie, r, "
-                "mm, propre, raisons, note, brut, importe_le) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
-                "ON CONFLICT(source, source_id) DO UPDATE SET symbole=excluded.symbole, sens=excluded.sens, "
-                "ouvert=excluded.ouvert, ferme=excluded.ferme, entree=excluded.entree, stop=excluded.stop, "
-                "tp=excluded.tp, sortie=excluded.sortie, r=excluded.r, mm=excluded.mm, propre=excluded.propre, "
-                "raisons=excluded.raisons, note=excluded.note, brut=excluded.brut, importe_le=excluded.importe_le",
-                (source, d["id"], (d.get("symbol") or "").upper(), d.get("direction"), d.get("opened_at"),
-                 d.get("closed_at"), d.get("entry"), d.get("stop"), d.get("take_profit"), d.get("exit"),
-                 d.get("result_r"), d.get("management") or "", d.get("would_take"), d.get("skip_reasons") or "",
-                 d.get("note") or "", json.dumps(d, ensure_ascii=False), maintenant))
-        # backtests supprimés dans la V1 depuis le dernier import : on les retire aussi
-        ids = [dict(r)["id"] for r in lignes]
-        if ids:
-            db.execute(f"DELETE FROM backtests WHERE source=? AND source_id NOT IN ({','.join('?' * len(ids))})",
-                       [source] + ids)
+        _ecrire(db, f"v1:{profil}", lignes, maintenant)
+        _ecrire(db, f"r1:{profil}", reels, maintenant)
         db.execute("INSERT OR REPLACE INTO meta(cle, valeur) VALUES (?, ?)", (f"import_v1:{profil}",
-                   json.dumps({"le": maintenant, "fichier": str(src), "n": len(lignes)}, ensure_ascii=False)))
-    apres = db.execute("SELECT COUNT(*) FROM backtests WHERE source=?", (source,)).fetchone()[0]
+                   json.dumps({"le": maintenant, "fichier": str(src), "n": len(lignes), "reels": len(reels)},
+                              ensure_ascii=False)))
+    apres = db.execute("SELECT COUNT(*) FROM backtests WHERE source=?", (f"v1:{profil}",)).fetchone()[0]
     db.close()
-    return {"source": str(src), "lus": len(lignes), "avant": avant, "apres": apres, "le": maintenant}
+    return {"source": str(src), "lus": len(lignes), "reels": len(reels), "avant": avant, "apres": apres,
+            "le": maintenant}
+
+
+def _ecrire(db, source, lignes, maintenant):
+    """Copie les lignes V1 dans la table backtests sous `source` (v1: = backtests, r1: = vrais trades)."""
+    for r in lignes:
+        d = dict(r)
+        db.execute(
+            "INSERT INTO backtests(source, source_id, symbole, sens, ouvert, ferme, entree, stop, tp, sortie, r, "
+            "mm, propre, raisons, note, brut, importe_le) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(source, source_id) DO UPDATE SET symbole=excluded.symbole, sens=excluded.sens, "
+            "ouvert=excluded.ouvert, ferme=excluded.ferme, entree=excluded.entree, stop=excluded.stop, "
+            "tp=excluded.tp, sortie=excluded.sortie, r=excluded.r, mm=excluded.mm, propre=excluded.propre, "
+            "raisons=excluded.raisons, note=excluded.note, brut=excluded.brut, importe_le=excluded.importe_le",
+            (source, d["id"], (d.get("symbol") or "").upper(), d.get("direction"), d.get("opened_at"),
+             d.get("closed_at"), d.get("entry"), d.get("stop"), d.get("take_profit"), d.get("exit"),
+             d.get("result_r"), d.get("management") or "", d.get("would_take"), d.get("skip_reasons") or "",
+             d.get("note") or "", json.dumps(d, ensure_ascii=False), maintenant))
+    # backtests supprimés dans la V1 depuis le dernier import : on les retire aussi
+    ids = [dict(r)["id"] for r in lignes]
+    if ids:
+        db.execute(f"DELETE FROM backtests WHERE source=? AND source_id NOT IN ({','.join('?' * len(ids))})",
+                   [source] + ids)
+
