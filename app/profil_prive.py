@@ -154,7 +154,8 @@ def ecrire_coffre(pid, bloc):
 # ------------------------------------------------------------------ réglages des comptes (onglet Comptes)
 # type par défaut : « challenge » (un compte de prop firm commence par un challenge, Tim 05/12)
 REGLAGES_DEFAUT = {"type": "challenge", "objectif_pct": 10, "perte_jour_pct": 5, "perte_max_pct": 10,
-                   "cycle_jours": 14, "part_pct": 80, "debut_cycle": ""}
+                   "cycle_jours": 14, "part_pct": 80, "debut_cycle": "",
+                   "risque_r": 0}                    # montant de 1 R (0 = auto : 2,5 % jusqu'à 25 000, 2 % au-dessus)
 
 
 def reglages(pid):

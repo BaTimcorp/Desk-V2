@@ -81,7 +81,7 @@ aside,main{transition:width .2s,margin-left .2s}
 .pa{display:flex;align-items:center;gap:16px} .pa svg{flex:none;transform:rotate(-90deg)}
 .pa .d{font-size:24px;font-weight:700;letter-spacing:-.02em}
 .mcm{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:9px 0;border-top:1px solid var(--ln)} .mcm:first-child{border-top:0}
-.barre{display:block;grid-column:1/-1;height:5px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden} .barre b{display:block;height:100%;border-radius:4px;transition:width 1s ease}
+span.barre{display:block;grid-column:1/-1;height:5px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden} span.barre b{display:block;height:100%;border-radius:4px;transition:width 1s ease}
 .st{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;margin-left:6px;white-space:nowrap}
 .st.fin{background:rgba(52,211,153,.15);color:var(--up)} .st.ch{background:rgba(59,130,246,.18);color:#93C5FD} .st.pe{background:rgba(255,255,255,.08);color:var(--t2)}
 a.mini{text-decoration:none}
@@ -141,7 +141,8 @@ main{flex:1;padding:22px 26px 26px;margin-left:248px;display:flex;flex-direction
 .pill{padding:8px 14px;border-radius:999px;font-size:12.5px;color:var(--t2)} .pill b{color:var(--tx);font-weight:600;margin-left:4px}
 .alerte{padding:14px 18px;border-color:rgba(251,113,133,.35);background:rgba(251,113,133,.08);color:#FECDD3;display:none}
 
-.row{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:16px}
+.row{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr 1fr;gap:16px}
+.obj-l{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--t2);margin-top:4px}.obj-l b{color:var(--tx);font-feature-settings:'tnum'}
 .kpi{padding:18px 20px;min-width:0}
 .kpi .l{font-size:12.5px;color:var(--t2)}
 .kpi .big{font-size:26px;font-weight:700;letter-spacing:-.02em;margin:6px 0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -203,6 +204,7 @@ tbody tr:hover td{background:rgba(255,255,255,.025)}
 .defile thead th{position:sticky;top:0;background:#0d1226;z-index:1}
 .compact th,.compact td{padding-left:6px;padding-right:6px}
 .row6{display:grid;grid-template-columns:1.35fr repeat(5,1fr);gap:14px}
+.row6 .kpi .big.info{white-space:normal;line-height:1.15}      /* « PE Rollover » : passe à la ligne au lieu d'être coupé */
 .row6 .kpi{padding:16px 18px} .row6 .kpi .big{font-size:22px} .row6 .kpi.hero .big{font-size:28px}
 .info.wn,.wn{color:var(--wn)} .kpi .big.info{color:#A78BFA;font-size:20px}
 .duo{display:grid;grid-template-columns:1fr 1.7fr;gap:16px}
@@ -741,8 +743,6 @@ h2.grand{font-size:18px}
     <a href="#idees" data-vue="idees"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg>Idée de trade</a>
     <a href="#journal" data-vue="journal"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15z"/><path d="M6.5 17A2.5 2.5 0 0 0 4 19.5 2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Journal</a>
     <a href="#calendrier" data-vue="calendrier"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Calendrier</a>
-    <a href="#danger" data-vue="danger"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>Danger news</a>
-    <a href="#rollover" data-vue="rollover"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>Rollover</a>
     <a href="#backtest" data-vue="backtest"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>Backtest</a>
     <a href="#labo" data-vue="labo"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.5L4.5 19a2 2 0 0 0 1.7 3h11.6a2 2 0 0 0 1.7-3L14 9.5V2"/><path d="M8.5 2h7M7 16h10"/></svg>Labo</a>
     <a href="#parametres" data-vue="parametres" style="display:none"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Paramètres</a>
@@ -946,6 +946,7 @@ h2.grand{font-size:18px}
       <div style="min-width:0"><div class="l">Drawdown</div><div class="big num" id="k-dd">—</div><div class="s" id="k-dd-s">—</div></div>
     </div></div>
     <div class="glass kpi"><div class="l">Marge libre</div><div class="big num" id="k-mg">—</div><div class="s" id="k-mg-s">—</div></div>
+    <div class="glass kpi" id="k-obj-box"><div class="l">Phase suivante</div><div id="k-obj">—</div></div>
   </div>
 
   <div class="mid">
@@ -961,10 +962,6 @@ h2.grand{font-size:18px}
     </div>
   </div>
 
-  <div class="glass panel">
-    <div class="hd"><h2>Positions ouvertes</h2><span class="info" id="pos-info"></span></div>
-    <div class="tab" id="positions"></div>
-  </div>
   <div class="glass panel">
     <div class="hd"><div class="cal-nav"><button id="cal-prec" title="Mois précédent">‹</button><h2 id="cal-titre">—</h2><button id="cal-suiv" title="Mois suivant">›</button></div>
       <div class="cal-tot" id="cal-tot"></div></div>
@@ -1174,7 +1171,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-05 19:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-05 20:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -1325,7 +1322,14 @@ function afficher(d) {
   const coul = ratio >= .7 ? "var(--dn)" : ratio > 0 ? "var(--wn)" : "var(--up)";
   $("#ring").setAttribute("stroke-dasharray", `${(ratio * 94.25).toFixed(2)} 94.25`); $("#ring").setAttribute("stroke", coul);
   $("#k-dd").textContent = pct(d.drawdown_pct); $("#k-dd").style.color = coul;
-  $("#k-dd-s").textContent = `Limite : −${nb(d.drawdown_limite_pct)} % · depuis le capital de départ (${argent(d.capital)})`;
+  $("#k-dd-s").textContent = d.tous ? `Pire compte : ${d.dd_compte} · limite −${nb(d.drawdown_limite_pct)} %`
+    : `Limite : −${nb(d.drawdown_limite_pct)} % · depuis le capital de départ (${argent(d.capital)})`;
+  // R qui manquent pour passer à la phase suivante (challenges ; Tim 05/12)
+  const ob = d.objectifs || [], rTxt = o => o.reste <= 0 ? "atteint ✓" : nb(o.r_manquants, 1) + " R";
+  $("#k-obj-box").style.display = ob.length ? "" : "none";
+  $("#k-obj").innerHTML = ob.length === 1
+    ? `<div class="big num">${ob[0].reste <= 0 ? "Atteint ✓" : "Il manque " + nb(ob[0].r_manquants, 1) + " R"}</div><div class="s">reste ${argent(ob[0].reste)} pour +${nb(ob[0].objectif_pct, 0)} % · 1 R = ${argent(ob[0].un_r)}</div>`
+    : ob.map(o => `<div class="obj-l"><span>${esc(o.nom)}</span><b>${rTxt(o)}</b></div>`).join("") + '<div class="s" style="margin-top:4px">R qui manquent pour la phase suivante</div>';
 
   $("#k-mg").textContent = argent(d.marge_libre);
   $("#k-mg-s").textContent = d.niveau_marge ? `Niveau ${nb(d.niveau_marge, 0)} %` : "Aucune marge utilisée";
@@ -1341,8 +1345,8 @@ function afficher(d) {
 
   // positions ouvertes
   const info = d.positions.length ? `${d.positions.length} position${d.positions.length > 1 ? "s" : ""} · ${nb(d.lots_ouverts)} lots · ${argent(d.flottant, true)}` : "";
-  $("#pos-info").textContent = $("#dpos-info").textContent = info;
-  $("#positions").innerHTML = $("#dpositions").innerHTML = d.positions.length ? `<table><thead><tr><th>Symbole</th><th>Sens</th><th class="n">Lots</th><th class="n">Ouverture</th><th class="n">SL</th><th class="n">TP</th><th class="n">Prix</th><th class="n">P&amp;L</th><th class="n">Ouverte</th></tr></thead><tbody>${
+  $("#dpos-info").textContent = info;
+  $("#dpositions").innerHTML = d.positions.length ? `<table><thead><tr><th>Symbole</th><th>Sens</th><th class="n">Lots</th><th class="n">Ouverture</th><th class="n">SL</th><th class="n">TP</th><th class="n">Prix</th><th class="n">P&amp;L</th><th class="n">Ouverte</th></tr></thead><tbody>${
     d.positions.map(p => { const k = Math.min(5, Math.max(deci(p.entree), deci(p.prix), deci(p.sl), deci(p.tp))); return `<tr><td><b>${esc(p.symbole)}</b></td><td><span class="side ${p.sens.toLowerCase()}">${p.sens}</span></td>
       <td class="n num">${nb(p.lots)}</td><td class="n num">${prix(p.entree, k)}</td><td class="n num muted">${prix(p.sl, k)}</td><td class="n num muted">${prix(p.tp, k)}</td>
       <td class="n num">${prix(p.prix, k)}</td><td class="n num ${cls(p.pnl)}">${argent(p.pnl, true)}</td>
@@ -1417,13 +1421,24 @@ async function majFlux() {
   $("#flux-info").textContent = coupes.length ? "coupé : " + coupes.join(", ") : "tout passe";
 }
 // Journal : boutons pour choisir le compte étudié (remplace le menu du bas)
+// « Tous les comptes » (Tim 05/12) : seulement dans le Journal, les autres onglets gardent le compte choisi
+let JTOUS = (() => { try { return localStorage.getItem("jTous") === "1"; } catch { return false; } })();
+const qsJ = (extra = "") => {
+  if (!(JTOUS && VUE === "journal")) return qs(extra);
+  const p = new URLSearchParams(extra); p.set("compte", "*"); return "?" + p;
+};
 function majJComptes() {
   const sel = $("#compte"), opts = [...sel.options].map(o => o.value);
-  $("#j-comptes").innerHTML = opts.length > 1 ? opts.map(n => `<button data-c="${esc(n)}" class="${n === sel.value ? "on" : ""}">${esc(n)}</button>`).join("") : "";
+  $("#j-comptes").innerHTML = opts.length > 1 ? `<button data-c="*" class="${JTOUS ? "on" : ""}">Tous les comptes</button>`
+    + opts.map(n => `<button data-c="${esc(n)}" class="${!JTOUS && n === sel.value ? "on" : ""}">${esc(n)}</button>`).join("") : "";
 }
 $("#j-comptes").onclick = e => {
-  const b = e.target.closest("button"); if (!b || b.dataset.c === $("#compte").value) return;
-  $("#compte").value = b.dataset.c; $("#compte").onchange();
+  const b = e.target.closest("button"); if (!b) return;
+  const tous = b.dataset.c === "*";
+  if (tous === JTOUS && (tous || b.dataset.c === $("#compte").value)) return;
+  JTOUS = tous; try { localStorage.setItem("jTous", tous ? "1" : "0"); } catch {}
+  if (!tous) $("#compte").value = b.dataset.c;
+  $("#compte").onchange();
 };
 const ICONE_CADENAS = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
 function majMode() {
@@ -1436,7 +1451,7 @@ function majMode() {
 async function rafraichir() {
   try {
     await etat();
-    const d = await api("/api/dashboard" + qs({jours: 30}));
+    const d = await api("/api/dashboard" + qsJ({jours: 30}));
     alerte(AVERT); afficher(d); LAST_D = d;
     if (PERIODE === 30) { COURBE = d.courbe; dessinerCourbe(COURBE); }
   } catch (err) {
@@ -1448,7 +1463,7 @@ async function rafraichir() {
 
 async function courbe() {   // autres périodes que 1M : appel séparé, moins fréquent
   if (PERIODE === 30) return rafraichir();
-  try { COURBE = (await api("/api/dashboard" + qs({jours: PERIODE}))).courbe; dessinerCourbe(COURBE); }
+  try { COURBE = (await api("/api/dashboard" + qsJ({jours: PERIODE}))).courbe; dessinerCourbe(COURBE); }
   catch (err) { alerte(err.message); }
 }
 
@@ -1806,7 +1821,7 @@ async function calendrier(forcer = false) {
   const jours = Math.ceil((Date.now() - debut) / 86400000) + 2;
   if (jours < 1) return;
   try {
-    const d = await api("/api/journal/trades" + qs({jours}));
+    const d = await api("/api/journal/trades" + qsJ({jours}));
     const sig = a + "-" + m + JSON.stringify(d.trades.map(t => [t.position, t.pnl]));
     if (!forcer && sig === CAL_SIG) return; CAL_SIG = sig;
     DEV = d.devise || DEV;
@@ -3618,6 +3633,7 @@ async function chargerReglages() {
     <div class="pr-champs">
       <label>Type<select data-k="type"><option value="finance">Financé</option><option value="challenge">Challenge</option><option value="perso">Compte perso</option></select></label>
       ${champ("objectif_pct", "Objectif (%)", r, "data-ch")}
+      ${champ("risque_r", "1 R en argent (0 = auto)", r, "data-ch")}
       ${champ("perte_jour_pct", "Perte du jour max (%)", r)}
       ${champ("perte_max_pct", "Perte max (%)", r)}
       ${champ("cycle_jours", "Payout tous les (jours)", r, "data-fin")}
@@ -3735,7 +3751,8 @@ majReplier();
 let VUE = "dashboard", IDEE_A_POSER = null;
 function montrerVue() {
   const [v, sym] = (location.hash || "#dashboard").slice(1).split("/");
-  VUE = document.getElementById("vue-" + v) ? v : "dashboard";
+  // Danger news et Rollover : onglets retirés (Tim 05/12), le desk garde leurs données pour ses calculs
+  VUE = document.getElementById("vue-" + v) && !["danger", "rollover"].includes(v) ? v : "dashboard";
   document.querySelectorAll("main > .vue").forEach(x => x.hidden = x.id !== "vue-" + VUE);
   document.querySelectorAll("aside nav a").forEach(a => a.classList.toggle("on", a.dataset.vue === VUE));
   if (VUE === "backtest") {
@@ -3746,7 +3763,7 @@ function montrerVue() {
   } else if (VUE === "calendrier") { chargerEco();
   } else if (VUE === "danger") { loadDanger();
   } else if (VUE === "rollover") { loadRollover();
-  } else if (VUE === "journal") { dessinerCourbe(COURBE, true); calendrier();
+  } else if (VUE === "journal") { dessinerCourbe(COURBE, true); calendrier(); if (JTOUS) { rafraichir(); courbe(); }
   } else if (VUE === "idees") { chargerIdees();
   } else if (VUE === "labo") { chargerOB();
   } else if (VUE === "comptes") { chargerComptes();

@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-05 19:30"
+VERSION = "2026-12-05 20:30"
 
 
 @app.on_event("startup")
@@ -680,10 +680,86 @@ def mes_comptes(mois: str = None):
     return {"mois": mois, "aujourdhui": maintenant.date().isoformat(), "comptes": propres, "ensemble": ensemble}
 
 
+TOUS = "*"          # « Tous les comptes » dans le Journal (demande de Tim 05/12)
+
+
+def _noms_comptes():
+    return [x.get("nom") for x in comptes_du_profil(profil_actif()["id"]) if x.get("nom")]
+
+
+def _objectif(nom, d):
+    """Challenge : combien de R il manque pour passer à la phase suivante (demande de Tim 05/12).
+    1 R = réglage « risque_r » du compte, sinon 2,5 % du capital jusqu'à 25 000, 2 % au-dessus (règles de Tim)."""
+    r = {**profil_prive.REGLAGES_DEFAUT, **(profil_prive.reglages(profil_actif()["id"]).get(nom) or {})}
+    if r.get("type") != "challenge" or not d.get("capital"):
+        return None
+    cap = d["capital"]
+    un_r = float(r.get("risque_r") or 0) or cap * (0.025 if cap <= 25000 else 0.02)
+    cible = cap * float(r.get("objectif_pct") or 10) / 100
+    reste = max(0.0, cible - (d.get("gain_total") or 0))
+    return {"nom": nom, "objectif_pct": r.get("objectif_pct"), "un_r": round(un_r, 2), "reste": round(reste, 2),
+            "r_manquants": round(reste / un_r, 2) if un_r else None, "devise": d.get("devise"), "auto": not r.get("risque_r")}
+
+
+def _fusion_courbes(courbes):
+    """Courbes de P&L cumulé de plusieurs comptes -> une seule : à chaque trade, somme des derniers cumuls connus
+    de chaque compte ; un seul point « maintenant » à la fin (flottants additionnés)."""
+    evts = sorted(((p["t"], i, p) for i, c in enumerate(courbes) for p in c if p.get("type") == "trade"),
+                  key=lambda x: x[0])
+    der, out = [0.0] * len(courbes), [{"t": None, "v": 0.0, "type": "debut"}]
+    for i, c in enumerate(courbes):                       # avant le 1er trade de la période : le cumul de départ
+        if c and c[0].get("type") == "debut":
+            der[i] = c[0].get("v") or 0.0
+    out[0]["v"] = round(sum(der), 2)
+    out[0]["t"] = min((c[0]["t"] for c in courbes if c and c[0].get("t") is not None), default=None)
+    for t, i, p in evts:
+        der[i] = p.get("v") or 0.0
+        out.append({**p, "v": round(sum(der), 2)})
+    fins = [c[-1] for c in courbes if c and c[-1].get("type") == "maintenant"]
+    if fins:
+        out.append({**fins[0], "t": max(f["t"] for f in fins), "pnl": round(sum(f.get("pnl") or 0 for f in fins), 2),
+                    "v": round(sum(c[-1].get("v") or 0 for c in courbes if c), 2)})
+    return out
+
+
+def _dashboard_tous(jours):
+    ds = []
+    for nom in _noms_comptes():
+        try:
+            ds.append((nom, dashboard(nom, jours)))
+        except HTTPException:
+            continue
+    if not ds:
+        raise HTTPException(502, "Aucun compte lu dans MT5")
+    S = lambda k: round(sum(d.get(k) or 0 for _, d in ds), 2)
+    pire_nom, pire = min(ds, key=lambda x: x[1]["drawdown_pct"] / (x[1]["drawdown_limite_pct"] or 10))
+    trades = []
+    for nom, d in ds:
+        trades += [{**t, "compte": nom} for t in d["derniers_trades"]]
+    trades = calculs.regrouper(trades)
+    pos = [{**p, "compte": nom} for nom, d in ds for p in d["positions"]]
+    eq, pj = S("equite"), S("pnl_jour")
+    cap, gain = S("capital"), S("gain_total")
+    return {"devise": ds[0][1]["devise"], "tous": True, "comptes_lus": [n for n, _ in ds],
+            "compte": {"login": None, "serveur": "Tous les comptes", "nom": "Tous"},
+            "equite": eq, "balance": S("balance"), "flottant": S("flottant"),
+            "equite_jour_pct": round(pj / (eq - pj) * 100, 2) if eq - pj else 0.0,
+            "pnl_jour": pj, "pnl_ferme_jour": S("pnl_ferme_jour"),
+            "trades_jour": sum(1 for t in trades if t["ferme_utc"] >= min(d["debut_jour_utc"] for _, d in ds)),
+            "capital": cap, "gain_total": gain, "gain_total_pct": round(gain / cap * 100, 2) if cap else None,
+            "drawdown_pct": pire["drawdown_pct"], "drawdown_limite_pct": pire["drawdown_limite_pct"], "dd_compte": pire_nom,
+            "marge_libre": S("marge_libre"), "niveau_marge": None,
+            "positions": pos, "lots_ouverts": round(sum(p["lots"] or 0 for p in pos), 2),
+            "derniers_trades": trades[:8], "courbe": _fusion_courbes([d["courbe"] for _, d in ds]), "jours": jours,
+            "objectifs": [o for o in (_objectif(n, d) for n, d in ds) if o]}
+
+
 @app.get("/api/dashboard")
 def dashboard(compte: str = None, jours: int = 30):
     """Tout le Dashboard en un appel : chiffres clés, courbe, positions, derniers trades (calculs.py)."""
     jours = max(1, min(jours, 3650))
+    if compte == TOUS:
+        return _dashboard_tous(jours)
     c = _compte(compte)
 
     def lire():
@@ -697,7 +773,10 @@ def dashboard(compte: str = None, jours: int = 30):
     limite = c.get("drawdown_max_pct") or config().get("drawdown_max_pct") or 10
     # capital de départ (le « 0 » de la courbe) : config.json, sinon le 1er dépôt lu dans MT5, sinon 10 000
     capital = float(c.get("capital_initial") or premier_depot or 10000)
-    return calculs.dashboard(info, pos, deals, dec or 0, jours, capital, total_depots, float(limite))
+    out = calculs.dashboard(info, pos, deals, dec or 0, jours, capital, total_depots, float(limite))
+    o = _objectif(c.get("nom"), out)
+    out["objectifs"] = [o] if o else []
+    return out
 
 
 @app.get("/api/annonces")
@@ -806,6 +885,16 @@ def accueil():
 def journal_trades(compte: str = None, jours: int = 45):
     """Trades fermés (1 ligne par position) des `jours` derniers jours : sert au calendrier du Journal."""
     jours = max(1, min(jours, 3650))
+    if compte == TOUS:
+        tout, devise, capital = [], "", 0.0
+        for nom in _noms_comptes():
+            try:
+                d = journal_trades(nom, jours)
+            except HTTPException:
+                continue
+            devise, capital = devise or d["devise"], capital + d["capital"]
+            tout += [{**t, "compte": nom} for t in d["trades"]]
+        return {"devise": devise, "capital": capital, "trades": calculs.regrouper(tout)}
     c = _compte(compte)
 
     def lire():
@@ -932,6 +1021,7 @@ def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source
     db = stockage.connexion()
     try:
         cond, par = [f"source IN ({','.join('?' * len(srcs))})"], list(srcs)   # backtests du profil choisi seulement
+        cond.append("TRIM(COALESCE(symbole,''))<>''")     # backtest vide de la V1 (sans actif) : carte « ? 0 R » retirée (Tim 05/12)
         if propres == "propres":
             cond.append("COALESCE(propre,1)=1")
         elif propres == "setup":
