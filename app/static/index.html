@@ -532,6 +532,62 @@ h2.grand{font-size:18px}
   color:var(--t3);font-family:inherit;font-size:10px;font-weight:700;line-height:1;font-style:normal;cursor:help;margin-left:6px;vertical-align:middle;opacity:.65;flex:none;
   text-transform:none;letter-spacing:0} .aide:hover{opacity:1;color:var(--tx)}
 .aide-coin{float:right;align-self:flex-end;margin:0 0 6px 8px}
+/* Idée de trade (refonte 05/12) : couleurs cyan / violet / rose, chiffres clés en gros */
+#vue-idees{--ia:#22D3EE;--ib:#A78BFA;--ic:#F472B6;--iw:#FCD34D}
+.it-barre{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--ln);border-radius:14px;background:rgba(255,255,255,.025);margin-bottom:8px}
+.it-coller{font:inherit;font-weight:700;font-size:14px;padding:11px 18px;border-radius:12px;border:1px solid rgba(34,211,238,.5);color:#E0FBFF;cursor:pointer;
+  background:linear-gradient(135deg,rgba(34,211,238,.28),rgba(167,139,250,.28));box-shadow:0 0 18px rgba(34,211,238,.18)}
+.it-coller:hover{box-shadow:0 0 26px rgba(34,211,238,.35)}
+.it-ou{font-size:12px;color:var(--t3);padding-bottom:12px}
+.it-form{display:grid;grid-template-columns:minmax(130px,1.3fr) repeat(4,minmax(90px,1fr));gap:8px;flex:1;min-width:480px}
+.it-form label{display:flex;flex-direction:column;gap:4px;font-size:10.5px;color:var(--t3);font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+.it-form input,.it-form select{font:inherit;font-size:14px;font-weight:600;color:var(--tx);background:rgba(0,0,0,.25);border:1px solid var(--ln);border-radius:9px;padding:8px 9px;outline:none;width:100%;box-sizing:border-box;font-feature-settings:'tnum'}
+.it-form input:focus,.it-form select:focus{border-color:var(--ia)} .it-form select option{background:#0d1226;color:var(--tx)}
+.it-titre{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.06em;margin:18px 0 8px}
+.it-carte{padding:14px 16px;border-radius:16px;margin-bottom:12px}
+.it-tete{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.it-nom{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.it-sym{font-size:18px;font-weight:800;letter-spacing:.02em}
+.it-sens{font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;text-transform:uppercase;letter-spacing:.06em}
+.it-sens.achat{color:var(--ia);background:rgba(34,211,238,.12);border:1px solid rgba(34,211,238,.4)}
+.it-sens.vente{color:var(--ib);background:rgba(167,139,250,.12);border:1px solid rgba(167,139,250,.4)}
+.it-badge{font-size:11px;color:var(--t3);border:1px solid var(--ln);padding:2px 8px;border-radius:999px}
+.it-info{font-size:12.5px;color:var(--t2)}
+.it-actions{display:flex;gap:8px}
+.it-btn{font:inherit;font-size:12.5px;font-weight:700;padding:7px 13px;border-radius:10px;cursor:pointer;color:#E0FBFF;border:1px solid rgba(34,211,238,.45);background:rgba(34,211,238,.14)}
+.it-mini{font:inherit;font-size:11.5px;padding:5px 10px;border-radius:9px;cursor:pointer;color:var(--t2);border:1px solid var(--ln);background:rgba(255,255,255,.04);text-transform:none;letter-spacing:0}
+.it-mini.on{color:var(--ib);border-color:rgba(167,139,250,.5)}
+.it-corps{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(240px,1fr);gap:14px}
+@media (max-width:1000px){.it-corps{grid-template-columns:1fr}.it-form{min-width:0;grid-template-columns:repeat(2,1fr)}}
+.it-chiffres{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+@media (max-width:700px){.it-chiffres{grid-template-columns:repeat(2,1fr)}}
+.it-ch{background:rgba(255,255,255,.035);border:1px solid var(--ln);border-radius:12px;padding:10px 12px;min-width:0}
+.it-ch span{display:block;font-size:10.5px;color:var(--t3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
+.it-ch b{font-size:19px;font-weight:750;font-feature-settings:'tnum';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.it-ch.fort{border-color:rgba(34,211,238,.35);background:linear-gradient(160deg,rgba(34,211,238,.10),rgba(167,139,250,.08))}
+.it-ch.fort b{color:#E0FBFF}
+.it-plan{border:1px solid var(--ln);border-radius:12px;padding:10px 12px;background:rgba(255,255,255,.02)}
+.it-lab{font-size:10.5px;color:var(--t3);text-transform:uppercase;letter-spacing:.06em;font-weight:700;margin-bottom:6px}
+.it-statut{font-weight:800;font-size:14px;margin-bottom:6px}
+.it-statut.ok{color:var(--ia)} .it-statut.warn{color:var(--iw)} .it-statut.bad{color:var(--ic)}
+.it-pt{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;margin:5px 0}
+.it-pt i{font-style:normal;font-weight:800;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:11px;flex:none}
+.it-pt.ok i{color:var(--ia);background:rgba(34,211,238,.15)} .it-pt.warn i{color:var(--iw);background:rgba(252,211,77,.15)}
+.it-pt.bad i{color:var(--ic);background:rgba(244,114,182,.15)} .it-pt.unknown i{color:var(--t3);background:rgba(255,255,255,.08)}
+.it-pt b{display:block;font-size:12px} .it-pt span{color:var(--t2)}
+.it-bloc{margin-top:12px;border-top:1px solid var(--ln);padding-top:10px}
+.it-ligne{display:grid;grid-template-columns:80px minmax(0,1.3fr) minmax(0,1.2fr) 74px;gap:10px;align-items:center;font-size:13px;padding:6px 0;border-bottom:1px dashed rgba(255,255,255,.05)}
+.it-ligne:last-child{border-bottom:0}
+.it-h{color:var(--t2);font-feature-settings:'tnum';font-size:12.5px}
+.it-quoi{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.it-niv b{font-feature-settings:'tnum'}
+.it-pips{color:var(--ib);font-size:12px;margin-left:4px;font-feature-settings:'tnum'}
+.it-plus{color:var(--t3);font-size:11.5px}
+.it-dim{color:var(--t3);font-size:12.5px}
+.it-v{justify-self:end;font-size:11px;font-weight:800;letter-spacing:.06em;padding:3px 9px;border-radius:999px;border:1px solid var(--ln);color:var(--t3)}
+.it-v.tenir{color:var(--ia);border-color:rgba(34,211,238,.45);background:rgba(34,211,238,.1)}
+.it-v.fermer{color:var(--ic);border-color:rgba(244,114,182,.45);background:rgba(244,114,182,.1)}
+@media (max-width:800px){.it-ligne{grid-template-columns:62px 1fr 70px}.it-niv{grid-column:2/3}}
 .sv-note{font-size:12.5px;color:var(--t2);margin:0 0 14px;line-height:1.55;max-width:820px}
 .sv-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
 .sv-form label{display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--t3);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
@@ -855,23 +911,22 @@ h2.grand{font-size:18px}
   </section>
 
   <section id="vue-idees" class="vue" hidden>
-  <div class="glass panel">
-    <span class="aide aide-coin" title="Le plan de gestion de chaque position, chiffré en prix de bascule : avant chaque étape, regarde le prix — du bon côté du niveau tu tiens, sinon tu fermes. News de jour (7h-22h, toutes couleurs, paire + USD) : bascule = stop ± mèche FTMO réelle de la news (spread compris en vente). News entre 22h et 7h : fermer à 22h. Nuit sans news : rollover (survie 85 %). Coupes mercredi 21h / vendredi 22h.">i</span>
-    <div class="sv-head" style="margin-bottom:10px"><h2 style="margin:0;font-size:15px">Préparer un trade</h2><button class="sv-btn" id="id-tv" title="Remplit actif, entrée, stop et TP avec l'outil Position copié par l'extension « Envoyer au desk »">Coller depuis TradingView</button></div>
-    <textarea id="id-tv-zone" class="tr-tv-zone" rows="1" placeholder="Ctrl+V ici" hidden style="width:100%;margin-bottom:10px"></textarea>
-    <div class="sv-form">
-      <label>Actif<select id="id-sym"><option value="">Chargement des actifs MT5…</option></select></label>
+  <div class="it-barre">
+    <button class="it-coller" id="id-tv" title="Lit directement le presse-papier : outil Position copié par l'extension « Envoyer au desk »">Coller depuis TradingView</button>
+    <span class="it-ou">ou à la main</span>
+    <div class="it-form">
+      <label>Actif<select id="id-sym"><option value="">Chargement…</option></select></label>
       <label>Entrée<input id="id-entree" inputmode="decimal" placeholder="0.0"></label>
-      <label>Stop loss<input id="id-stop" inputmode="decimal" placeholder="0.0"></label>
-      <label>Take profit<input id="id-tp" inputmode="decimal" placeholder="optionnel"></label>
-      <label><span>Risque (<span id="id-dev">$</span>)</span><input id="id-risque" inputmode="decimal" value="150"></label>
+      <label>Stop<input id="id-stop" inputmode="decimal" placeholder="0.0"></label>
+      <label>TP<input id="id-tp" inputmode="decimal" placeholder="option"></label>
+      <label><span>Risque <span id="id-dev">$</span></span><input id="id-risque" inputmode="decimal" value="150"></label>
     </div>
-    <div class="tr-msg" id="id-msg"></div>
-    <div id="id-prep"></div>
   </div>
-  <div class="sv-titre"><h2>Idées en attente</h2></div>
+  <div class="tr-msg" id="id-msg"></div>
+  <div id="id-prep"></div>
+  <div class="it-titre">Idées en attente</div>
   <div id="id-attente"></div>
-  <div class="sv-titre"><h2>Positions en cours</h2><button id="id-demo" class="sv-btn">Simuler (démo)</button></div>
+  <div class="it-titre">Positions en cours <button id="id-demo" class="it-mini">Simuler (démo)</button></div>
   <div id="id-positions"></div>
   </section>
 
@@ -1114,7 +1169,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-05 16:50";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-05 17:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2157,8 +2212,10 @@ document.addEventListener("paste", e => {        // Ctrl+V n'importe où dans l'
 });
 
 
-// ---------- Idée de trade (= onglet « Suivi du trade » de la V1, suivi.js) ----------
-// Préparer un trade (lots au risque visé, frais, plan) · idées gardées + ordres MT5 en attente · positions en cours.
+// ---------- Idée de trade (refonte demandée par Tim le 05/12) ----------
+// Même fonctions qu'avant (préparer, garder, idées + ordres MT5 en attente, positions en cours, démo), nouvelle forme :
+// barre fine en haut, cartes avec les chiffres clés en gros, « Plan » (ventes + spread) à côté, horaires et news
+// en lignes compactes dessous (1 seule news par ligne). Couleurs cyan / violet / rose au lieu de vert / rouge.
 const ID = {timer: null, seq: 0, prepT: null, demo: false, syms: false, ob: ""};
 function idStore(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } }
 const idArgent = (x, dev) => x == null ? "—" : nb(x) + " " + sym(dev || DEV || "USD");
@@ -2166,44 +2223,66 @@ function svWhen(iso) {
   const d = new Date(iso), now = new Date(), h = iso.slice(11, 16).replace(":", "h");
   return d.toDateString() === now.toDateString() ? h : ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."][d.getDay()] + " " + h;
 }
-const SV_IMP = {3: ["rouge", "sv-i3"], 2: ["orange", "sv-i2"], 1: ["jaune", "sv-i1"]};
-const svNews = news => (news || []).map(n => { const [l, c] = SV_IMP[n.impact] || SV_IMP[1];
-  return `<span class="sv-news"><i class="sv-dot ${c}" title="${l}"></i>${esc(n.currency)} ${esc(n.title)}${n.event_at ? ` <span class="sv-dim">${svWhen(n.event_at)}</span>` : ""}</span>`; }).join("");
-const svPill = v => v === "tenir" ? '<span class="sv-pill ok">TENIR</span>' : v === "fermer" ? '<span class="sv-pill bad">FERMER</span>' : '<span class="sv-pill na">?</span>';
-function svStep(s, dir, price, pip, dg) {
+const svPip = (pair, dg) => /JPY/.test(pair || "") ? 0.01 : dg === 2 || dg === 1 ? 0.1 : 0.0001;
+const itVerdict = v => v === "tenir" ? '<span class="it-v tenir">TENIR</span>' : v === "fermer" ? '<span class="it-v fermer">FERMER</span>' : '<span class="it-v">?</span>';
+// une ligne par étape : heure · quoi (1 news max) · « tiens si au-dessus de PRIX (+x pips) » · verdict
+function itEtape(s, dir, price, pip, dg) {
   const sign = dir === "short" ? -1 : 1, cmp = sign > 0 ? "au-dessus de" : "en dessous de";
   const m = (s.pivot != null && price != null) ? sign * (price - s.pivot) / pip : null;
-  const mt = m == null ? "" : `<span class="sv-margin ${m >= 0 ? "up" : "dn"}">${m >= 0 ? "+" : ""}${nb(m, 1)} pips</span>`;
-  let what, lvl;
+  const pips = m == null ? "" : `<span class="it-pips">${m >= 0 ? "+" : ""}${nb(m, 1)} pips</span>`;
+  const une = l => { const n = (l || [])[0]; return n ? `${esc(n.currency)} ${esc(n.title)}${l.length > 1 ? ` <span class="it-plus">+${l.length - 1}</span>` : ""}` : ""; };
+  let quand = svWhen(s.at), quoi, niv;
   if (s.kind === "news") {
-    what = `<b>News</b> à ${svWhen(s.event_at)} — décision 10 min avant${svNews(s.news)}`;
-    lvl = s.pivot != null ? `<div class="sv-lvl">Tiens si ${cmp} <b>${prix(s.pivot, dg)}</b> ${mt}</div>
-      <div class="sv-sub">${s.base === "ftmo" ? `coussin requis ${nb(s.req_pips, 1)} pips (mèche FTMO réelle${dir === "short" ? ", spread compris" : ""}, survie ${Math.round((s.survie || 0) * 100)} %)${s.spread_pips != null ? ` · pic de spread jusqu’à ${nb(s.spread_pips, 1)} pips` : ""}`
-        : `mèche médiane ${nb(s.req_pips, 1)} pips (ancienne table)`} · ${s.n} annonces${s.src === "groupe" ? " (même devise + couleur)" : ""}</div>`
-      : '<div class="sv-lvl sv-dim">Pas de données de mèche → prudence : ferme</div>';
-  } else if (s.kind === "night_news") { what = `<b>Fermer à ${s.at.slice(11, 13)}h</b> — news pendant la nuit${svNews(s.news)}`; lvl = '<div class="sv-lvl">Sans condition</div>';
+    quand = svWhen(s.event_at || s.at);
+    quoi = `<b>News</b> ${une(s.news)}`;
+    niv = s.pivot != null ? `Tiens si ${cmp} <b>${prix(s.pivot, dg)}</b> ${pips}` : '<span class="it-dim">pas de données de mèche : ferme</span>';
+  } else if (s.kind === "night_news") {
+    quoi = `<b>News la nuit</b> ${une(s.news)}`; niv = `Ferme à ${s.at.slice(11, 13)}h`;
   } else if (s.kind === "rollover") {
-    what = `<b>Rollover</b> — décision à ${s.at.slice(11, 13)}h`;
-    lvl = s.pivot != null ? `<div class="sv-lvl">Tiens la nuit si ${cmp} <b>${prix(s.pivot, dg)}</b> ${mt}</div><div class="sv-sub">coussin requis ${nb(s.req_pips, 1)} pips (survie 85 %) · ${s.n} nuits FTMO</div>`
-      : '<div class="sv-lvl sv-dim">Pas de données rollover</div>';
-  } else { what = `<b>Fermeture obligatoire</b> — ${esc(s.why)}`; lvl = '<div class="sv-lvl">Sans condition</div>'; }
-  return `<div class="sv-step sv-k-${s.kind}"><div class="sv-time">${svWhen(s.at)}</div><div>${what}</div><div class="sv-right">${lvl}</div><div class="sv-v">${svPill(s.verdict)}</div></div>`;
+    quoi = `<b>Rollover ${s.at.slice(11, 13)}h</b>`;
+    niv = s.pivot != null ? `Tiens si ${cmp} <b>${prix(s.pivot, dg)}</b> ${pips}` : '<span class="it-dim">pas de données rollover</span>';
+  } else { quoi = `<b>Fermeture obligatoire</b> ${esc(s.why || "")}`; niv = "Sans condition"; }
+  return `<div class="it-ligne"><span class="it-h">${quand}</span><span class="it-quoi">${quoi}</span><span class="it-niv">${niv}</span>${itVerdict(s.verdict)}</div>`;
 }
-const svPip = (pair, dg) => /JPY/.test(pair || "") ? 0.01 : dg === 2 || dg === 1 ? 0.1 : 0.0001;
-function svPlan(d, dir, price) {
+function itHoraires(d, dir, price) {
   const st = d.steps || [], dg = d.digits ?? 5, pip = svPip(d.pair, dg);
-  return st.length ? `<div class="sv-tl">${st.map(s => svStep(s, dir, price, pip, dg)).join("")}</div>` : '<div class="sv-dim" style="padding:8px 0">Aucune étape à venir.</div>';
+  return `<div class="it-bloc"><div class="it-lab">Horaires et news</div>${st.length ? st.map(s => itEtape(s, dir, price, pip, dg)).join("") : '<div class="it-dim">Aucune étape à venir.</div>'}</div>`;
 }
-function svCosts(c, dev) {
-  if (!c) return "";
-  const f = (x, n = 1) => x == null ? "—" : nb(x, n), max = c.max_spread;
-  if (max <= 0) return `<div class="sv-cost bad">❌ <b>SL trop petit</b> : avec ${f(c.sl_pips)} pips, la commission seule (~${f(c.commission_pips)} pip) dépasse 15 % du SL.</div>`;
-  const money = c.spread_amount != null ? ` · ${idArgent(c.spread_amount + (c.commission_amount || 0), dev)}` : "";
-  if (c.verdict === "unknown") return `<div class="sv-cost">Spread inconnu (MT5 sans réponse) · commission ~${f(c.commission_pips)} pip${c.commission_amount != null ? ` (${idArgent(c.commission_amount, dev)})` : ""}<br>Ça passe tant que le spread reste sous <b>${f(max)} pips</b> à ton entrée.</div>`;
-  const tail = {ok: `✅ Large marge : ça passe tant que le spread reste sous <b>${f(max)} pips</b>.`,
-                warn: `⚠️ Juste : revérifie le spread au moment d'entrer (max <b>${f(max)} pips</b>).`,
-                bad: `❌ Ne passe pas avec ce SL : il faudrait un spread sous <b>${f(max)} pips</b>.`}[c.verdict];
-  return `<div class="sv-cost ${c.verdict}">Frais au spread actuel (${f(c.spread)} pip + commission ~${f(c.commission_pips)} pip) : <b>${f(100 * c.share)} % du SL</b>${money}<br>${tail}</div>`;
+// carte commune (préparation, idée gardée, ordre MT5, position)
+function itCarte(o) {
+  const dg = o.digits ?? 5, short = o.dir === "short";
+  const chiffre = (l, v, cl = "") => `<div class="it-ch ${cl}"><span>${l}</span><b>${v}</b></div>`;
+  return `<div class="glass it-carte" ${o.cle ? `data-carte="${o.cle}"` : ""}>
+    <div class="it-tete"><div class="it-nom"><span class="it-sym">${esc(o.sym)}</span><span class="it-sens ${short ? "vente" : "achat"}">${short ? "Vente" : "Achat"}</span>${o.badge ? `<span class="it-badge">${esc(o.badge)}</span>` : ""}${o.tete || ""}</div>${o.actions || ""}</div>
+    <div class="it-corps">
+      <div class="it-chiffres">${chiffre("Entrée", prix(o.entree, dg))}${chiffre("Stop", prix(o.stop, dg))}${chiffre("TP", o.tp != null ? prix(o.tp, dg) : "—")}${chiffre("Lots", o.lots != null ? nb(o.lots) : "—", "fort")}${chiffre(o.perteLab || "Perte si SL", o.perte != null ? idArgent(o.perte, o.dev) : "—", "fort")}</div>
+      ${o.cote != null ? `<div class="it-plan">${o.cote}</div>` : ""}
+    </div>
+    ${o.bas || ""}</div>`;
+}
+// « Plan » à côté des chiffres : règles de vente + spread (verdict_plan, comme l'onglet Trading)
+const IT_ICO = {ok: "✓", warn: "!", bad: "✕", unknown: "?"};
+const itPoint = (etat, titre, txt) => `<div class="it-pt ${etat}"><i>${IT_ICO[etat]}</i><div><b>${titre}</b><span>${txt}</span></div></div>`;
+function itPlanHtml(r, dir) {
+  if (!r) return '<div class="it-lab">Plan</div><div class="it-dim">Vérification impossible pour le moment.</div>';
+  const c = r.costs || {}, f = (x, n = 1) => x == null ? "—" : nb(x, n);
+  const spread = c.verdict === "unknown" ? itPoint("unknown", "Spread", `inconnu (MT5) · ça passe sous ${f(c.max_spread)} pips`)
+    : c.max_spread <= 0 ? itPoint("bad", "Spread", `SL trop petit : la commission seule dépasse 15 % du SL`)
+    : itPoint(c.verdict, "Spread", `${f(c.spread)} pip · frais ${f(100 * c.share)} % du SL (max 15 %) · limite ${f(c.max_spread)} pips`);
+  const regles = ((r.entry || {}).checks || []).filter(ch => /vente|short/i.test(ch.text));
+  const vente = dir !== "short" ? itPoint("ok", "Ventes", "achat : règles de vente non concernées")
+    : regles.length ? regles.map(ch => itPoint(ch.ok === false ? "bad" : ch.ok == null ? "unknown" : "ok", "Ventes", esc(ch.text))).join("")
+    : itPoint("ok", "Ventes", "règles de vente respectées");
+  const venteKo = dir === "short" && regles.some(ch => ch.ok === false);
+  const st = c.verdict === "bad" || c.max_spread <= 0 || venteKo ? "bad" : c.verdict === "unknown" || c.verdict === "warn" ? "warn" : "ok";
+  const titre = {ok: "Plan respecté", warn: "À vérifier", bad: "Hors plan"}[st];
+  return `<div class="it-lab">Plan</div><div class="it-statut ${st}">${titre}</div>${vente}${spread}`;
+}
+async function itPlan(cle, symbole, dir, entree, stop) {
+  let r = null;
+  try { r = await api("/api/trading/plan?" + new URLSearchParams({symbole, sens: dir === "short" ? "SELL" : "BUY", entree, sl: stop}) + ($("#compte").value ? "&compte=" + encodeURIComponent($("#compte").value) : "")); } catch {}
+  const z = document.querySelector(`[data-carte="${cle}"] .it-plan`);
+  if (z) z.innerHTML = itPlanHtml(r, dir);
 }
 function idMsg(t, ok) { const m = $("#id-msg"); m.textContent = t || ""; m.className = "tr-msg " + (ok ? "ok" : "ko"); }
 
@@ -2233,15 +2312,14 @@ async function idPrep() {
   if (seq !== ID.seq) return;
   const z = d.sizing, dev = d.devise;
   if (dev) $("#id-dev").textContent = sym(dev);
-  const size = !z ? `<div class="sv-warn">${esc(d.sizing_error || "Calcul impossible.")}</div>` : `<div class="sv-size">
-      <div><div class="sv-lab">À mettre sur MT5 (${d.direction === "short" ? "Vente" : "Achat"})</div><div class="sv-lots">${nb(z.lots)} lots</div></div>
-      <div><div class="sv-lab">Perte si SL</div><div class="sv-big dn">${idArgent(z.loss_at_stop, dev)}</div><div class="sv-sub">${nb(z.stop_pips, 1)} pips · hors commission</div></div>
-      ${z.gain_at_tp != null ? `<div><div class="sv-lab">Gain si TP</div><div class="sv-big up">${idArgent(z.gain_at_tp, dev)}</div><div class="sv-sub">${nb(z.tp_pips, 1)} pips · ${nb(z.rr)} R</div></div>` : ""}
-      <div><div class="sv-lab">Précision</div><div class="sv-big">± ${idArgent(z.step_amount / 2, dev)}</div><div class="sv-sub">1 pas de lot = ${idArgent(z.step_amount, dev)}</div></div></div>`;
-  out.innerHTML = size + svCosts(d.costs, dev)
-    + `<div class="sv-actions" style="margin-top:12px"><button class="sv-btn bleu" id="id-garder" title="Range cette idée dans « Idées en attente » : plus besoin de la retaper, et l'onglet Trading peut la poser">Garder cette idée</button></div>`
-    + '<div class="sv-blk" style="margin-top:16px">Si tu entres maintenant</div>' + svPlan(d, d.direction, e);
+  out.innerHTML = itCarte({cle: "prep", sym: sy, dir: d.direction, badge: "Préparation", entree: e, stop: st, tp, digits: d.digits,
+    lots: z ? z.lots : null, perte: z ? z.loss_at_stop : null, dev,
+    tete: z && z.gain_at_tp != null ? `<span class="it-info">TP ${idArgent(z.gain_at_tp, dev)} · ${nb(z.rr)} R</span>` : "",
+    actions: `<div class="it-actions"><button class="it-btn" id="id-garder" title="Range cette idée dans « Idées en attente »">Garder l'idée</button></div>`,
+    cote: '<div class="it-lab">Plan</div><div class="it-dim">Vérification…</div>',
+    bas: (z ? "" : `<div class="sv-warn">${esc(d.sizing_error || "Calcul des lots impossible.")}</div>`) + itHoraires(d, d.direction, e)});
   $("#id-garder").onclick = idGarder;
+  itPlan("prep", sy, d.direction, e, st);
 }
 async function idGarder() {
   try {
@@ -2252,16 +2330,15 @@ async function idGarder() {
     idAttente();
   } catch (e) { idMsg("✕ " + e.message); }
 }
-// extension TradingView : mêmes données que dans l'onglet Trading (outil Position + OB)
+// extension TradingView : le bouton lit directement le presse-papier (pas de Ctrl+V à faire).
+// La 1re fois, le navigateur demande l'autorisation : on lui laisse le temps (plus de délai de 4 s).
 async function idCollerTV(txt) {
   if (txt == null) {
-    try { txt = await Promise.race([navigator.clipboard.readText(), new Promise((_, ko) => setTimeout(ko, 4000))]); } catch { txt = null; }
-    if (txt == null || !estTV(txt)) {
-      $("#id-tv-zone").hidden = false; $("#id-tv-zone").value = ""; $("#id-tv-zone").focus();
-      return idMsg(txt == null ? "Le navigateur bloque la lecture du presse-papier : fais Ctrl+V dans la case bleue" : "Rien de TradingView dans le presse-papier : clique d'abord sur l'extension « Envoyer au desk », puis Ctrl+V dans la case bleue");
-    }
+    idMsg("Lecture du presse-papier…", true);
+    try { txt = await navigator.clipboard.readText(); }
+    catch { return idMsg("Le navigateur refuse de lire le presse-papier : autorise « Presse-papiers » pour ce site (icône à gauche de l'adresse), puis reclique. En attendant, Ctrl+V n'importe où sur la page marche aussi."); }
+    if (!estTV(txt)) return idMsg("Rien de TradingView dans le presse-papier : clique d'abord sur l'extension « Envoyer au desk » dans TradingView, puis reclique ici.");
   }
-  $("#id-tv-zone").hidden = true;
   let d; try { d = JSON.parse(txt.trim()); } catch { return idMsg("Ce n'est pas un envoi de l'extension TradingView"); }
   if (d.desk === "tv-debug") return idMsg("L'extension TradingView a échoué (" + (d.err || "?") + ") : envoie ce message à Claude");
   if (d.desk !== "tv") return idMsg("Ce n'est pas un envoi de l'extension TradingView");
@@ -2271,7 +2348,7 @@ async function idCollerTV(txt) {
   idChoisirActif(s && s.symbole ? s.symbole : baseSym(d.symbol || ""));
   $("#id-entree").value = d.entry; $("#id-stop").value = d.stop; $("#id-tp").value = d.tp ?? "";
   ID.ob = d.ob ? JSON.stringify(d.ob) : "";
-  idMsg(`✓ TradingView : ${$("#id-sym").value} ${d.dir === "short" ? "vente" : "achat"} · entrée ${d.entry} · SL ${d.stop}${d.tp != null ? " · TP " + d.tp : ""}${d.ob ? ` · OB ${d.ob.bas} → ${d.ob.haut}` : ""}`, true);
+  idMsg(`✓ TradingView : ${$("#id-sym").value} ${d.dir === "short" ? "vente" : "achat"} · entrée ${d.entry} · SL ${d.stop}${d.tp != null ? " · TP " + d.tp : ""}`, true);
   idPrep();
 }
 $("#id-tv").onclick = () => idCollerTV().catch(e => idMsg("✕ " + (e.message || e)));
@@ -2284,24 +2361,26 @@ document.addEventListener("paste", e => {
 ["#id-entree", "#id-stop"].forEach(k => $(k).addEventListener("input", () => { ID.ob = ""; }));   // niveaux retouchés : l'OB collé ne vaut plus
 
 // --- Idées en attente (gardées + ordres MT5) ---
-function idCarte(x, dev, badge, id) {
-  const dg = x.digits ?? 5, short = x.direction === "short", z = x.sizing;
-  const lv = (l, v, c = "") => `<div><span class="sv-lab">${l}</span><b class="${c}">${v}</b></div>`;
-  return `<div class="glass sv-card">
-    <div class="sv-head"><div><span class="sv-sym">${esc(x.symbole)}</span><span class="sv-dir ${short ? "dn" : "up"}">${short ? "Short" : "Long"}</span><span class="sv-badge">${esc(badge)}</span></div>
-      ${id != null ? `<div class="sv-actions"><button class="sv-btn bleu" data-poser="${id}" title="Ouvre l'onglet Trading avec cette idée (tu vérifies puis tu envoies)">Poser l'ordre</button><button class="sv-btn" data-del="${id}" title="Retirer de la liste">✕ Retirer</button></div>` : ""}</div>
-    <div class="sv-levels">${lv("Entrée", prix(x.entree, dg))}${lv("Stop", prix(x.stop, dg), "dn")}${lv("TP", x.tp != null ? prix(x.tp, dg) : "—", "up")}${lv("Lots", z ? nb(z.lots) : "—")}${lv("Perte si SL", z ? idArgent(z.loss_at_stop, dev) : "—", "dn")}</div>
-    ${svCosts(x.costs, dev)}<div class="sv-blk">Si elle se déclenche maintenant</div>${svPlan(x, x.direction, x.entree)}</div>`;
+function idCarte(x, dev, badge, id, cle) {
+  const z = x.sizing;
+  return itCarte({cle, sym: x.symbole, dir: x.direction, badge, entree: x.entree, stop: x.stop, tp: x.tp, digits: x.digits,
+    lots: z ? z.lots : null, perte: z ? z.loss_at_stop : null, dev,
+    actions: id != null ? `<div class="it-actions"><button class="it-btn" data-poser="${id}" title="Ouvre l'onglet Trading avec cette idée (tu vérifies puis tu envoies)">Poser l'ordre</button><button class="it-mini" data-del="${id}" title="Retirer de la liste">Retirer</button></div>` : "",
+    cote: '<div class="it-lab">Plan</div><div class="it-dim">Vérification…</div>',
+    bas: itHoraires(x, x.direction, x.entree)});
 }
 async function idAttente() {
   const box = $("#id-attente");
   let d;
   try { d = await api("/api/idees" + qs()); } catch (e) { box.innerHTML = `<div class="sv-empty">Indisponible : ${esc(e.message)}</div>`; return; }
-  const cartes = d.idees.map(x => idCarte(x, d.devise, "Idée", x.id)).concat(d.ordres.map(o => o.sans_stop
-    ? `<div class="glass sv-card"><div class="sv-head"><div><span class="sv-sym">${esc(o.symbole)}</span><span class="sv-badge">Ordre MT5 · ${esc(o.type)}</span></div></div><div class="sv-warn">Ordre sans stop : impossible de calculer le plan et les frais.</div></div>`
-    : idCarte(o, d.devise, "Ordre MT5 · " + o.type, null)));
-  box.innerHTML = (d.hold_db ? "" : '<div class="sv-warn" style="margin:0 0 10px">Base des mèches de news (Desk Trading/marche/news_hold.db) introuvable : prix de bascule des news indisponibles.</div>')
+  const plans = [];
+  const cartes = d.idees.map((x, i) => { plans.push(["i" + i, x]); return idCarte(x, d.devise, "Idée", x.id, "i" + i); })
+    .concat(d.ordres.map((o, i) => o.sans_stop
+      ? `<div class="glass it-carte"><div class="it-tete"><div class="it-nom"><span class="it-sym">${esc(o.symbole)}</span><span class="it-badge">Ordre MT5 · ${esc(o.type)}</span></div></div><div class="sv-warn">Ordre sans stop : impossible de calculer le plan et les frais.</div></div>`
+      : (plans.push(["o" + i, o]), idCarte(o, d.devise, "Ordre MT5 · " + o.type, null, "o" + i))));
+  box.innerHTML = (d.hold_db ? "" : '<div class="sv-warn" style="margin:0 0 10px">Base des mèches de news introuvable : prix de bascule des news indisponibles.</div>')
     + (cartes.length ? cartes.join("") : `<div class="sv-empty">Aucune idée en attente${d.mt5 ? "" : " (MT5 non connecté)"}</div>`);
+  plans.forEach(([cle, x]) => itPlan(cle, x.symbole, x.direction, x.entree, x.stop));
   box.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     try { await api("/api/idees/" + b.dataset.del, {method: "DELETE"}); idMsg("Idée retirée", true); } catch (e) { idMsg("✕ " + e.message); }
     idAttente();
@@ -2321,17 +2400,12 @@ async function idPositions() {
   try { d = await api("/api/idees/positions" + qs(ID.demo ? "demo=1" : "")); } catch (e) { box.innerHTML = `<div class="sv-empty">Indisponible : ${esc(e.message)}</div>`; return; }
   if (!d.positions.length) { box.innerHTML = `<div class="sv-empty">Aucune position ouverte${d.mt5 === false ? " (MT5 non connecté)" : ""}</div>`; return; }
   const dev = d.devise;
-  box.innerHTML = (d.demo ? `<div class="sv-demo">DÉMO — fausses positions et fausses news. Heure simulée : <b>${svWhen(d.demo_now)}</b>. Mèches et rollover = vraies données. Rien n'est enregistré.</div>` : "")
-    + d.positions.map(p => { const dg = p.digits ?? 5, short = p.direction === "short", next = (p.steps || [])[0];
-      return `<div class="glass sv-card${d.demo ? " sv-is-demo" : ""}">
-        <div class="sv-head"><div><span class="sv-sym">${esc(p.symbole)}</span><span class="sv-dir ${short ? "dn" : "up"}">${short ? "Short" : "Long"}</span>
-          <span class="sv-dim">${nb(p.volume)} lots${p.legs > 1 ? ` · ${p.legs} positions` : ""}</span></div>
-          <div class="sv-pnl ${p.profit >= 0 ? "up" : "dn"}">${p.r_now == null ? "" : (p.r_now >= 0 ? "+" : "") + nb(p.r_now) + " R · "}${idArgent(p.profit, dev)}</div></div>
-        <div class="sv-levels"><div><span class="sv-lab">Entrée</span><b>${prix(p.entry, dg)}</b></div><div><span class="sv-lab">Stop</span><b class="dn">${prix(p.stop, dg)}</b></div>
-          <div><span class="sv-lab">TP</span><b class="up">${prix(p.take_profit, dg)}</b></div><div><span class="sv-lab">Prix</span><b>${prix(p.price, dg)}</b></div>
-          <div><span class="sv-lab">Risque</span><b>${idArgent(p.risk_amount, dev)}</b></div></div>
-        ${p.stop == null ? '<div class="sv-warn">Pas de stop sur MT5 : impossible de calculer les prix de bascule.</div>'
-          : `<div class="sv-blk">Plan jusqu'à la sortie${next ? ` · prochaine étape ${svWhen(next.at)}` : ""}</div>${svPlan(p, p.direction, p.price)}`}</div>`; }).join("");
+  box.innerHTML = (d.demo ? `<div class="sv-demo">DÉMO — fausses positions et fausses news. Heure simulée : <b>${svWhen(d.demo_now)}</b>. Rien n'est enregistré.</div>` : "")
+    + d.positions.map(p => { const dg = p.digits ?? 5;
+      return itCarte({sym: p.symbole, dir: p.direction, badge: p.legs > 1 ? `${p.legs} positions` : "", entree: p.entry, stop: p.stop, tp: p.take_profit, digits: dg,
+        lots: p.volume, perte: p.risk_amount, perteLab: "Risque", dev,
+        tete: `<span class="it-info">prix ${prix(p.price, dg)} · ${p.r_now == null ? "" : (p.r_now >= 0 ? "+" : "") + nb(p.r_now) + " R · "}${idArgent(p.profit, dev)}</span>`,
+        bas: p.stop == null ? '<div class="sv-warn">Pas de stop sur MT5 : impossible de calculer les prix de bascule.</div>' : itHoraires(p, p.direction, p.price)}); }).join("");
 }
 $("#id-demo").onclick = () => { ID.demo = !ID.demo; idPositions(); };
 
