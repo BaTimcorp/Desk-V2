@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-05 10:30"
+VERSION = "2026-12-05 11:30"
 
 
 @app.on_event("startup")
@@ -608,7 +608,15 @@ def mes_comptes(mois: str = None):
             res = {"nom": nom, "reglages": r, "erreur": str(e.detail)}
         _cache_mes_comptes[cle] = (time.time(), res)
         out.append(res)
-    return {"mois": mois, "aujourdhui": maintenant.date().isoformat(), "comptes": out}
+    # « Tous les comptes » : un trade copié sur plusieurs comptes (ou complété en 2 ordres) ne compte qu'une fois
+    toutes = [{**t, "compte": c["nom"]} for c in out if not c.get("erreur") for t in c["mois"].get("_positions", [])]
+    ensemble = calculs.stats_trades(calculs.regrouper(toutes))
+    propres = []
+    for c in out:
+        if c.get("mois"):
+            c = {**c, "mois": {k: v for k, v in c["mois"].items() if k != "_positions"}}
+        propres.append(c)
+    return {"mois": mois, "aujourdhui": maintenant.date().isoformat(), "comptes": propres, "ensemble": ensemble}
 
 
 @app.get("/api/dashboard")
@@ -682,7 +690,7 @@ def journal_trades(compte: str = None, jours: int = 45):
     info, deals, dec, (_, premier) = _mt5(lire, compte)
     capital = float(c.get("capital_initial") or premier or 10000)
     return {"devise": (info or {}).get("currency") or "", "capital": capital,
-            "trades": calculs.trades_fermes(deals, dec or 0)}
+            "trades": calculs.regrouper(calculs.trades_fermes(deals, dec or 0))}   # 1 trade = 1 idée
 
 
 # ---------------------------------------------------------------- Backtests (importés de la V1)

@@ -43,15 +43,68 @@ def trades_fermes(deals, dec_h):
         # sens de la position : celui du deal d'entrée (une sortie d'achat est une vente)
         sens = ref.get("type") if p["entrees"] else (VENTE if ref.get("type") == ACHAT else ACHAT)
         fin = max(p["sorties"], key=lambda d: d.get("time_msc") or d.get("time") or 0)
+        debut = min(p["entrees"] or p["sorties"], key=lambda d: d.get("time_msc") or d.get("time") or 0)
         out.append({
             "position": pid, "symbole": ref.get("symbol"), "sens": "BUY" if sens == ACHAT else "SELL",
             "lots": round(sum(d.get("volume") or 0 for d in p["sorties"]), 2),
             "pnl": round(sum(_net(d) for d in tous), 2),
             "ferme_utc": _utc(fin.get("time") or 0, dec_h),
+            "ouvert_utc": _utc(debut.get("time") or 0, dec_h),
             "entree_complete": bool(p["entrees"]),  # False = entrée hors de la période demandée
         })
     out.sort(key=lambda t: t["ferme_utc"], reverse=True)
     return out
+
+
+def _sym(s):
+    """Nom nu du symbole (EURUSD.r, EURUSD+ -> EURUSD) pour reconnaître le même trade sur deux brokers."""
+    s = (s or "").upper()
+    return s[:6] if len(s) > 6 and s[:6].isalpha() else s
+
+
+def regrouper(trades):
+    """UN trade = une idée de trade (demande de Tim 05/12) : les positions sur la même paire, dans le même sens,
+    ouvertes en même temps (la suivante s'ouvre avant que la précédente soit fermée) sont rassemblées : ordre
+    complété en 2 fois pour avoir le bon nombre de lots, ou le même trade copié sur plusieurs comptes.
+    Un nouveau trade pris APRÈS la clôture du précédent reste un trade à part. Chaque trade d'entrée peut porter
+    « compte » : la liste des comptes concernés est gardée. Renvoie la même forme que trades_fermes (+ n_positions,
+    comptes, pnl_par_compte), du plus récent au plus ancien."""
+    groupes = []
+    for t in sorted(trades, key=lambda t: (t.get("ouvert_utc") or t["ferme_utc"])):
+        cle = (_sym(t.get("symbole")), t.get("sens"))
+        debut = t.get("ouvert_utc") or t["ferme_utc"]
+        g = next((g for g in groupes if g["_cle"] == cle and debut < g["ferme_utc"]), None)
+        if g is None:
+            g = {**t, "_cle": cle, "symbole": cle[0] or t.get("symbole"), "positions": [], "comptes": [],
+                 "pnl_par_compte": {}, "lots": 0.0, "pnl": 0.0, "ouvert_utc": debut}
+            groupes.append(g)
+        g["positions"].append(t.get("position"))
+        g["lots"] = round(g["lots"] + (t.get("lots") or 0), 2)
+        g["pnl"] = round(g["pnl"] + (t.get("pnl") or 0), 2)
+        g["ferme_utc"] = max(g["ferme_utc"], t["ferme_utc"])
+        g["ouvert_utc"] = min(g["ouvert_utc"], debut)
+        if t.get("compte") is not None:
+            if t["compte"] not in g["comptes"]:
+                g["comptes"].append(t["compte"])
+            g["pnl_par_compte"][t["compte"]] = round(g["pnl_par_compte"].get(t["compte"], 0) + (t.get("pnl") or 0), 2)
+    for g in groupes:
+        g.pop("_cle", None)
+        g["n_positions"] = len(g["positions"])
+        g["position"] = g["positions"][0]
+    groupes.sort(key=lambda t: t["ferme_utc"], reverse=True)
+    return groupes
+
+
+def stats_trades(trades):
+    """n, gagnants, réussite, gain / perte moyens, meilleur, pire d'une liste de trades (déjà regroupés)."""
+    gagnants = [t for t in trades if t["pnl"] > 0]
+    perdants = [t for t in trades if t["pnl"] < 0]
+    return {"n": len(trades), "gagnants": len(gagnants),
+            "reussite": round(len(gagnants) / len(trades) * 100, 1) if trades else 0,
+            "gain_moyen": round(sum(t["pnl"] for t in gagnants) / len(gagnants), 2) if gagnants else 0,
+            "perte_moyenne": round(sum(t["pnl"] for t in perdants) / len(perdants), 2) if perdants else 0,
+            "meilleur": max(trades, key=lambda t: t["pnl"], default=None),
+            "pire": min(trades, key=lambda t: t["pnl"], default=None)}
 
 
 def depots(deals_tout):
@@ -105,7 +158,7 @@ def dashboard(compte, positions, deals, dec_h, jours, capital, total_depots, lim
     flottant = compte.get("profit") or 0
     debut = debut_jour_serveur(dec_h, now)
 
-    trades = trades_fermes(deals, dec_h)
+    trades = regrouper(trades_fermes(deals, dec_h))       # 1 trade = 1 idée (ordres complétés rassemblés)
     ferme_jour = sum(t["pnl"] for t in trades if t["ferme_utc"] >= debut)
     # balance au début du jour = balance actuelle − tout ce qui a été réalisé depuis minuit serveur
     realise_jour = sum(_net(d) for d in deals if _utc(d.get("time") or 0, dec_h) >= debut)
@@ -247,7 +300,8 @@ def resume_compte(compte, positions, deals, dec_h, capital, mois, reglages, pari
     j = lambda t: paris(t).date().isoformat()
     aujourdhui = paris(now).date()
 
-    trades = sorted(trades_fermes(deals, dec_h), key=lambda t: t["ferme_utc"])
+    positions_fermees = sorted(trades_fermes(deals, dec_h), key=lambda t: t["ferme_utc"])
+    trades = sorted(regrouper(positions_fermees), key=lambda t: t["ferme_utc"])   # 1 trade = 1 idée
     du_mois = [t for t in trades if j(t["ferme_utc"])[:7] == mois]
     par_jour, cumul, pic, dd, seq = {}, 0.0, 0.0, 0.0, [0.0]
     for t in du_mois:
@@ -257,8 +311,7 @@ def resume_compte(compte, positions, deals, dec_h, capital, mois, reglages, pari
         seq.append(round(cumul, 2))
         pic = max(pic, cumul)
         dd = min(dd, cumul - pic)
-    gagnants = [t for t in du_mois if t["pnl"] > 0]
-    perdants = [t for t in du_mois if t["pnl"] < 0]
+    st = stats_trades(du_mois)
 
     mouvements = sorted((d for d in deals if d.get("type") == BALANCE), key=lambda d: d.get("time") or 0)
     retraits = [{"jour": j(_utc(d.get("time") or 0, dec_h)), "montant": round(-_net(d), 2)} for d in mouvements if _net(d) < 0]
@@ -287,12 +340,10 @@ def resume_compte(compte, positions, deals, dec_h, capital, mois, reglages, pari
         "solde": round(balance, 2), "equite": round(equite, 2), "flottant": round(flottant, 2), "capital": capital,
         "gain_total": round(gain, 2), "gain_total_pct": round(gain / capital * 100, 2),
         "positions": len(positions or []),
-        "mois": {"pnl": round(cumul, 2), "pct": round(cumul / capital * 100, 2), "n": len(du_mois),
-                 "gagnants": len(gagnants), "reussite": round(len(gagnants) / len(du_mois) * 100, 1) if du_mois else 0,
-                 "gain_moyen": round(sum(t["pnl"] for t in gagnants) / len(gagnants), 2) if gagnants else 0,
-                 "perte_moyenne": round(sum(t["pnl"] for t in perdants) / len(perdants), 2) if perdants else 0,
-                 "meilleur": max(du_mois, key=lambda t: t["pnl"], default=None),
-                 "pire": min(du_mois, key=lambda t: t["pnl"], default=None),
+        "mois": {"pnl": round(cumul, 2), "pct": round(cumul / capital * 100, 2), **st,
+                 "positions_mois": sum(1 for t in positions_fermees if j(t["ferme_utc"])[:7] == mois),
+                 # positions fermées du mois (avant regroupement) : rassemblées entre comptes par /api/mes-comptes
+                 "_positions": [t for t in positions_fermees if j(t["ferme_utc"])[:7] == mois],
                  "baisse_max": round(dd, 2), "par_jour": par_jour, "courbe": seq},
         "payouts": retraits,
         "payouts_mois": [p for p in retraits if p["jour"][:7] == mois],

@@ -1075,7 +1075,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-05 10:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-05 11:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -3177,7 +3177,9 @@ function dessinerComptes() {
   $("#mc-cartes").innerHTML = tous.map(carteCompte).join("");
   const L = MC.sel === "tous" ? ok : ok.filter(c => c.nom === MC.sel), dev = (L[0] || ok[0] || {}).devise;
   const somme = f => L.reduce((s, c) => s + (f(c) || 0), 0);
-  const cap = somme(c => c.capital), pnl = somme(c => c.mois.pnl), n = somme(c => c.mois.n), g = somme(c => c.mois.gagnants);
+  // « Tous les comptes » : trades rassemblés par le serveur (un trade copié sur 3 comptes = 1 trade)
+  const E = MC.sel === "tous" && L.length > 1 && D.ensemble ? D.ensemble : null;
+  const cap = somme(c => c.capital), pnl = somme(c => c.mois.pnl), n = E ? E.n : somme(c => c.mois.n), g = E ? E.gagnants : somme(c => c.mois.gagnants);
   const pays = L.flatMap(c => c.payouts.map(p => ({...p, compte: c.nom, devise: c.devise}))).sort((a, b) => b.jour.localeCompare(a.jour));
   const paysMois = pays.filter(p => p.jour.slice(0, 7) === MC.mois);
   const fins = L.filter(c => c.reglages.type === "finance" && c.cycle.prochain).sort((a, b) => a.cycle.prochain.localeCompare(b.cycle.prochain));
@@ -3194,11 +3196,13 @@ function dessinerComptes() {
   ].join("") : "";
 
   // stats détaillées de la sélection
-  const best = L.map(c => c.mois.meilleur && {...c.mois.meilleur, dev: c.devise}).filter(x => x && x.pnl > 0).sort((a, b) => b.pnl - a.pnl)[0];
-  const worst = L.map(c => c.mois.pire && {...c.mois.pire, dev: c.devise}).filter(x => x && x.pnl < 0).sort((a, b) => a.pnl - b.pnl)[0];
-  const ng = g, np = L.reduce((s, c) => s + c.mois.n - c.mois.gagnants, 0);
-  const gm = ng ? somme(c => c.mois.gain_moyen * c.mois.gagnants) / ng : 0;
-  const pmo = L.reduce((s, c) => s + c.mois.perte_moyenne * (c.mois.n - c.mois.gagnants), 0) / (np || 1);
+  const best = E ? (E.meilleur && E.meilleur.pnl > 0 ? {...E.meilleur, dev} : null)
+    : L.map(c => c.mois.meilleur && {...c.mois.meilleur, dev: c.devise}).filter(x => x && x.pnl > 0).sort((a, b) => b.pnl - a.pnl)[0];
+  const worst = E ? (E.pire && E.pire.pnl < 0 ? {...E.pire, dev} : null)
+    : L.map(c => c.mois.pire && {...c.mois.pire, dev: c.devise}).filter(x => x && x.pnl < 0).sort((a, b) => a.pnl - b.pnl)[0];
+  const ng = g, np = E ? E.n - E.gagnants : L.reduce((s, c) => s + c.mois.n - c.mois.gagnants, 0);
+  const gm = E ? E.gain_moyen : ng ? somme(c => c.mois.gain_moyen * c.mois.gagnants) / ng : 0;
+  const pmo = E ? E.perte_moyenne : L.reduce((s, c) => s + c.mois.perte_moyenne * (c.mois.n - c.mois.gagnants), 0) / (np || 1);
   $("#mc-det-titre").textContent = `${nomMois(MC.mois)} · ${MC.sel === "tous" ? "tous les comptes" : MC.sel}`;
   $("#mc-det-sous").textContent = MC.sel === "tous" ? `${L.length} compte${L.length > 1 ? "s" : ""} rassemblé${L.length > 1 ? "s" : ""}` : (TYPES[(L[0] || {reglages: {}}).reglages.type] || [""])[0];
   const lignes = [
