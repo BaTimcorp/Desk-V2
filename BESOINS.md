@@ -54,6 +54,7 @@ Liste vivante : Baptiste et Tim expliquent, Claude note ici et tient l'état à 
 | 43 | Onglets Danger news et Rollover retirés du menu (le desk garde leurs données pour ses calculs) | Demande de Tim (05/12) | ✅ validé par Tim (05/12) |
 | 44 | Backtest : barre du haut écrasée (2 styles « barre » en conflit, touchait aussi le Labo) corrigée ; « Meilleur mode » passe à la ligne au lieu d'être coupé ; backtest vide de la V1 (carte « ? 0 R ») retiré | Demande de Tim (05/12) | ✅ validé par Tim (05/12) |
 | 45 | Backtest V2 : si la bougie du 1 du Fibo dépasse à elle seule le 0,618 (grosse bougie de news qui mèche par-dessus l'OB), les 5 OB calculés sont marqués « non valables » et ne comptent pas dans le Labo (anciens backtests compris) ; OB Fibo classique et niveaux 0,618 / 0,5 inchangés | Demande de Tim (05/12) | ⏳ à valider en ligne |
+| 46 | Backtest V2 : heure d'entrée à la minute près = 1re bougie M1 qui touche le prix d'entrée après le 0 du Fibo (au lieu du début de l'outil Position, calé sur la bougie M15) ; MM recalculé depuis cette minute ; si Tim tape l'heure ou rouvre un backtest enregistré, on n'y touche pas | Demande de Tim (05/12) | ⏳ à valider en ligne |
 | 3 | Ajouter les autres pages du menu une par une (Baptiste choisit l'ordre) | Le menu ne montre que le Dashboard pour l'instant | ✅ |
 | 4 | Accueil « Bonjour <prénom> » : réglage `prenom` dans config.json (Baptiste par défaut), pas encore testé pour Tim | Desk partagé à deux | 💡 |
 

@@ -1171,7 +1171,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-05 21:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-05 21:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2675,6 +2675,7 @@ async function bteCollerTV(txt) {
   if (d.stop != null) $("#bte-stop").value = d.stop;
   $("#bte-tp").value = d.tp ?? "";
   if (d.time) { const p = parisDe(d.time); $("#bte-date").value = p.date; $("#bte-heure").value = p.heure; }
+  BTE.heureFixe = false; BTE.heureAuto = "";
   BTE.fibo = d.fibo || null; BTE.ob = d.ob || null; BTE.ut = d.ut || "";
   BTE.niveaux = (d.zones || []).filter(z => !z.ut);
   try {
@@ -2759,7 +2760,7 @@ function bteCorps(extra = {}) {
           propre: BTE.propre === 0 ? 0 : 1, raisons: BTE.propre === 0 ? BTE.raisons : [],
           phases: (BTE.calc && BTE.calc.phases) || BTE.phases || null, ...extra};
 }
-async function bteCalcul() {
+async function bteCalcul(passe = 0) {
   if (!bteValide()) return null;
   const note = $("#bte-mm-note"), cle = bteCleCalc();
   note.textContent = "Lecture des bougies M1 de MT5 + news éco…";
@@ -2768,14 +2769,30 @@ async function bteCalcul() {
   try { d = await api("/api/bt/calcul" + qs(), {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(bteCorps({tf: BTE.tf}))}); }
   catch (e) { note.textContent = "✕ " + e.message; $("#bte-pe").innerHTML = `<div class="sv-empty">${esc(e.message)}</div>`; return null; }
   BTE.calc = d; BTE.calcCle = cle; BTE.mmAll = d.management || {};
+  if (passe < 1 && bteHeureMinute(d)) return bteCalcul(1);   // heure corrigée : on refait le MM depuis la bonne minute (1 fois)
   BTE.why = {}; Object.entries(BTE.mmAll).forEach(([k, v]) => { if (v && v.why) BTE.why[k] = {why: v.why, r: v.r}; });
   const nn = (d.diag && d.diag.news_used) || [], amb = (d.diag && d.diag.ambiguous) || [];
-  note.textContent = `✓ Déduit depuis ${d.n_bougies} bougies ${d.ut_bougies || "M1"}${d.ut_bougies === "M5" || d.ut_bougies === "M15" ? " de MT5 (ni bougies du PC ni M1 à cette date : un peu moins précis)" : d.ut_bougies === "M1" ? " de MT5" : ""}${nn.length ? ` · ${nn.length} news forte(s) prise(s) en compte` : ""}${amb.length ? " · ⚠️ " + amb.join(" ; ") : ""} — vérifie puis Enregistre.`;
+  note.textContent = `✓ Déduit depuis ${d.n_bougies} bougies ${d.ut_bougies || "M1"}${d.ut_bougies === "M5" || d.ut_bougies === "M15" ? " de MT5 (ni bougies du PC ni M1 à cette date : un peu moins précis)" : d.ut_bougies === "M1" ? " de MT5" : ""}${nn.length ? ` · ${nn.length} news forte(s) prise(s) en compte` : ""}${amb.length ? " · ⚠️ " + amb.join(" ; ") : ""} ${BTE.heureAuto ? " · heure d'entrée " + BTE.heureAuto : ""} — vérifie puis Enregistre.`;
   bteRenduMM(true); bteRenduPE(); bteMaj(); bteRenduPhases();
   if (BTE.chart) bteGraphique();
   return d;
 }
 $("#bte-mm-calc").onclick = () => bteCalcul();
+// Heure d'entrée à la minute (Tim 05/12) : l'extension donne le début de l'outil Position, calé sur la bougie M15.
+// On prend la 1re bougie (M1 si dispo) qui touche ton prix d'entrée après le 0 du Fibo (calcul des phases).
+// Si Tim tape l'heure lui-même, ou rouvre un backtest enregistré, on n'y touche plus.
+function bteHeureMinute(d) {
+  if (BTE.heureFixe) return false;
+  const L = (d.phases && d.phases.par_ob) || [], e = bteNum("#bte-entree");
+  const x = L.find(o => e != null && Math.abs(o.entree - e) < 1e-9), c = x && x.correction;
+  if (!c || c.en_cours || !c.fin) return false;
+  const date = c.fin.slice(0, 10), h = c.fin.slice(11, 16);
+  BTE.heureAuto = `${h} (1re bougie ${d.ut_bougies || "M1"} qui touche ton entrée)`;
+  if ($("#bte-date").value === date && $("#bte-heure").value === h) return false;
+  $("#bte-date").value = date; $("#bte-heure").value = h;
+  return true;
+}
+["#bte-date", "#bte-heure"].forEach(k => $(k).addEventListener("input", e => { if (e.isTrusted) { BTE.heureFixe = true; BTE.heureAuto = ""; } }));
 
 // --- onglet MM (identique à la V1 : 8 modes, raisons de fin, « Rollover cette nuit ») ---
 let PEROLL = null;
@@ -2977,7 +2994,7 @@ $("#bte-tf").onclick = e => { const b = e.target.closest("button[data-tf]"); if 
 
 // --- ouvrir / enregistrer / supprimer ---
 async function ouvrirEditeur(id) {
-  Object.assign(BTE, {id: id || null, phases: null, niveaux: [], fibo: null, ob: null, ut: "", caps: [], capsChargees: true, calc: null, calcCle: "", mmAll: {}, why: {}, news: null, newsCle: "", propre: 1, raisons: [], autoSeul: false});
+  Object.assign(BTE, {id: id || null, phases: null, niveaux: [], fibo: null, ob: null, ut: "", caps: [], capsChargees: true, calc: null, calcCle: "", mmAll: {}, why: {}, news: null, newsCle: "", propre: 1, raisons: [], autoSeul: false, heureFixe: !!id, heureAuto: ""});
   bteFermerGraph(); bteMsg("");
   await bteChargerRaisons();
   if (!ACTIFS_HTML) { try { remplirActifs(await api("/api/symboles" + qs())); } catch {} }
