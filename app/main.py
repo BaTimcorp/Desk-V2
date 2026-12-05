@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-05 14:15"
+VERSION = "2026-12-05 15:00"
 
 
 @app.on_event("startup")
@@ -736,6 +736,47 @@ def notifications_masquer(m: Masque):
     """Croix sur une notification : elle ne revient plus (une nouvelle situation = une nouvelle notification)."""
     notifs.masquer(profil_actif()["id"], m.cle)
     return {"ok": True}
+
+
+_cache_accueil = {}   # profil -> (heure, réponse) : relu au plus toutes les 60 s
+
+
+@app.get("/api/accueil")
+def accueil():
+    """Accueil (Tim 05/12, « je la trouve un peu vide ») : résumé de la semaine (depuis lundi 0h Paris) et 5 derniers
+    trades fermés, tous comptes ensemble (1 trade = 1 idée, même copié sur plusieurs comptes), % par compte."""
+    p = profil_actif()
+    cache = _cache_accueil.get(p["id"])
+    if cache and time.time() - cache[0] < 60:
+        return cache[1]
+    maintenant = marche.paris(time.time())
+    lundi = (maintenant - timedelta(days=maintenant.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    debut_sem = time.time() - (maintenant - lundi).total_seconds()     # paris() est naïf : on repasse par l'écart
+    toutes, capitaux, erreurs = [], {}, []
+    for c in comptes_du_profil(p["id"]):
+        nom = c.get("nom")
+
+        def lire():
+            return mt5_source.historique(21), mt5_source.decalage_serveur(), _depots(nom)
+        try:
+            deals, dec, (_, premier) = _mt5(lire, nom)
+        except HTTPException as e:
+            erreurs.append(nom)
+            continue
+        capitaux[nom] = float(c.get("capital_initial") or premier or 10000)
+        toutes += [{**t, "compte": nom} for t in calculs.trades_fermes(deals, dec or 0)]
+    trades = calculs.regrouper(toutes)
+    for t in trades:
+        t["pct_par_compte"] = {k: round(v / capitaux[k] * 100, 2) for k, v in t["pnl_par_compte"].items() if capitaux.get(k)}
+    sem = [t for t in trades if t["ferme_utc"] >= debut_sem]
+    st = calculs.stats_trades(sem)
+    out = {"debut_semaine": int(debut_sem), "erreurs": erreurs,
+           "semaine": {"n": st["n"], "gagnants": st["gagnants"], "reussite": st["reussite"],
+                       "pnl": round(sum(t["pnl"] for t in sem), 2),
+                       "pct_par_compte": {k: round(sum(t["pct_par_compte"].get(k, 0) for t in sem), 2) for k in capitaux}},
+           "derniers": [{k: t[k] for k in ("symbole", "sens", "pnl", "ferme_utc", "ouvert_utc", "pct_par_compte")} for t in trades[:5]]}
+    _cache_accueil[p["id"]] = (time.time(), out)
+    return out
 
 
 @app.get("/api/journal/trades")
