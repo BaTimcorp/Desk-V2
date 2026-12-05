@@ -36,6 +36,16 @@ aside nav a.on{background:linear-gradient(90deg,rgba(59,130,246,.25),rgba(139,92
 .acct b{color:var(--tx);font-size:13.5px;display:flex;align-items:center}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;background:var(--t3)}
 .dot.ok{background:var(--up);box-shadow:0 0 10px var(--up)} .dot.ko{background:var(--dn);box-shadow:0 0 10px var(--dn)}
+.flux svg{width:100%;height:auto;display:block}
+.flux .n rect{fill:rgba(255,255,255,.04);stroke:rgba(255,255,255,.12)}
+.flux .n.ok rect{stroke:rgba(52,211,153,.55)} .flux .n.ko rect{stroke:rgba(251,113,133,.8);fill:rgba(251,113,133,.08)}
+.flux .n text{fill:var(--tx);font-size:12px;font-weight:700} .flux .n text.s{fill:var(--t3);font-size:10px;font-weight:500}
+.flux .n circle{fill:var(--t3)} .flux .n.ok circle{fill:#34D399} .flux .n.ko circle{fill:#FB7185}
+.flux path.l{fill:none;stroke:rgba(255,255,255,.12);stroke-width:1.5} .flux path.l.ok{stroke:rgba(52,211,153,.35)}
+.flux path.l.ko{stroke:rgba(251,113,133,.6);stroke-dasharray:4 4}
+.flux .p{fill:#6EE7B7}
+@media (prefers-reduced-motion:reduce){ .flux .p{display:none} }
+tr.ann-jour td{background:rgba(139,92,246,.10);color:#C4B5FD;font-weight:800;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;padding-top:9px;padding-bottom:7px}
 .etats-comptes{display:flex;flex-direction:column;gap:5px;margin-top:8px}
 .etats-comptes span.ec{display:flex;align-items:center;color:var(--tx);font-size:12.5px;font-weight:600}
 .etats-comptes span.ec.ko{color:var(--t2)}
@@ -721,11 +731,17 @@ h2.grand{font-size:18px}
   <div class="glass alerte" id="alerte"></div>
 
   <section id="vue-dashboard" class="vue">
-  <div class="glass live" aria-label="Flux d'informations du desk"><span class="live-tag"><i></i>LIVE</span><div class="live-fen"><div class="live-marq" id="live"></div></div></div>
+  <div class="glass live" aria-label="Flux d'informations du desk" style="display:none"><span class="live-tag"><i></i>LIVE</span><div class="live-fen"><div class="live-marq" id="live"></div></div></div>
   <div class="dash-haut">
+  <div class="dash-cote">
   <div class="glass panel">
     <div class="hd"><h2>Notifications</h2><span class="info" id="notif-info"></span></div>
     <div id="notifs"></div>
+  </div>
+  <div class="glass panel">
+    <div class="hd"><h2>Flux de données</h2><span class="info" id="flux-info">vert = ça passe · rouge = ça coupe ici</span></div>
+    <div id="flux" class="flux"><div class="dim">Chargement…</div></div>
+  </div>
   </div>
   <div class="dash-cote">
     <div class="glass panel"><div class="hd"><h2>Puis-je entrer ?</h2></div><div id="pa"><div class="dim">Chargement…</div></div></div>
@@ -738,7 +754,7 @@ h2.grand{font-size:18px}
     <div id="dmgmt"></div>
   </div>
   <div class="glass panel">
-    <div class="hd"><h2>Annonces des 24 prochaines heures</h2><div class="seg" id="ann-filtre"><button data-i="forte">Fortes</button><button data-i="moyenne" class="on">Fortes + moyennes</button><button data-i="toutes">Toutes</button></div></div>
+    <div class="hd"><h2 id="ann-titre">Annonces des 24 prochaines heures</h2><span class="info" id="ann-info"></span></div>
     <div class="tab" id="annonces"></div>
   </div>
   </section>
@@ -1081,7 +1097,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-05 12:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-05 13:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -1278,6 +1294,48 @@ async function etatsComptes() {
       : '<span class="dim">Aucun compte MT5</span>';
   } catch { $("#etats-comptes").innerHTML = '<span class="ec ko"><span class="dot ko"></span>Desk injoignable</span>'; }
 }
+// ---------- accueil : schéma « Flux de données » (Tim 05/12) ----------
+// Chaque maillon a sa pastille ; les points circulent sur les liens qui marchent, un lien coupé devient rouge pointillé.
+let FLUX_SIG = "";
+async function majFlux() {
+  if (VUE !== "dashboard") return;
+  let d, page = true;
+  try { d = await api("/api/flux"); } catch (e) { page = false; d = null; }
+  const W = 660, H = 270, nw = 150, nh = 40;
+  const noeud = (id, x, y, titre, sous, ok, aide) => ({id, x, y, titre, sous, ok, aide});
+  const N = [];
+  const cps = d ? d.comptes : [];
+  const pas = cps.length > 1 ? Math.min(52, 150 / (cps.length - 1)) : 0;
+  cps.forEach((c, i) => N.push(noeud("c" + i, 10, 12 + i * pas, "MT5 · " + c.nom, c.ok ? "compte lu" : "pas lu", c.ok, c.erreur || "Lu dans MT5")));
+  const yFF = 12 + Math.max(0, cps.length - 1) * pas + 60;
+  N.push(noeud("ff", 10, Math.min(H - nh - 10, Math.max(yFF, 175)), "Forex Factory", d ? d.calendrier.info : "—", d && d.calendrier.ok, d ? (d.calendrier.source || d.calendrier.info) : ""));
+  const enLigne = !d || d.en_ligne;
+  N.push(noeud("ag", 255, 95, enLigne ? "Agent (ton PC)" : "Desk du PC", d ? d.agent.info : "—", d && d.agent.ok, d ? d.agent.info : ""));
+  N.push(noeud("dk", 495, 95, enLigne ? "Desk en ligne" : "Desk local", d ? "version " + d.version.slice(5) : "injoignable", !!d, d ? "Le desk répond" : "Le desk ne répond pas (redémarrage ou internet)"));
+  N.push(noeud("pg", 495, 12, "Ta page", page ? "à jour" : "coupée", page, "Ce navigateur reçoit les données"));
+  N.push(noeud("dr", 495, 190, "Google Drive", d ? d.drive.info : "—", d && d.drive.ok, d ? d.drive.info : ""));
+  const P = Object.fromEntries(N.map(n => [n.id, n]));
+  const bord = (a, cote) => cote === "d" ? [a.x + nw, a.y + nh / 2] : cote === "g" ? [a.x, a.y + nh / 2] : cote === "h" ? [a.x + nw / 2, a.y] : [a.x + nw / 2, a.y + nh];
+  const courbe = ([x1, y1], [x2, y2]) => { const m = (x1 + x2) / 2; return Math.abs(x1 - x2) < 5 ? `M${x1},${y1} L${x2},${y2}` : `M${x1},${y1} C${m},${y1} ${m},${y2} ${x2},${y2}`; };
+  const L = [];
+  cps.forEach((c, i) => L.push([courbe(bord(P["c" + i], "d"), bord(P.ag, "g")), c.ok && P.ag.ok]));
+  L.push([courbe(bord(P.ff, "d"), bord(P.ag, "g")), P.ff.ok && P.ag.ok]);
+  L.push([courbe(bord(P.ag, "d"), bord(P.dk, "g")), P.ag.ok && P.dk.ok]);
+  L.push([courbe(bord(P.dk, "h"), bord(P.pg, "b")), P.dk.ok && P.pg.ok]);
+  L.push([courbe(bord(P.dk, "b"), bord(P.dr, "h")), P.dk.ok && P.dr.ok]);
+  const sig = JSON.stringify(N.map(n => [n.titre, n.sous, n.ok]));
+  if (sig === FLUX_SIG) return;               // rien n'a changé : l'animation continue sans sauter
+  FLUX_SIG = sig;
+  const liens = L.map(([dd, ok], i) => `<path id="fl${i}" class="l ${ok ? "ok" : "ko"}" d="${dd}"/>` +
+    (ok ? [0, 1, 2].map(k => `<circle class="p" r="2.6"><animateMotion dur="2.4s" begin="${(k * 0.8 + i * 0.13).toFixed(2)}s" repeatCount="indefinite"><mpath href="#fl${i}"/></animateMotion></circle>`).join("") : "")).join("");
+  const cut = (t, n) => t.length > n ? t.slice(0, n - 1) + "…" : t;
+  const noeuds = N.map(n => `<g class="n ${n.ok ? "ok" : "ko"}"><title>${esc(n.titre + " : " + (n.aide || ""))}</title>
+    <rect x="${n.x}" y="${n.y}" width="${nw}" height="${nh}" rx="10"/><circle cx="${n.x + 14}" cy="${n.y + 14}" r="4"/>
+    <text x="${n.x + 24}" y="${n.y + 18}">${esc(cut(n.titre, 19))}</text><text class="s" x="${n.x + 24}" y="${n.y + 32}">${esc(cut(n.sous || "", 24))}</text></g>`).join("");
+  $("#flux").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Flux de données du desk">${liens}${noeuds}</svg>`;
+  const coupes = N.filter(n => !n.ok).map(n => n.titre);
+  $("#flux-info").textContent = coupes.length ? "coupé : " + coupes.join(", ") : "tout passe";
+}
 // Journal : boutons pour choisir le compte étudié (remplace le menu du bas)
 function majJComptes() {
   const sel = $("#compte"), opts = [...sel.options].map(o => o.value);
@@ -1344,23 +1402,29 @@ async function annoncesJour(recharger = true) {
   try {
     if (recharger) { const r = await api("/api/annonces"); ANN = r.annonces; if (r.erreur && !ANN.length) throw new Error(r.erreur); majProchaine(); majLive(); }
     const auj = cleParis(Date.now() / 1000), now = Date.now() / 1000;
-    const garde = {forte: ["forte"], moyenne: ["forte", "moyenne"], toutes: ["forte", "moyenne", "faible", "ferie"]}[ANN_FILTRE];
-    const l = ANN.filter(a => a.t >= now - 1800 && a.t <= now + 86400 && garde.includes(a.impact));   // + celles d'il y a 30 min (réel)
+    // fenêtre (Tim 05/12) : en semaine les 24 prochaines heures ; le week-end jusqu'à lundi soir (heure de Paris).
+    // Plus de filtre d'impact : une petite news peut faire fermer un trade, une grosse non.
+    const jp = new Date(new Date().toLocaleString("en-US", {timeZone: "Europe/Paris"})), js = jp.getDay();
+    const weekend = js === 6 || js === 0;
+    const fin = weekend ? now + ((js === 6 ? 2 : 1) * 86400 + (24 * 3600 - (jp.getHours() * 3600 + jp.getMinutes() * 60 + jp.getSeconds()))) : now + 86400;
+    $("#ann-titre").textContent = weekend ? "Annonces jusqu'à lundi soir" : "Annonces des 24 prochaines heures";
+    const l = ANN.filter(a => a.t >= now - 1800 && a.t <= fin);   // + celles d'il y a 30 min (réel)
+    $("#ann-info").textContent = l.length ? `${l.length} annonce${l.length > 1 ? "s" : ""}` : "";
+    const nomJour = t => { const s = new Date(t * 1000).toLocaleDateString("fr-FR", {weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris"}); return s.charAt(0).toUpperCase() + s.slice(1); };
+    let jourPrec = null;
+    const sep = a => { const k = cleParis(a.t); if (k === jourPrec) return ""; jourPrec = k;
+      return `<tr class="ann-jour"><td colspan="7">${k === auj ? "Aujourd'hui · " : ""}${nomJour(a.t)}</td></tr>`; };
     const prochaine = l.find(a => a.t >= now);
     const dans = t => { const m = Math.round((t - now) / 60); return m < 60 ? `dans ${m} min` : `dans ${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`; };
     const NOM = {forte: "Forte", moyenne: "Moyenne", faible: "Faible", ferie: "Férié"};
     $("#annonces").innerHTML = l.length ? `<table><thead><tr><th>Heure</th><th>Devise</th><th>Impact</th><th>Annonce</th><th class="n">Prévision</th><th class="n">Précédent</th><th class="n">Réel</th></tr></thead><tbody>${
-      l.map(a => `<tr class="${a === prochaine ? "prochaine" : a.t < now ? "passee" : ""}"><td class="num"><b>${hm(a.t)}</b>${cleParis(a.t) !== auj ? ' <span class="dim">demain</span>' : ""}${a === prochaine ? `<span class="dans">${dans(a.t)}</span>` : ""}</td>
+      l.map(a => sep(a) + `<tr class="${a === prochaine ? "prochaine" : a.t < now ? "passee" : ""}"><td class="num"><b>${hm(a.t)}</b>${a === prochaine ? `<span class="dans">${dans(a.t)}</span>` : ""}</td>
         <td><b>${a.devise}</b></td><td><span class="imp ${a.impact}">${NOM[a.impact]}</span></td><td>${esc(a.titre)}</td>
         <td class="n num muted">${esc(a.prevision) || "—"}</td><td class="n num muted">${esc(a.precedent) || "—"}</td><td class="n num"><b>${esc(a.reel) || "—"}</b></td></tr>`).join("")}</tbody></table>`
-      : '<div class="calme"><i>✓</i>Aucune annonce dans les 24 prochaines heures pour ce filtre</div>';
+      : `<div class="calme"><i>✓</i>Aucune annonce ${weekend ? "d'ici lundi soir" : "dans les 24 prochaines heures"}</div>`;
   } catch (err) { $("#annonces").innerHTML = `<div class="calme">${esc(err.message)}</div>`; }
 }
-$("#ann-filtre").onclick = e => {
-  const b = e.target.closest("button"); if (!b) return;
-  document.querySelectorAll("#ann-filtre button").forEach(x => x.classList.toggle("on", x === b));
-  ANN_FILTRE = b.dataset.i; annoncesJour(false);
-};
+
 
 // ---------- onglet Calendrier (calendrier économique, comme la V1) ----------
 let ECO = [], ECO_DEV = "Tous", ECO_AUJ = false, ECO_TIMER = null;
@@ -3463,7 +3527,7 @@ function montrerVue() {
   } else if (VUE === "parametres") { chargerParametres();
   } else if (VUE === "trading") { chargerTrading(); recalculer();
     if (IDEE_A_POSER) { const x = IDEE_A_POSER; IDEE_A_POSER = null; setTimeout(() => poserIdee(x).catch(e => trMsg("✕ " + (e.message || e))), 300); } }
-  else { notifs(); annoncesJour(); chargerComptesMini(); majProchaine(); majLive(); }
+  else { notifs(); annoncesJour(); chargerComptesMini(); majProchaine(); majLive(); FLUX_SIG = ""; majFlux(); }
   if (VUE !== "parametres") cofFermer();      // le coffre se referme dès qu'on quitte Paramètres
 }
 window.addEventListener("hashchange", montrerVue);
@@ -3673,6 +3737,7 @@ $("#bt-importer").onclick = async () => {
   if (p_verrouille) return;                   // profil privé : rien ne se charge avant son code
   rafraichir(); setInterval(rafraichir, 30000);        // chiffres mis à jour toutes les 30 s (demande de Tim 02/12)
   etatsComptes(); setInterval(etatsComptes, 30000);     // pastille verte / rouge de chaque compte (bas à gauche)
+  majFlux(); setInterval(majFlux, 30000);               // schéma « Flux de données » de l'accueil
   setInterval(() => VUE === "comptes" && chargerComptes(), 30000);
   setInterval(() => VUE === "dashboard" && chargerComptesMini(), 60000);
   setInterval(() => PERIODE !== 30 && courbe(), 60000);

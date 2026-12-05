@@ -152,12 +152,20 @@ def ecrire_coffre(pid, bloc):
 
 
 # ------------------------------------------------------------------ réglages des comptes (onglet Comptes)
-REGLAGES_DEFAUT = {"type": "finance", "objectif_pct": 10, "perte_jour_pct": 5, "perte_max_pct": 10,
+REGLAGES_DEFAUT = {"type": "challenge",   # un compte de prop firm commence par un challenge (Tim 05/12) "objectif_pct": 10, "perte_jour_pct": 5, "perte_max_pct": 10,
                    "cycle_jours": 14, "part_pct": 80, "debut_cycle": ""}
 
 
 def reglages(pid):
     return _lire(f"reglages:{pid}") or {}
+
+
+def renommer_reglages(pid, ancien, nouveau):
+    """Compte renommé : ses réglages (rangés par nom) le suivent (bug du 05/12 : renommé = redevenu « financé »)."""
+    tout = reglages(pid)
+    if ancien and nouveau and ancien != nouveau and ancien in tout and nouveau not in tout:
+        tout[nouveau] = tout.pop(ancien)
+        _ecrire(f"reglages:{pid}", tout)
 
 
 def ecrire_reglages(pid, nom, r):
@@ -172,7 +180,7 @@ def ecrire_reglages(pid, nom, r):
                 v = defaut
         propre[k] = v
     if propre["type"] not in ("finance", "challenge", "perso"):
-        propre["type"] = "finance"
+        propre["type"] = "challenge"
     tout[nom] = propre
     _ecrire(f"reglages:{pid}", tout)
     return tout

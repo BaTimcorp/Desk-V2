@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-05 12:30"
+VERSION = "2026-12-05 13:30"
 
 
 @app.on_event("startup")
@@ -462,6 +462,8 @@ def gestion_compte_enregistrer(f: CompteForm, request: Request):
     if f.propfirm:
         nouveau["propfirm"] = True
     i = next((k for k, x in enumerate(comptes) if x.get("nom") == (f.ancien_nom or nom)), None)
+    if f.ancien_nom and f.ancien_nom != nom:
+        profil_prive.renommer_reglages(f.profil, f.ancien_nom, nom)
     if stockage.EN_LIGNE:                      # en ligne : gardé à part (la config du PC est remplacée à chaque échange)
         if i is not None and not comptes[i].get("web") and nom != comptes[i].get("nom"):
             raise HTTPException(400, "Ce compte vient du desk du PC : renomme-le depuis le PC")
@@ -514,6 +516,35 @@ def gestion_compte_supprimer(nom: str, request: Request):
 
 
 _cache_etat_comptes = {}
+
+
+@app.get("/api/flux")
+def flux():
+    """Schéma « Flux de données » de l'accueil (demande de Tim 05/12) : chaque maillon (MT5 de chaque compte, agent du PC,
+    Forex Factory, Google Drive, desk) est-il vivant ? Sert à voir d'un coup d'œil où ça coupe."""
+    p = profil_actif()
+    comptes = etat_comptes()["comptes"]
+    out = {"en_ligne": stockage.EN_LIGNE, "version": VERSION, "comptes": comptes}
+    if stockage.EN_LIGNE:
+        try:
+            from . import distant
+            a = distant.agent_status().get(p["id"])
+        except Exception:
+            a = None
+        out["agent"] = {"ok": bool(a), "info": ("agent " + str(a.get("version") or "")).strip() if a else "agent éteint sur le PC"}
+        from . import en_ligne
+        e = en_ligne.ETAT
+        drive_ok = (e.get("drive") or "").startswith("ok")
+        out["drive"] = {"ok": drive_ok and not e.get("erreur"), "info": e.get("erreur") or e.get("sauvegarde") or e.get("drive") or "—"}
+    else:
+        out["agent"] = {"ok": any(c["ok"] for c in comptes), "info": "MT5 lu directement sur ce PC"}
+        out["drive"] = {"ok": True, "info": "dossier Desk V2 du Drive"}
+    c = annonces._cache
+    lu = c.get("lu") or 0
+    out["calendrier"] = {"ok": bool(c.get("data")) and not c.get("erreur") and time.time() - lu < 6 * 3600,
+                         "info": c.get("erreur") or (("lu il y a %d min" % ((time.time() - lu) // 60)) if lu else "pas encore lu"),
+                         "source": c.get("source") or ""}
+    return out
 
 
 @app.get("/api/etat-comptes")
