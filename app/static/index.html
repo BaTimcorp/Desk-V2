@@ -1169,7 +1169,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-05 17:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-05 17:45";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2245,8 +2245,10 @@ function itEtape(s, dir, price, pip, dg) {
   return `<div class="it-ligne"><span class="it-h">${quand}</span><span class="it-quoi">${quoi}</span><span class="it-niv">${niv}</span>${itVerdict(s.verdict)}</div>`;
 }
 function itHoraires(d, dir, price) {
-  const st = d.steps || [], dg = d.digits ?? 5, pip = svPip(d.pair, dg);
-  return `<div class="it-bloc"><div class="it-lab">Horaires et news</div>${st.length ? st.map(s => itEtape(s, dir, price, pip, dg)).join("") : '<div class="it-dim">Aucune étape à venir.</div>'}</div>`;
+  // jusqu'à la première étape « FERMER » : après, le trade est fermé, la suite ne sert à rien (Tim 05/12)
+  const tout = d.steps || [], dg = d.digits ?? 5, pip = svPip(d.pair, dg), k = tout.findIndex(s => s.verdict === "fermer");
+  const st = k >= 0 ? tout.slice(0, k + 1) : tout, reste = tout.length - st.length;
+  return `<div class="it-bloc"><div class="it-lab">Horaires et news</div>${st.length ? st.map(s => itEtape(s, dir, price, pip, dg)).join("") : '<div class="it-dim">Aucune étape à venir.</div>'}${reste ? `<div class="it-dim" style="margin-top:4px">Fermé à cette étape : ${reste} étape${reste > 1 ? "s" : ""} suivante${reste > 1 ? "s" : ""} masquée${reste > 1 ? "s" : ""}.</div>` : ""}</div>`;
 }
 // carte commune (préparation, idée gardée, ordre MT5, position)
 function itCarte(o) {

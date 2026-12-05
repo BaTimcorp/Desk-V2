@@ -67,6 +67,8 @@ def news_a_venir(pair, now=None):
         imp = _IMPACT.get(e.get("impact"))
         if not imp or e.get("devise") not in curs:
             continue
+        if e.get("source") == "TradingView" and e.get("impact") == "faible":
+            continue            # TradingView (semaine suivante) liste des centaines de petites lignes (enchères, maïs…) : Tim 05/12
         dt = marche.paris(e["t"])
         if dt <= now:
             continue
