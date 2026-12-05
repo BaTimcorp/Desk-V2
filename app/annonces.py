@@ -20,7 +20,7 @@ FF_URLS = [os.environ.get("DESKV2_FF_URL") or "https://nfs.faireconomy.media/ff_
            "https://nfs.faireconomy.media/ff_calendar_nextweek.json"]
 TV_URL = "https://economic-calendar.tradingview.com/events"   # semaine suivante : FF ne publie que la semaine en cours
 TV_PAYS = "US,EU,DE,FR,IT,GB,JP,CH,CA,AU,NZ"
-TV_IMPACT = {1: "forte", 0: "moyenne", -1: "faible"}
+TV_IMPACT = {1: "forte", 0: "faible", -1: "faible"}   # « moyenne » TradingView = enchères, maïs… : rangées en faible (Tim 05/12)
 INV_URL = "https://www.investing.com/economic-calendar/Service/getCalendarFilteredData"
 INV_PAYS = ["5", "72", "17", "22", "10", "26", "4", "35", "12", "6", "25", "43"]   # mêmes pays que la V1
 MAJEURES = {"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"}
