@@ -1114,7 +1114,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-05 16:40";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-05 16:50";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -3234,9 +3234,7 @@ function majSept() {
     const d = new Date(j.date + "T12:00:00Z"), e = SEPT_TEXTES[j.date];
     const titre = d.toLocaleDateString("fr-FR", {timeZone: "UTC", weekday: "short", day: "numeric", month: "short"});
     return `<div class="jr${j.date === auj ? " auj" : ""}" data-d="${j.date}"><div class="t"><span>${esc(titre)}</span>${j.date === auj ? `<span class="dim" style="font-weight:500">aujourd'hui</span>` : ""}</div>
-      <div class="txt${e ? "" : " rien"}" title="Clique pour écrire ou corriger">${e ? esc(e.texte).replace(/^(Day [^
-]*)
-/, "<b>$1</b>") : "Rien d'écrit"}</div>
+      <div class="txt${e ? "" : " rien"}" title="Clique pour écrire ou corriger">${e ? esc(e.texte).replace(/^(Day [^\n]*)\n/, "<b>$1</b>") : "Rien d'écrit"}</div>
       ${j.trades.map(t => `<div class="tr"><span><b>${esc(t.symbole)}</b> <span class="side ${t.sens.toLowerCase()}" style="font-size:10px">${t.sens}</span></span><span style="text-align:right">${Object.entries(t.pct_par_compte).map(([c, v]) => `<span class="dim">${esc(c.replace(/^FTMO /, ""))}</span> <b style="color:${col(v)}">${pct(v)}</b>`).join("<br>")}</span></div>`).join("")}
     </div>`;
   }).join("");
