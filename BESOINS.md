@@ -66,6 +66,7 @@ Liste vivante : Baptiste et Tim expliquent, Claude note ici et tient l'état à 
 | 55 | Extension 3.12 : H1 = 9 jours avant le 0 (au lieu de 8), H2 = 13 jours avant (au lieu de 10) ; H4 inchangé | Demande de Tim (06/12) | ✅ validé par Tim (06/12) |
 | 56 | Backtest V2 : bouton « Enregistrer » aussi en haut, juste à côté de « Coller depuis TradingView » (plus besoin de descendre) ; les messages (collage, enregistrement, erreurs) s'affichent aussi à côté | Demande de Tim (06/12) | ✅ validé par Tim (06/12) |
 | 57 | Page Backtest : ligne 1 = V1 + V2 / V1 / V2 ; ligne 2 (nouvelle) = Tous les trades / Plan (calculé DANS la source choisie) + Achats + ventes / Achats / Ventes (filtré après le plan). Bouton « Réels » retiré de l'affichage (vrais trades gardés en base, rien supprimé) | Demande de Tim (06/12) | ⏳ à valider en ligne |
+| 58 | Backtests V2 : amplitude du jour à l'entrée calculée (minuit → entrée, bougies MT5, même calcul que la V1) à chaque enregistrement → la règle du Plan « amplitude < 0,7 % » s'applique aussi à la V2 ; les anciens backtests V2 sont rattrapés en fond (agent MT5 allumé) ; à la modif sans MT5, l'amplitude déjà mesurée est gardée | Demande de Tim (06/12) | ⏳ à valider en ligne |
 | 3 | Ajouter les autres pages du menu une par une (Baptiste choisit l'ordre) | Le menu ne montre que le Dashboard pour l'instant | ✅ |
 | 4 | Accueil « Bonjour <prénom> » : réglage `prenom` dans config.json (Baptiste par défaut), pas encore testé pour Tim | Desk partagé à deux | 💡 |
 

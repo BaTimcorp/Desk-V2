@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-06 13:00"
+VERSION = "2026-12-06 14:00"
 
 
 @app.on_event("startup")
@@ -1138,6 +1138,7 @@ class BtForm(BaseModel):
     phases: dict | None = None      # impulsion / correction / réaction (fiche_bt.phases)
     reactions: dict | None = None   # réaction aux niveaux (fiche_bt.reactions_bt), source « Backtests V2 » du Labo
     pe: list | None = None          # PE de chaque niveau (fiche_bt.pe_niveaux) : déclenché ou pas, R — pour le Labo
+    amplitude: float | None = None  # amplitude du jour à l'entrée en % (règle du Plan < 0,7 %), -1 = pas de bougie ce jour-là
 
 
 def _bt_dict(f):
@@ -1170,7 +1171,18 @@ def _ecrire_bt(f, bid=None):
     p = profil_actif()
     b = _bt_dict(f)
     brut = {"niveaux": f.niveaux or [], "fibo": f.fibo, "ob": f.ob, "ut": f.ut, "session": f.session, "phases": f.phases,
-            "reactions": f.reactions, "pe": f.pe, "symbole_mt5": f.symbole, "pris_dans": "v2"}
+            "reactions": f.reactions, "pe": f.pe, "symbole_mt5": f.symbole, "pris_dans": "v2", "day_range_pct": f.amplitude}
+    if f.amplitude is None and bid is not None:          # MT5 absent à la modif : on garde l'amplitude déjà mesurée
+        db0 = stockage.connexion()
+        try:
+            r0 = db0.execute("SELECT ouvert, brut FROM backtests WHERE id=?", (bid,)).fetchone()
+        finally:
+            db0.close()
+        try:
+            if r0 and (r0["ouvert"] or "")[:10] == b["ouvert"][:10]:
+                brut["day_range_pct"] = (json.loads(r0["brut"] or "{}") or {}).get("day_range_pct")
+        except ValueError:
+            pass
     mm = f.mm or {}
     raisons = [str(x)[:80] for x in (f.raisons or []) if str(x).strip()] if f.propre == 0 else []
     vals = (annonces.symbole_base(f.symbole), b["sens"], b["ouvert"], f.entree, f.stop, f.tp, _r_du_mm(mm),
@@ -1211,6 +1223,7 @@ def _completer_bt(f, compte=None):
     f.phases = d.get("phases")
     f.reactions = d.get("reactions")
     f.pe = d.get("pe")
+    f.amplitude = d.get("amplitude_jour")
     if not f.mm or _r_du_mm(f.mm) is None:
         f.mm = d.get("management") or f.mm
     return True
@@ -1250,7 +1263,7 @@ def _rattrapage_bt():
             rx = brut.get("reactions") or {}
             if not brut.get("fibo") or (ph.get("version") == 7 and r.get("r") is not None
                                         and rx.get("version") == fiche_bt.VERSION_REACTIONS and rx.get("fini")
-                                        and brut.get("pe") is not None):
+                                        and brut.get("pe") is not None and brut.get("day_range_pct") is not None):
                 continue
             jeton = _PROFIL.set(r["source"][3:])
             try:
@@ -1397,6 +1410,8 @@ def _calcul_bt(f, compte=None):
             depuis = min(depuis_pe, marche.paris(float(min(f.fibo["debut"], f.fibo["fin"]))))
         except (TypeError, ValueError):
             pass
+    minuit = o.replace(hour=0, minute=0, second=0, microsecond=0)
+    depuis = min(depuis, minuit)                    # amplitude du jour : bougies depuis minuit (Paris) du jour d'entrée
     bougies, ut_mm = _bougies_bt(f.symbole, depuis - timedelta(minutes=2), o + timedelta(days=8), compte, o)
     if len(bougies) < 5 or bougies[0]["t"] > calendar.timegm(o.timetuple()) + 900:
         raise HTTPException(404, f"MT5 n'a pas les bougies de {f.symbole} à cette date ({o:%d/%m/%Y}), ni en M1, ni en M5, ni en M15 : "
@@ -1405,6 +1420,10 @@ def _calcul_bt(f, compte=None):
     coupes = sorted(datetime.fromisoformat(n["dt"]) for n in news_liste if n["delta_min"] >= 0 and n.get("cut"))
     e_ts = calendar.timegm(o.timetuple())
     apres = [c for c in bougies if c["t"] >= e_ts - 120]
+    # amplitude du jour à l'entrée (règle du Plan, même calcul que la V1 `_amp_backfill_once`) : (plus haut − plus bas)
+    # de minuit à l'entrée / ouverture de minuit, en %. Pas 2 bougies ce jour-là avant l'entrée : -1 (= mesuré, gardé).
+    jour = [c for c in bougies if calendar.timegm(minuit.timetuple()) <= c["t"] < e_ts and c.get("o")]
+    amplitude = round((max(c["h"] for c in jour) - min(c["l"] for c in jour)) / jour[0]["o"] * 100, 3) if len(jour) >= 2 else -1.0
     res = fiche_bt.mm(b, apres, coupes)
     if res.get("error"):
         raise HTTPException(400, res["error"])
@@ -1425,7 +1444,7 @@ def _calcul_bt(f, compte=None):
     if ph:
         g["phases"] = [{"nom": k, "debut": a_ts(v["debut"]), "fin": a_ts(v["fin"])}
                        for k, v in (("impulsion", ph["impulsion"]), ("correction", sel["correction"]), ("reaction", sel["reaction"])) if v]
-    return {"management": mgmt, "diag": res.get("diag"), "n_bougies": len(apres), "ut_bougies": ut_mm, "pe": pe,
+    return {"management": mgmt, "diag": res.get("diag"), "n_bougies": len(apres), "ut_bougies": ut_mm, "pe": pe, "amplitude_jour": amplitude,
             "prix_22h": fiche_bt.prix_22h(b, apres), "phases": ph, "reactions": rx, "graphique": g}
 
 
