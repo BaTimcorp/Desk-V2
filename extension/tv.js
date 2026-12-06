@@ -219,12 +219,20 @@ function tvBookmarklet(basketIn) {
   const JOUR = 86400;
   const CADRES = [["15", 2, 2], ["60", 8, 2], ["120", 10, 2], ["240", 41, 4]];   // M15, H1, H2, H4
   const echellePrix = ch => { try { return ch.getPanes()[0].getMainSourcePriceScale(); } catch (e) { return null; } };
+  const derniereBougie = ch => {                         // heure de la dernière bougie chargée (null si illisible)
+    try { const b = ch._chartWidget.model().mainSeries().bars(); const v = b.valueAt(b.lastIndex()); return v ? +v[0] : null; } catch (e) { return null; }
+  };
   const cadrer = async (ch, from, to, d) => {           // période + échelle des prix sur les bougies visibles
+    // Setup récent : la fin voulue (0 + 2 jours) peut tomber dans le week-end ou après aujourd'hui, là où il n'y a
+    // pas de bougies ; TradingView décale alors toute la fenêtre vers la gauche (Tim 06/12). On s'arrête donc à la
+    // dernière bougie qui existe (+ 3 bougies de marge).
     for (let essai = 0; essai < 3; essai++) {
-      try { await ch.setVisibleRange({ from, to }); } catch (e) {}
+      const der = derniereBougie(ch);
+      const fin = der ? Math.min(to, der + 3 * d) : to;
+      try { await ch.setVisibleRange({ from, to: fin }); } catch (e) {}
       let v = null; try { v = ch.getVisibleRange(); } catch (e) {}
-      if (v && Math.abs(v.from - from) <= 3 * d) break;  // cadrage pris (sinon les bougies chargent encore)
-      await attendre(350);
+      if (v && Math.abs(v.from - from) <= 3 * d && Math.abs(v.to - fin) <= 6 * d) break;   // début ET fin pris
+      await attendre(350);                               // sinon : les bougies chargent encore, on réessaie
     }
     const ps = echellePrix(ch);
     try { if (ps) ps.setAutoScale(true); } catch (e) {}

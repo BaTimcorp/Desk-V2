@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Envoyer au desk V2",
-  "version": "3.9",
+  "version": "3.10",
   "description": "Copie l'outil Position, l'OB (rectangle) et le Fibo de TradingView pour le Desk V2 (+ bougies M15 du graphique pour les OB).",
   "icons": {
     "16": "icons/16.png",
