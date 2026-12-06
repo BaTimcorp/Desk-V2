@@ -219,21 +219,28 @@ function tvBookmarklet(basketIn) {
   const JOUR = 86400;
   const CADRES = [["15", 2, 2], ["60", 8, 2], ["120", 10, 2], ["240", 41, 4]];   // M15, H1, H2, H4
   const echellePrix = ch => { try { return ch.getPanes()[0].getMainSourcePriceScale(); } catch (e) { return null; } };
-  const derniereBougie = ch => {                         // heure de la dernière bougie chargée (null si illisible)
-    try { const b = ch._chartWidget.model().mainSeries().bars(); const v = b.valueAt(b.lastIndex()); return v ? +v[0] : null; } catch (e) { return null; }
+  // Cadrage : sur TradingView.com, setVisibleRange n'existe pas (« Not implemented », testé 06/12). On cadre donc
+  // en bougies : espacement = largeur / nb de bougies voulues, décalage à droite = position de la dernière voulue.
+  const serie = ch => ch._chartWidget.model().mainSeries().bars();
+  const tPremier = ch => { try { const b = serie(ch), v = b.valueAt(b.firstIndex()); return v ? +v[0] : null; } catch (e) { return null; } };
+  const indexA = (ch, t) => {                            // index de la dernière bougie <= t
+    const b = serie(ch); let best = null;
+    for (let i = b.firstIndex(); i <= b.lastIndex(); i++) { const v = b.valueAt(i); if (!v) continue; if (+v[0] <= t) best = i; else break; }
+    return best;
   };
-  const cadrer = async (ch, from, to, d) => {           // période + échelle des prix sur les bougies visibles
-    // Setup récent : la fin voulue (0 + 2 jours) peut tomber dans le week-end ou après aujourd'hui, là où il n'y a
-    // pas de bougies ; TradingView décale alors toute la fenêtre vers la gauche (Tim 06/12). On s'arrête donc à la
-    // dernière bougie qui existe (+ 3 bougies de marge).
-    for (let essai = 0; essai < 3; essai++) {
-      const der = derniereBougie(ch);
-      const fin = der ? Math.min(to, der + 3 * d) : to;
-      try { await ch.setVisibleRange({ from, to: fin }); } catch (e) {}
-      let v = null; try { v = ch.getVisibleRange(); } catch (e) {}
-      if (v && Math.abs(v.from - from) <= 3 * d && Math.abs(v.to - fin) <= 6 * d) break;   // début ET fin pris
-      await attendre(350);                               // sinon : les bougies chargent encore, on réessaie
-    }
+  const cadrer = async (ch, from, to) => {               // période + échelle des prix sur les bougies visibles
+    try {
+      for (let k = 0; k < 20 && (tPremier(ch) || 0) > from; k++) {   // historique pas encore chargé : on le demande
+        try { ch._chartWidget.model().timeScale().requestMoreHistoryPoints(300); } catch (e) { break; }
+        await attendre(300);
+      }
+      const ts = ch.getTimeScale(), b = serie(ch), der = b.lastIndex();
+      const iF0 = indexA(ch, from), iF = iF0 != null ? iF0 : b.firstIndex();
+      const iT0 = indexA(ch, to), iT = Math.min(iT0 != null ? iT0 : der, der);
+      ts.setBarSpacing(ts.width() / Math.max(10, iT - iF + 3));
+      await attendre(60);
+      ts.setRightOffset(iT - der + 2);                    // négatif = recule dans l'historique
+    } catch (e) {}
     const ps = echellePrix(ch);
     try { if (ps) ps.setAutoScale(true); } catch (e) {}
     await attendre(250);                                 // le temps que le graphique se redessine
@@ -242,7 +249,7 @@ function tvBookmarklet(basketIn) {
     const ch = L.ch, shots = [];
     let m15 = [];
     const cur = String(L.ut || "");
-    let vue = null; try { vue = ch.getVisibleRange(); } catch (e) {}
+    let bs0 = null, ro0 = null; try { const ts = ch.getTimeScale(); bs0 = ts.barSpacing(); ro0 = ts.rightOffset(); } catch (e) {}
     const ps0 = echellePrix(ch);
     let auto0 = null, prix0 = null;
     try { if (ps0) { auto0 = ps0.isAutoScale(); prix0 = ps0.getVisiblePriceRange(); } } catch (e) {}
@@ -257,8 +264,9 @@ function tvBookmarklet(basketIn) {
         if (u === cur) continue;
         change = true;
         await changerUT(ch, u);
-        if (zero) await cadrer(ch, zero - avant * JOUR, zero + apres * JOUR, dureeUT(u));
-        else await attendre(300);
+        await attendre(150);
+        if (zero) await cadrer(ch, zero - avant * JOUR, zero + apres * JOUR);
+        else await attendre(250);
         const img = await shot();
         if (img) shots.push({ ut: nomUT(u), data: img });
         if (u === "15") { try { m15 = await bougies(ch); } catch (e) {} }
@@ -266,7 +274,8 @@ function tvBookmarklet(basketIn) {
     } catch (e) {}
     if (change && cur) {                                    // on remet ton UT, ton zoom et ton échelle de prix
       try { await changerUT(ch, cur); } catch (e) {}
-      if (vue) { try { await ch.setVisibleRange(vue); } catch (e) {} }
+      await attendre(150);
+      try { const ts = ch.getTimeScale(); if (bs0) ts.setBarSpacing(bs0); if (ro0 != null) ts.setRightOffset(ro0); } catch (e) {}
       const ps = echellePrix(ch);
       try {
         if (ps && auto0 === false && prix0) { ps.setAutoScale(false); ps.setVisiblePriceRange(prix0); }
