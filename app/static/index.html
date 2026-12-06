@@ -1183,7 +1183,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-06 14:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-06 14:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -3856,8 +3856,10 @@ function barreAnnees(toutes) {
 }
 let BT_SOURCE = "tout", BT_PLAN = "0", BT_SENS = "tous";
 try { BT_SOURCE = localStorage.getItem("btSource") || "tout"; BT_PLAN = localStorage.getItem("btPlan") || "0"; BT_SENS = localStorage.getItem("btSens") || "tous"; } catch {}
-if (BT_SOURCE === "plan") { BT_SOURCE = "tout"; BT_PLAN = "1"; }      // anciens boutons Plan / Réels (retirés 06/12)
-if (BT_SOURCE === "reels") BT_SOURCE = "tout";
+if (BT_SOURCE === "plan" || BT_SOURCE === "reels") {               // anciens boutons Plan / Réels (retirés 06/12) : on revient
+  BT_SOURCE = "tout"; BT_PLAN = "0";                               // sur V1 + V2, tous les trades, ET on l'enregistre (sinon le
+  try { localStorage.setItem("btSource", "tout"); localStorage.setItem("btPlan", "0"); } catch {}   // Plan revenait à chaque F5)
+}
 function qsBT(extra = {}) {
   const p = new URLSearchParams({propres: BT_FILTRE, source: BT_SOURCE, plan: BT_PLAN, sens: BT_SENS, ...extra});
   if (BT_ANNEES.size) p.set("annees", [...BT_ANNEES].join(","));
