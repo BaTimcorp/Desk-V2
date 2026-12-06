@@ -416,7 +416,7 @@ h2.grand{font-size:18px}
 .bte-tabs button:hover{color:var(--t2)} .bte-tabs button.on{background:linear-gradient(135deg,rgba(59,130,246,.35),rgba(139,92,246,.3));color:#fff}
 .bte-pane{display:none} .bte-pane.on{display:block}
 .bte-tv{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
-.bte-g4{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:10px} .bte-g3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+.bte-g2{display:grid;grid-template-columns:1fr 2fr;gap:10px;margin-top:14px} .bte-g4{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:10px} .bte-g3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
 .bte-l{display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--t3);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .bte-l input,.bte-l select,.bte-ro{font:inherit;font-size:15px;font-weight:600;color:var(--tx);background:rgba(0,0,0,.25);border:1px solid var(--ln);border-radius:11px;padding:10px 12px;outline:none;width:100%;box-sizing:border-box;font-feature-settings:'tnum';text-transform:none;letter-spacing:0}
 .bte-l input:focus,.bte-l select:focus{border-color:var(--bleu)} .bte-l select option,.bte-l select optgroup{background:#0d1226;color:var(--tx)}
@@ -1086,8 +1086,8 @@ h2.grand{font-size:18px}
   <div class="btf-h"><div id="bte-titre" class="bte-titre">Nouveau backtest</div>
     <div class="bte-h-act"><span id="bte-r" class="bte-r"></span><button class="btn btn-sec" id="bte-fermer">✕</button></div></div>
   <div class="bte-tabs" id="bte-tabs">
-    <button data-t="infos" class="on">Infos</button><button data-t="captures">Captures</button><button data-t="mm">MM</button>
-    <button data-t="pe">PE</button><button data-t="news">News</button><button data-t="rollover">Rollover</button></div>
+    <button data-t="infos" class="on">Infos</button><button data-t="captures">Graphique</button><button data-t="mm">MM</button>
+    <button data-t="pe">PE</button><button data-t="news">News</button><button data-t="rollover">Rollover</button><button data-t="details">Détails</button></div>
 
   <div class="bte-pane on" data-p="infos">
     <div class="bte-tv"><button class="sv-btn bleu" id="bte-tv">Coller depuis TradingView</button><span class="sv-dim" id="bte-tv-info"></span></div>
@@ -1099,12 +1099,14 @@ h2.grand{font-size:18px}
       <label class="bte-l bte-tp">Take profit<input id="bte-tp" inputmode="decimal" placeholder="0.0"></label>
     </div>
     <div class="bte-chip" id="bte-chip">Renseigne entrée, stop et TP…</div>
-    <div class="bte-phases" id="bte-phases"></div>
-    <details class="bte-niv" id="bte-niv"><summary><span>Tous les niveaux du setup</span><span class="sv-dim" id="bte-niv-n">—</span></summary><div id="bte-niv-liste"></div></details>
     <div class="bte-g3">
       <label class="bte-l">Date d'entrée<input id="bte-date" type="date"></label>
       <label class="bte-l">Heure d'entrée (Paris)<input id="bte-heure" type="time" value="09:00"></label>
       <div class="bte-l">Session (auto)<div class="bte-ro" id="bte-session">—</div></div>
+    </div>
+    <div class="bte-g2">
+      <div class="bte-l">Résultat (auto) <span class="aide" title="Calculé par le desk sur les bougies M1 de MT5 : ton TP tenu la nuit, avec les coupes news / mercredi / vendredi">i</span><div class="bte-ro" id="bte-res">—</div></div>
+      <div class="bte-l">Clôture (auto)<div class="bte-ro" id="bte-clo">—</div></div>
     </div>
     <div class="bte-pris">
       <div class="bte-l">Je l'aurais pris ? <span class="aide" title="Qualité du chart seulement (taille de l&#x27;OB, mouvement…), pas l&#x27;heure ni les news">i</span></div>
@@ -1112,11 +1114,17 @@ h2.grand{font-size:18px}
       <div id="bte-raisons-box" hidden><div class="sv-dim" style="font-size:12px;margin:10px 0 6px">Ce qui me dérange</div>
         <div class="bte-chips" id="bte-raisons"></div><div class="sv-dim" id="bte-raisons-auto" style="font-size:11.5px;margin-top:6px"></div></div>
     </div>
+    <div class="bte-l" style="margin-top:16px">Captures</div>
+    <div class="bte-tv"><button class="sv-btn bleu" id="bte-coller-img">📋 Coller la capture</button><span class="aide" title="Colle l&#x27;image copiée (presse-papier). Les captures de l&#x27;extension arrivent toutes seules avec « Coller depuis TradingView ».">i</span></div>
+    <div id="bte-caps"></div>
+  </div>
+
+  <div class="bte-pane" data-p="details">
+    <div class="bte-phases" id="bte-phases"></div>
+    <details class="bte-niv" id="bte-niv"><summary><span>Tous les niveaux du setup</span><span class="sv-dim" id="bte-niv-n">—</span></summary><div id="bte-niv-liste"></div></details>
   </div>
 
   <div class="bte-pane" data-p="captures">
-    <div class="bte-tv"><button class="sv-btn bleu" id="bte-coller-img">📋 Coller la capture</button><span class="aide" title="Colle l&#x27;image copiée (presse-papier). Les captures de l&#x27;extension arrivent toutes seules avec « Coller depuis TradingView ».">i</span></div>
-    <div id="bte-caps"></div>
     <div class="bte-carte">
       <div class="bte-carte-h"><div><b>Vérifier sur le graphique</b><span class="aide" title="Les bougies du calcul (bougies du PC, sinon MT5), avec ton entrée, ton stop, ton TP et tous les niveaux">i</span></div>
         <button class="sv-btn bleu" id="bte-graph-btn">Afficher le graphique</button></div>
@@ -1171,7 +1179,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-05 22:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-06 10:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2520,7 +2528,7 @@ function bteTab(t) {
   if (t === "pe") bteRenduPE(true);
   if (t === "news") bteNews();
   if (t === "rollover") bteRollover();
-  if (t === "captures") bteRenduCaps();
+  if (t === "infos") bteRenduCaps();
 }
 $("#bte-tabs").onclick = e => { const b = e.target.closest("button"); if (b) bteTab(b.dataset.t); };
 
@@ -2544,6 +2552,9 @@ function bteMaj() {
   }
   const tpm = BTE.mmAll.TP_ON || BTE.mmAll.PERR_ON;
   $("#bte-r").innerHTML = tpm && tpm.r != null ? `<span class="${cls(tpm.r)}">${rr(tpm.r)}</span>` : "";
+  $("#bte-res").innerHTML = tpm && tpm.r != null ? `<span class="${cls(tpm.r)}">${rr(tpm.r)}</span>${tpm.dur ? ` <span class="sv-dim">· ${esc(tpm.dur)}</span>` : ""}` : "—";
+  const pourquoi = tpm ? (tpm.why || (BTE.why.TP_ON || BTE.why.PERR_ON || {}).why) : "";
+  $("#bte-clo").textContent = tpm ? (pourquoi || "—") : "—";
   bteRenduNiveaux();
 }
 ["#bte-entree", "#bte-stop", "#bte-tp", "#bte-date", "#bte-heure"].forEach(k => $(k).addEventListener("input", bteMaj));
@@ -2687,7 +2698,8 @@ async function bteCollerTV(txt) {
   const sensTV = d.dir === "short" || (!d.dir && d.fibo && d.fibo.sens === "vente") ? "short" : "long";
   const obc = BTE.niveaux.find(z => z.cle === "ob_fibo" && z.haut != null);
   if (obc) $("#bte-entree").value = sensTV === "short" ? obc.bas : obc.haut;
-  (d.shots || []).forEach(u => { if (typeof u === "string" && u.startsWith("data:image") && !BTE.caps.some(c => c.data === u)) BTE.caps.push({cle: "", nom: "Capture TradingView", data: u, neuf: true}); });
+  (d.shots || []).forEach(x => { const u = typeof x === "string" ? x : x && x.data, ut = x && x.ut ? " " + x.ut : "";
+    if (typeof u === "string" && u.startsWith("data:image") && !BTE.caps.some(c => c.data === u)) BTE.caps.push({cle: "", nom: "TradingView" + ut, data: u, neuf: true}); });
   BTE.calc = null; BTE.mmAll = {};
   bteMaj(); bteRenduCaps(); bteAutoRaisons(); bteRenduPhases();
   if (BTE.fibo && bteValide(true)) bteCalcul();             // phases + MM tout de suite (bougies du PC / MT5)
@@ -2751,7 +2763,7 @@ document.addEventListener("paste", async e => {
   const t = cd?.getData("text") || "";
   if (estTV(t)) { e.preventDefault(); bteCollerTV(t).catch(er => bteMsg("✕ " + (er.message || er))); return; }
   const img = [...(cd?.items || [])].find(i => i.type.startsWith("image/"));
-  if (img) { e.preventDefault(); bteAjouterImage(await lireFichier(img.getAsFile()), "Capture collée"); bteTab("captures"); }
+  if (img) { e.preventDefault(); bteAjouterImage(await lireFichier(img.getAsFile()), "Capture collée"); bteTab("infos"); }
 });
 
 // --- calcul (bougies M1 de MT5) : MM, PE de chaque niveau, prix à 22h, graphique ---

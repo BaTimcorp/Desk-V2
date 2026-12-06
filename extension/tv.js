@@ -209,6 +209,42 @@ function tvBookmarklet(basketIn) {
     return u.includes("W") ? "W1" : u.includes("M") ? "MN" : "D1";
   };
   const dureeUT = res => { const u = String(res || "").toUpperCase(); return /^\d+$/.test(u) ? +u * 60 : u.includes("W") ? 604800 : 86400; };
+  const attendre = ms => new Promise(r => setTimeout(r, ms));
+  const changerUT = (ch, u) => new Promise(res => {      // change l'UT et attend les bougies (5 s max)
+    let fini = false; const ok = () => { if (!fini) { fini = true; res(); } };
+    try { const p = ch.setResolution(u, ok); if (p && p.then) p.then(ok, ok); } catch (e) { ok(); }
+    setTimeout(ok, 5000);
+  }).then(() => attendre(300));
+  const UTS_CAPTURE = ["15", "60", "120", "240"];        // M15, H1, H2, H4
+  const capturesUT = async (L, lv) => {
+    const ch = L.ch, shots = [];
+    let m15 = [];
+    const cur = String(L.ut || "");
+    let vue = null; try { vue = ch.getVisibleRange(); } catch (e) {}
+    const img0 = await shot();
+    if (img0) shots.push({ ut: nomUT(cur), data: img0 });
+    if (cur === "15") { try { m15 = await bougies(ch); } catch (e) {} }
+    const ts = [L.fib && L.fib.p1.t, L.fib && L.fib.p2.t, lv && lv.time].filter(Boolean).map(Number);
+    const a = ts.length ? Math.min(...ts) : null, b = ts.length ? Math.max(...ts) : null;
+    let change = false;
+    try {
+      for (const u of UTS_CAPTURE) {
+        if (u === cur) continue;
+        change = true;
+        await changerUT(ch, u);
+        if (a) { const d = dureeUT(u); try { await ch.setVisibleRange({ from: a - 60 * d, to: b + 40 * d }); } catch (e) {} }
+        await attendre(500);
+        const img = await shot();
+        if (img) shots.push({ ut: nomUT(u), data: img });
+        if (u === "15") { try { m15 = await bougies(ch); } catch (e) {} }
+      }
+    } catch (e) {}
+    if (change && cur) {                                    // on remet ton UT et ton zoom
+      try { await changerUT(ch, cur); } catch (e) {}
+      if (vue) { try { await ch.setVisibleRange(vue); } catch (e) {} }
+    }
+    return { shots, m15 };
+  };
   const run = async () => {
     let basket = basketIn;
     if (fromBm) { try { basket = JSON.parse(sessionStorage.getItem("deskTvBasket") || "null"); } catch (e) { basket = null; } }
@@ -244,19 +280,21 @@ function tvBookmarklet(basketIn) {
       const C = calculerZones(L.fib, basket.lv && basket.lv.dir, basket.ob, [], L.tick, null);  // les OB M15 : calculés par le desk (bougies MT5)
       basket.fibo = C.fibo; basket.zones = C.zones; basket.ut = L.ut;
     } catch (e) { basket.fibo = null; basket.zones = []; }
-    // Graphique en M15 : on envoie aussi les bougies M15 de TradingView autour du Fibo (24 h avant le 1 -> le 0),
-    // pour que le desk calcule les OB sur les MÊMES bougies que ton graphique (et pas celles de MT5 / autre broker).
+    // Captures multi-UT (Tim 06/12) : l'UT du graphique + M15 / H1 / H2 / H4. L'extension bascule vite sur
+    // chaque UT, cadre le setup, capture, puis remet TON UT et TON zoom (rien ne reste changé).
+    const multi = await capturesUT(L, basket.lv);
+    // Bougies M15 de TradingView autour du Fibo (24 h avant le 1 -> le 0), pour que le desk calcule les OB sur
+    // les MÊMES bougies que ton graphique : lues en M15 (ton UT ou pendant la bascule).
     basket.bougies = [];
     try {
-      if (L.fib && String(L.ut) === "15") {
+      if (L.fib && multi.m15.length) {
         const t1 = Math.min(L.fib.p1.t, L.fib.p2.t), t2 = Math.max(L.fib.p1.t, L.fib.p2.t);
-        basket.bougies = (await bougies(L.ch)).filter(b => b.t >= t1 - 86400 && b.t <= t2 + 900)
-          .map(b => [b.t, b.o, b.h, b.l, b.c]);
+        basket.bougies = multi.m15.filter(b => b.t >= t1 - 86400 && b.t <= t2 + 900).map(b => [b.t, b.o, b.h, b.l, b.c]);
       }
     } catch (e) { basket.bougies = []; }
     basket.seen = [...new Set([...(basket.seen || []), ...L.tools.flatMap(t => [t.id, t.key])])];
-    const img = await shot();
-    if (img) basket.shots.push(img);
+    const img = multi.shots.length ? multi.shots[0].data : null;
+    multi.shots.forEach(x => basket.shots.push(x));
     basket.at = now;
     const out = Object.assign({ desk: "tv", v: 3, symbol: basket.symbol }, basket.lv || {}, { ob: basket.ob || null, ut: basket.ut || "", fibo: basket.fibo || null, zones: basket.zones || [], bougies: basket.bougies || [], shots: basket.shots });
     let ok = true;
@@ -265,9 +303,9 @@ function tvBookmarklet(basketIn) {
     const n = basket.shots.length;
     // message court (2 lignes) : l'essentiel, le détail est dans le desk
     const sens = basket.lv ? (basket.lv.dir === "long" ? "achat" : "vente") : "";
-    const quoi = [sens, basket.fibo ? "Fibo ✓" : "pas de Fibo", basket.fibo ? (basket.bougies.length ? "bougies M15 ✓" : "pas en M15 : bougies MT5") : ""].filter(Boolean).join(" · ");
+    const quoi = [sens, basket.fibo ? "Fibo ✓" : "pas de Fibo", basket.fibo ? (basket.bougies.length ? "bougies M15 ✓" : "bougies MT5") : ""].filter(Boolean).join(" · ");
     if (!ok) say("Copie refusée : clique dans le graphique puis réessaie.", true);
-    else say(`📋 ${basket.symbol} · ${quoi} · ${n} capture${n > 1 ? "s" : ""}${img ? "" : " (capture impossible)"}\nColle dans le desk V2`);
+    else say(`📋 ${basket.symbol} · ${quoi} · ${n} capture${n > 1 ? "s" : ""}${img ? " (" + multi.shots.map(x => x.ut).join(" ") + ")" : " (capture impossible)"}\nColle dans le desk V2`);
     return basket;
   };
   return run();
