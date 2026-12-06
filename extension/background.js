@@ -316,7 +316,7 @@ function tvBookmarklet(basketIn) {
     } catch (e) { basket.bougies = []; }
     basket.seen = [...new Set([...(basket.seen || []), ...L.tools.flatMap(t => [t.id, t.key])])];
     const img = multi.shots.length ? multi.shots[0].data : null;
-    multi.shots.forEach(x => basket.shots.push(x));
+    basket.shots = multi.shots;   // 1 clic = toutes les UT : on REMPLACE les captures, plus d'accumulation entre les clics (Tim 06/12)
     basket.at = now;
     const out = Object.assign({ desk: "tv", v: 3, symbol: basket.symbol }, basket.lv || {}, { ob: basket.ob || null, ut: basket.ut || "", fibo: basket.fibo || null, zones: basket.zones || [], bougies: basket.bougies || [], shots: basket.shots });
     let ok = true;

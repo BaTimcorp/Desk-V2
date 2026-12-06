@@ -1179,7 +1179,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-06 10:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-06 11:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2698,6 +2698,7 @@ async function bteCollerTV(txt) {
   const sensTV = d.dir === "short" || (!d.dir && d.fibo && d.fibo.sens === "vente") ? "short" : "long";
   const obc = BTE.niveaux.find(z => z.cle === "ob_fibo" && z.haut != null);
   if (obc) $("#bte-entree").value = sensTV === "short" ? obc.bas : obc.haut;
+  if ((d.shots || []).length) BTE.caps = BTE.caps.filter(c => !(c.neuf && /^(TradingView|Capture TradingView)/.test(c.nom || "")));   // nouveau collage = remplace les captures TV pas encore enregistrées
   (d.shots || []).forEach(x => { const u = typeof x === "string" ? x : x && x.data, ut = x && x.ut ? " " + x.ut : "";
     if (typeof u === "string" && u.startsWith("data:image") && !BTE.caps.some(c => c.data === u)) BTE.caps.push({cle: "", nom: "TradingView" + ut, data: u, neuf: true}); });
   BTE.calc = null; BTE.mmAll = {};
