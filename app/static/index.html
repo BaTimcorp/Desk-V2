@@ -1090,7 +1090,7 @@ h2.grand{font-size:18px}
     <button data-t="pe">PE</button><button data-t="news">News</button><button data-t="rollover">Rollover</button><button data-t="details">Détails</button></div>
 
   <div class="bte-pane on" data-p="infos">
-    <div class="bte-tv"><button class="sv-btn bleu" id="bte-tv">Coller depuis TradingView</button><span class="sv-dim" id="bte-tv-info"></span></div>
+    <div class="bte-tv"><button class="sv-btn bleu" id="bte-tv">Coller depuis TradingView</button><button class="btn" id="bte-ok-haut">Enregistrer</button><span class="tr-msg" id="bte-tv-info"></span></div>
     <textarea id="bte-tv-zone" class="tr-tv-zone" rows="1" placeholder="Ctrl+V ici" hidden style="width:100%;margin-bottom:10px"></textarea>
     <div class="bte-g4">
       <label class="bte-l">Actif<select id="bte-sym"><option value="">Chargement des actifs MT5…</option></select></label>
@@ -1179,7 +1179,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-06 11:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-06 12:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2509,7 +2509,7 @@ const MM_BAPTISTE = [["PERR", "PE"], ["PERR_ON", "PE ON"], ["2RR", "2R"], ["2RR_
 const MM_DEFAUT = [["1RR", "1R"], ["1RR_ON", "1R ON"], ["2RR", "2R"], ["2RR_ON", "2R ON"], ["3RR", "3R"], ["3RR_ON", "3R ON"], ["PERR", "PE"], ["PERR_ON", "PE ON"]];
 const mmModes = () => PROFIL === "baptiste" || (!PROFIL && (PROFILS[0] || {}).id === "baptiste") ? MM_BAPTISTE : MM_DEFAUT;
 const bteNum = id => num($(id).value);
-function bteMsg(t, ok) { const m = $("#bte-msg"); m.textContent = t || ""; m.className = "tr-msg " + (ok ? "ok" : "ko"); }
+function bteMsg(t, ok) { ["#bte-msg", "#bte-tv-info"].forEach(k => { const m = $(k); m.textContent = t || ""; m.className = "tr-msg " + (ok ? "ok" : "ko"); }); }   // message aussi en haut, à côté des boutons
 function parisDe(ts) {          // horodatage UTC (s) → {date, heure} en heure de Paris
   const p = Object.fromEntries(new Intl.DateTimeFormat("fr-CA", {timeZone: PARIS, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false})
     .formatToParts(new Date(ts * 1000)).map(x => [x.type, x.value]));
@@ -3050,7 +3050,7 @@ async function bteEnregistrer() {
                       "\n\nEnregistrer quand même (sans résultat) ?")) { bteTab("mm"); return bteMsg("Pas enregistré : " + $("#bte-mm-note").textContent.replace(/^✕ /, "")); }
   }
   const corps = bteCorps({mm: bteCollecteMM()});
-  $("#bte-ok").disabled = true; bteMsg("Enregistrement…", true);
+  $("#bte-ok").disabled = $("#bte-ok-haut").disabled = true; bteMsg("Enregistrement…", true);
   try {
     const r = BTE.id ? await api("/api/bt/" + BTE.id, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corps)})
       : await api("/api/bt", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corps)});
@@ -3073,9 +3073,9 @@ async function bteEnregistrer() {
       if (location.hash === h) rechargerBT(); else location.hash = h;
     }, 700);
   } catch (e) { bteMsg("✕ " + e.message); }
-  $("#bte-ok").disabled = false;
+  $("#bte-ok").disabled = $("#bte-ok-haut").disabled = false;
 }
-$("#bte-ok").onclick = bteEnregistrer;
+$("#bte-ok").onclick = $("#bte-ok-haut").onclick = bteEnregistrer;
 $("#bte-suppr").onclick = async () => {
   if (!BTE.id || !confirm("Supprimer ce backtest (et ses captures) ?")) return;
   try { await api("/api/bt/" + BTE.id, {method: "DELETE"}); $("#bte").hidden = true; bteFermerGraph(); rechargerBT(); } catch (e) { bteMsg("✕ " + e.message); }

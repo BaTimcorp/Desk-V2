@@ -63,7 +63,8 @@ Liste vivante : Baptiste et Tim expliquent, Claude note ici et tient l'état à 
 | 52 | Extension 3.9 : chaque clic REMPLACE les captures (avant, elles s'ajoutaient d'un clic à l'autre pour le même trade → 12 captures) ; dans le desk, un nouveau collage remplace les captures TradingView pas encore enregistrées | Bug vu par Tim (06/12) | ✅ validé par Tim (06/12) |
 | 53 | Extension 3.10 : setup récent → la fin du cadrage (0 + 2 jours) tombait dans le week-end / le futur et TradingView décalait la fenêtre vers la gauche (H1 / H2 / H4 sans le setup) ; fin bornée à la dernière bougie + vérif du début ET de la fin | Bug vu par Tim (06/12) | ❌ sans effet (06/12) |
 | 54 | Extension 3.11 : vraie cause du cadrage raté = setVisibleRange « Not implemented » sur TradingView.com (rien ne bougeait) ; cadrage refait en bougies (espacement + décalage, historique chargé si besoin), testé en direct sur TradingView (setup récent + ancien, ton M15 remis à l'identique, ~2 s) | Bug vu par Tim (06/12) | ✅ validé par Tim (06/12) |
-| 55 | Extension 3.12 : H1 = 9 jours avant le 0 (au lieu de 8), H2 = 13 jours avant (au lieu de 10) ; H4 inchangé | Demande de Tim (06/12) | ⏳ à valider en ligne |
+| 55 | Extension 3.12 : H1 = 9 jours avant le 0 (au lieu de 8), H2 = 13 jours avant (au lieu de 10) ; H4 inchangé | Demande de Tim (06/12) | ✅ validé par Tim (06/12) |
+| 56 | Backtest V2 : bouton « Enregistrer » aussi en haut, juste à côté de « Coller depuis TradingView » (plus besoin de descendre) ; les messages (collage, enregistrement, erreurs) s'affichent aussi à côté | Demande de Tim (06/12) | ⏳ à valider en ligne |
 | 3 | Ajouter les autres pages du menu une par une (Baptiste choisit l'ordre) | Le menu ne montre que le Dashboard pour l'instant | ✅ |
 | 4 | Accueil « Bonjour <prénom> » : réglage `prenom` dans config.json (Baptiste par défaut), pas encore testé pour Tim | Desk partagé à deux | 💡 |
 
