@@ -1114,6 +1114,7 @@ h2.grand{font-size:18px}
       <div class="bte-l">Résultat (auto) <span class="aide" title="Calculé par le desk sur les bougies M1 de MT5 : ton TP tenu la nuit, avec les coupes news / mercredi / vendredi">i</span><div class="bte-ro" id="bte-res">—</div></div>
       <div class="bte-l">Clôture (auto)<div class="bte-ro" id="bte-clo">—</div></div>
     </div>
+    <div class="bte-l" style="margin-top:14px">Tendance (tes dessins) <span class="aide" title="Lu par l’extension : ligne verticale NOIRE = début de la tendance de fond, ROUGE = nouveau départ après un gros break, ligne de tendance BLANCHE = un gros CHoCH. Jours comptés jusqu’à ton entrée.">i</span><div class="bte-ro" id="bte-tend">—</div></div>
     <div class="bte-pris">
       <div class="bte-l">Je l'aurais pris ? <span class="aide" title="Qualité du chart seulement (taille de l&#x27;OB, mouvement…), pas l&#x27;heure ni les news">i</span></div>
       <div class="bte-seg" id="bte-propre"><button data-p="1"><span>✓</span> Oui, chart propre</button><button data-p="0"><span>✕</span> Non, juste le setup</button></div>
@@ -1185,7 +1186,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-06 15:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-06 16:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2695,6 +2696,8 @@ async function bteCollerTV(txt) {
   if (d.time) { const p = parisDe(d.time); $("#bte-date").value = p.date; $("#bte-heure").value = p.heure; }
   BTE.heureFixe = false; BTE.heureAuto = "";
   BTE.fibo = d.fibo || null; BTE.ob = d.ob || null; BTE.ut = d.ut || "";
+  if (d.tendance && (d.tendance.noire || d.tendance.rouge || (d.tendance.chochs || []).length)) BTE.tendance = d.tendance;   // sans dessins : on garde les anciens
+  bteRenduTendance();
   BTE.niveaux = (d.zones || []).filter(z => !z.ut);
   try {
     const n = await api("/api/bt/niveaux" + qs(), {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({symbole: sym, fibo: d.fibo, ob: d.ob, zones: d.zones || [], bougies: d.bougies || []})});
@@ -2774,11 +2777,21 @@ document.addEventListener("paste", async e => {
 });
 
 // --- calcul (bougies M1 de MT5) : MM, PE de chaque niveau, prix à 22h, graphique ---
+// Tendance lue sur les dessins TradingView (Tim 06/12) : jours jusqu'à l'entrée
+function bteRenduTendance() {
+  const T = BTE.tendance, el = $("#bte-tend"); if (!el) return;
+  if (!T) { el.textContent = "—"; return; }
+  const e = T.entree, j = t => e ? nb((e - t) / 86400, 1) + " j" : "?";
+  const ch = T.chochs || [], der = ch.length ? Math.max(...ch.map(x => Math.max(x.t1, x.t2))) : null;
+  el.innerHTML = [T.noire ? `Fond <b>${j(T.noire)}</b>` : '<span class="dn">pas de ligne noire</span>',
+    T.rouge ? `Nouveau départ <b>${j(T.rouge)}</b>` : "pas de nouveau départ",
+    ch.length ? `<b>${ch.length}</b> gros CHoCH (dernier il y a ${j(der)})` : "aucun gros CHoCH"].join(" · ");
+}
 function bteCorps(extra = {}) {
   return {symbole: $("#bte-sym").value, entree: bteNum("#bte-entree"), stop: bteNum("#bte-stop"), tp: bteNum("#bte-tp"), ouvert: bteOuvert(),
           niveaux: BTE.niveaux || [], fibo: BTE.fibo, ob: BTE.ob, ut: BTE.ut || "", session: sessionDe($("#bte-heure").value),
           propre: BTE.propre === 0 ? 0 : 1, raisons: BTE.propre === 0 ? BTE.raisons : [],
-          phases: (BTE.calc && BTE.calc.phases) || BTE.phases || null, ...extra};
+          phases: (BTE.calc && BTE.calc.phases) || BTE.phases || null, tendance: BTE.tendance || null, ...extra};
 }
 async function bteCalcul(passe = 0) {
   if (!bteValide()) return null;
@@ -3022,7 +3035,7 @@ $("#bte-tf").onclick = e => { const b = e.target.closest("button[data-tf]"); if 
 
 // --- ouvrir / enregistrer / supprimer ---
 async function ouvrirEditeur(id) {
-  Object.assign(BTE, {id: id || null, phases: null, niveaux: [], fibo: null, ob: null, ut: "", caps: [], capsChargees: true, calc: null, calcCle: "", mmAll: {}, why: {}, news: null, newsCle: "", propre: 1, raisons: [], autoSeul: false, heureFixe: !!id, heureAuto: ""});
+  Object.assign(BTE, {id: id || null, phases: null, niveaux: [], fibo: null, ob: null, ut: "", caps: [], capsChargees: true, calc: null, calcCle: "", mmAll: {}, why: {}, news: null, newsCle: "", propre: 1, raisons: [], autoSeul: false, heureFixe: !!id, heureAuto: "", tendance: null});
   bteFermerGraph(); bteMsg("");
   await bteChargerRaisons();
   if (!ACTIFS_HTML) { try { remplirActifs(await api("/api/symboles" + qs())); } catch {} }
@@ -3039,11 +3052,11 @@ async function ouvrirEditeur(id) {
     if (![...$("#bte-sym").options].some(o => o.value === sym)) $("#bte-sym").prepend(new Option(sym, sym));
     $("#bte-sym").value = sym; $("#bte-entree").value = b.entree ?? ""; $("#bte-stop").value = b.stop ?? ""; $("#bte-tp").value = b.tp ?? "";
     if (b.ouvert) { $("#bte-date").value = b.ouvert.slice(0, 10); $("#bte-heure").value = b.ouvert.slice(11, 16); }
-    Object.assign(BTE, {niveaux: b.niveaux || [], fibo: b.fibo || null, ob: b.ob || null, ut: b.ut || "", mmAll: b.mm || {}, propre: b.propre === 0 ? 0 : 1, phases: b.phases || null,
+    Object.assign(BTE, {niveaux: b.niveaux || [], fibo: b.fibo || null, ob: b.ob || null, ut: b.ut || "", mmAll: b.mm || {}, propre: b.propre === 0 ? 0 : 1, phases: b.phases || null, tendance: b.tendance || null,
       raisons: (b.raisons || []).filter(Boolean),
       caps: (b.captures || []).map(c => ({...c, neuf: false})), capsChargees: false});
   } else $("#bte-sym").value = ACTIFS.find(n => baseSym(n) === "EURUSD") || ACTIFS[0] || "";
-  $("#bte").hidden = false; bteTab("infos"); bteMaj(); bteRenduCaps(); bteRenduMM(true); bteRenduPris(); bteRenduPhases();
+  $("#bte").hidden = false; bteTab("infos"); bteMaj(); bteRenduCaps(); bteRenduMM(true); bteRenduPris(); bteRenduPhases(); bteRenduTendance();
 }
 async function bteEnregistrer() {
   if (!bteValide()) return bteTab("infos");

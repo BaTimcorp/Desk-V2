@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-06 15:00"
+VERSION = "2026-12-06 16:00"
 
 
 @app.on_event("startup")
@@ -1206,7 +1206,7 @@ def backtest_fiche(bid: int):
              if (b.get("tp") and b.get("entree") and b.get("stop") and b["entree"] != b["stop"]) else None)
     extra = {k: brut.get(k) for k in ("session", "confidence", "emotion", "risk_pct", "timeframe", "setup")
              if brut.get(k) not in (None, "")}
-    v2 = {k: brut.get(k) for k in ("niveaux", "fibo", "ob", "ut", "symbole_mt5", "session", "phases")} if (b["source"] or "").startswith("v2:") else {}
+    v2 = {k: brut.get(k) for k in ("niveaux", "fibo", "ob", "ut", "symbole_mt5", "session", "phases", "tendance")} if (b["source"] or "").startswith("v2:") else {}
     return {**v2, "id": b["id"], "v": _v(b["source"]), "symbole": b["symbole"], "sens": b["sens"], "mm": mm,
             "ouvert": b["ouvert"], "ferme": b["ferme"], "entree": b["entree"], "stop": b["stop"], "tp": b["tp"],
             "sortie": b["sortie"], "r": b["r"], "rr_tp": rr_tp, "propre": b["propre"],
@@ -1247,6 +1247,7 @@ class BtForm(BaseModel):
     phases: dict | None = None      # impulsion / correction / réaction (fiche_bt.phases)
     reactions: dict | None = None   # réaction aux niveaux (fiche_bt.reactions_bt), source « Backtests V2 » du Labo
     pe: list | None = None          # PE de chaque niveau (fiche_bt.pe_niveaux) : déclenché ou pas, R — pour le Labo
+    tendance: dict | None = None    # dessins TradingView (Tim 06/12) : {noire, rouge, chochs:[{t1,p1,t2,p2}], entree} en s UTC
     amplitude: float | None = None  # amplitude du jour à l'entrée en % (règle du Plan < 0,7 %), -1 = pas de bougie ce jour-là
 
 
@@ -1280,7 +1281,18 @@ def _ecrire_bt(f, bid=None):
     p = profil_actif()
     b = _bt_dict(f)
     brut = {"niveaux": f.niveaux or [], "fibo": f.fibo, "ob": f.ob, "ut": f.ut, "session": f.session, "phases": f.phases,
-            "reactions": f.reactions, "pe": f.pe, "symbole_mt5": f.symbole, "pris_dans": "v2", "day_range_pct": f.amplitude}
+            "reactions": f.reactions, "pe": f.pe, "symbole_mt5": f.symbole, "pris_dans": "v2", "day_range_pct": f.amplitude,
+            "tendance": f.tendance}
+    if f.tendance is None and bid is not None:           # fiche recollée / modifiée sans dessins : on garde les anciens
+        db0 = stockage.connexion()
+        try:
+            r0 = db0.execute("SELECT brut FROM backtests WHERE id=?", (bid,)).fetchone()
+        finally:
+            db0.close()
+        try:
+            brut["tendance"] = (json.loads(r0["brut"] or "{}") or {}).get("tendance") if r0 else None
+        except ValueError:
+            pass
     if f.amplitude is None and bid is not None:          # MT5 absent à la modif : on garde l'amplitude déjà mesurée
         db0 = stockage.connexion()
         try:
@@ -1377,6 +1389,7 @@ def _rattrapage_bt():
             jeton = _PROFIL.set(r["source"][3:])
             try:
                 f = BtForm(symbole=brut.get("symbole_mt5") or r["symbole"], entree=r["entree"], stop=r["stop"], tp=r["tp"],
+                           tendance=brut.get("tendance"),
                            ouvert=r["ouvert"], niveaux=brut.get("niveaux") or [], fibo=brut.get("fibo"), ob=brut.get("ob"),
                            ut=brut.get("ut") or "", session=brut.get("session") or "", propre=r["propre"],
                            raisons=json.loads(r["raisons"] or "[]") if (r.get("raisons") or "").startswith("[") else [],
