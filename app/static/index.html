@@ -1023,6 +1023,8 @@ h2.grand{font-size:18px}
     <div class="barre">
       <div class="seg" id="bt-plan"><button data-p="0" class="on">Tous les trades</button><button data-p="1" title="Seulement ce que tu DEVRAIS prendre, dans la source choisie au-dessus : hors 12h30–13h30, hors mercredi/vendredi ≥ 17h, amplitude du jour < 0,7 % (mesurée sur les backtests V1 seulement), et sur deux setups corrélés le même jour on ne garde que le premier">Plan</button></div>
       <div class="seg" id="bt-sens"><button data-s="tous" class="on">Achats + ventes</button><button data-s="long">Achats</button><button data-s="short">Ventes</button></div>
+      <div class="seg" id="bt-frais"><button data-f="0" class="on">Tel quel</button><button data-f="1" title="R − (spread FTMO médian de la paire + 0,7 pip de commission sur le forex) ÷ SL en pips, sur tous les trades">Avec frais</button></div>
+      <span class="info" id="bt-frais-info"></span>
     </div>
     <div class="barre" id="bt-annees-barre"><span class="lbl">Années</span><div class="seg" id="bt-annees"></div></div>
     <div class="row6" id="bt-kpis"></div>
@@ -1183,7 +1185,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-06 14:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-06 15:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -3823,7 +3825,7 @@ let BT_FILTRE = "tous", BT_TRI = "r", BT_ANNEES = new Set(), BT_DATA = null, BT_
 const dateCourte = t => t ? t.slice(8, 10) + "/" + t.slice(5, 7) + "/" + t.slice(2, 4) : "—";
 const MOIS = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Aoû", "Sep", "Oct", "Nov", "Déc"];
 const kpi = (l, v, s = "", c = "", hero = false) => `<div class="glass kpi${hero ? " hero" : ""}"><div class="l">${l}</div><div class="big num ${c}">${v}</div><div class="s">${s}</div></div>`;
-const optsBT = () => ({box: "#chart-bt", bulle: "#bulle-bt", unite: "R", cle: BT_FILTRE + [...BT_ANNEES]});
+const optsBT = () => ({box: "#chart-bt", bulle: "#bulle-bt", unite: "R", cle: BT_FILTRE + BT_PLAN + BT_SENS + BT_FRAIS + [...BT_ANNEES]});
 const optsBA = () => ({box: "#chart-ba", bulle: "#bulle-ba", unite: "R", cle: BT_ACTIF + BT_FILTRE + [...BT_ANNEES]});
 const moisEntre = (a, b) => { if (!a || !b) return 0; return (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7)) + 1; };
 
@@ -3854,14 +3856,14 @@ function barreAnnees(toutes) {
   $("#bt-annees").innerHTML = toutes.length < 2 ? "" : `<button data-a="" class="${BT_ANNEES.size ? "" : "on"}">Toutes</button>` +
     toutes.map(a => `<button data-a="${a}" class="${BT_ANNEES.has(a) ? "on" : ""}">${a}</button>`).join("");
 }
-let BT_SOURCE = "tout", BT_PLAN = "0", BT_SENS = "tous";
-try { BT_SOURCE = localStorage.getItem("btSource") || "tout"; BT_PLAN = localStorage.getItem("btPlan") || "0"; BT_SENS = localStorage.getItem("btSens") || "tous"; } catch {}
+let BT_SOURCE = "tout", BT_PLAN = "0", BT_SENS = "tous", BT_FRAIS = "0";
+try { BT_SOURCE = localStorage.getItem("btSource") || "tout"; BT_PLAN = localStorage.getItem("btPlan") || "0"; BT_SENS = localStorage.getItem("btSens") || "tous"; BT_FRAIS = localStorage.getItem("btFrais") || "0"; } catch {}
 if (BT_SOURCE === "plan" || BT_SOURCE === "reels") {               // anciens boutons Plan / Réels (retirés 06/12) : on revient
   BT_SOURCE = "tout"; BT_PLAN = "0";                               // sur V1 + V2, tous les trades, ET on l'enregistre (sinon le
   try { localStorage.setItem("btSource", "tout"); localStorage.setItem("btPlan", "0"); } catch {}   // Plan revenait à chaque F5)
 }
 function qsBT(extra = {}) {
-  const p = new URLSearchParams({propres: BT_FILTRE, source: BT_SOURCE, plan: BT_PLAN, sens: BT_SENS, ...extra});
+  const p = new URLSearchParams({propres: BT_FILTRE, source: BT_SOURCE, plan: BT_PLAN, sens: BT_SENS, frais: BT_FRAIS, ...extra});
   if (BT_ANNEES.size) p.set("annees", [...BT_ANNEES].join(","));
   return "/api/backtests?" + p;
 }
@@ -3869,6 +3871,7 @@ function qsBT(extra = {}) {
 async function chargerBacktests() {
   try {
     const d = BT_DATA = await api(qsBT());
+    btFraisInfo(d);
     const imp = d.import;
     barreAnnees(d.toutes_annees);
     if (!d.n) {
@@ -3980,6 +3983,19 @@ document.querySelectorAll("#bt-source button").forEach(x => x.classList.toggle("
 function btSeg2() {
   document.querySelectorAll("#bt-plan button").forEach(x => x.classList.toggle("on", x.dataset.p === BT_PLAN));
   document.querySelectorAll("#bt-sens button").forEach(x => x.classList.toggle("on", x.dataset.s === BT_SENS));
+  document.querySelectorAll("#bt-frais button").forEach(x => x.classList.toggle("on", x.dataset.f === BT_FRAIS));
+}
+$("#bt-frais").onclick = e => { const b = e.target.closest("button"); if (!b) return;
+  BT_FRAIS = b.dataset.f; try { localStorage.setItem("btFrais", BT_FRAIS); } catch {} btSeg2(); rechargerBT(); };
+// état des spreads mesurés (Avec frais) ; mesure en cours = on recharge dans 20 s
+let BT_FRAIS_T = null;
+function btFraisInfo(d) {
+  const f = d && d.frais, el = $("#bt-frais-info");
+  if (!f) { el.textContent = ""; return; }
+  const m = f.manquants || [];
+  el.textContent = m.length ? (f.en_cours ? `Mesure du spread FTMO en cours (${f.mesurees}/${f.paires} paires)…` : `Spread non mesuré sur ${m.length > 3 ? m.length + " paires" : m.join(", ")} (allume l’agent MT5) : comptées avec la commission seule`)
+    : `Spread FTMO mesuré sur ${f.paires} paire${f.paires > 1 ? "s" : ""} + commission ${String(f.commission).replace(".", ",")} pip (forex)`;
+  clearTimeout(BT_FRAIS_T); if (f.en_cours) BT_FRAIS_T = setTimeout(rechargerBT, 20000);
 }
 $("#bt-plan").onclick = e => { const b = e.target.closest("button"); if (!b) return;
   BT_PLAN = b.dataset.p; try { localStorage.setItem("btPlan", BT_PLAN); } catch {} btSeg2(); rechargerBT(); };

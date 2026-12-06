@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-06 14:30"
+VERSION = "2026-12-06 15:00"
 
 
 @app.on_event("startup")
@@ -1012,7 +1012,8 @@ def _filtre_plan(lignes):
 
 
 @app.get("/api/backtests")
-def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source: str = "tout", plan: int = 0, sens: str = "tous"):
+def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source: str = "tout", plan: int = 0, sens: str = "tous",
+              frais: int = 0):
     """Backtests + chiffres clés.
     source = v1 | v2 | tout (« plan » = ancien nom de tout + plan=1) ; plan = 1 : seulement les trades conformes au
     plan, calculé DANS la source choisie (Tim 06/12) ; sens = tous | long | short (filtré APRÈS le plan, pour que la
@@ -1046,6 +1047,7 @@ def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source
                 or (db.execute("SELECT valeur FROM meta WHERE cle='import_v1'").fetchone() if pv1 == profils()[0]["profil_v1"] else None))
     finally:
         db.close()
+    info_frais = _appliquer_frais(lignes) if frais else None
     toutes = sorted({(b["ouvert"] or "")[:4] for b in lignes if b["ouvert"]})
     choix = {a for a in annees.split(",") if a}
     if choix:
@@ -1056,7 +1058,114 @@ def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source
     for b in lignes:
         b["v"] = _v(b.pop("source"))                     # v1 | v2 | reel (pastille dans les listes)
     return {**st, "toutes_annees": toutes, "import": json.loads(meta[0]) if meta else None,
-            "liste": list(reversed(lignes))}
+            "liste": list(reversed(lignes)), "frais": info_frais}
+
+
+# ---------------------------------------------------------------- frais des backtests (Tim 06/12)
+# R avec frais = R tel quel − (spread FTMO médian de la paire + commission) ÷ SL en pips, sur TOUS les trades.
+# Spread = médiane des spreads des bougies M1 MT5 des 14 derniers jours, 8 h → 21 h de Paris, une valeur par paire
+# (meta « spreads_ftmo », remesurée tous les 7 jours). Commission : forex seulement (0,7 pip, comme la V1).
+SPREAD_JOURS, SPREAD_VIE_J = 14, 7
+_SPREAD_FIL = {"en_cours": False}
+
+
+def _pip_base(base):
+    b = (base or "").upper()
+    if len(b) == 6 and b[:3] in annonces.MAJEURES and b[3:] in annonces.MAJEURES:
+        return 0.01 if b.endswith("JPY") else 0.0001
+    return 0.1 if b.startswith("XAU") else 0.01 if b.startswith("XAG") else 1.0
+
+
+def _est_forex(base):
+    b = (base or "").upper()
+    return len(b) == 6 and b[:3] in annonces.MAJEURES and b[3:] in annonces.MAJEURES
+
+
+def _spreads_lus():
+    db = stockage.connexion()
+    try:
+        r = db.execute("SELECT valeur FROM meta WHERE cle='spreads_ftmo'").fetchone()
+    finally:
+        db.close()
+    try:
+        return json.loads(r[0]) if r else {}
+    except ValueError:
+        return {}
+
+
+def _mesurer_spreads(bases):
+    """Mesure le spread FTMO médian (en pips) des paires données, via MT5 (agent en ligne). Tourne dans un fil."""
+    import statistics
+    tous = _spreads_lus()
+    for base in bases:
+        try:
+            def lire(base=base):
+                nom = ordres.trouver_symbole(base)
+                if not nom:
+                    return None
+                i = ordres.infos(nom)
+                fin = time.time()
+                sp = mt5_source.spreads_periode(nom, fin - SPREAD_JOURS * 86400, fin)
+                vals = [s for t, s in sp if 8 <= marche.paris(t).hour < 21]
+                return round(statistics.median(vals) * i["point"] / i["pip"], 2) if vals else None
+            v = _mt5(lire)
+        except Exception as e:
+            print(f"[spreads] {base} : {e}")
+            continue
+        if v is not None:
+            tous[base] = {"pips": v, "le": datetime.now().isoformat(timespec="minutes")}
+            db = stockage.connexion()
+            try:
+                with db:
+                    db.execute("INSERT OR REPLACE INTO meta(cle, valeur) VALUES ('spreads_ftmo', ?)", (json.dumps(tous),))
+            finally:
+                db.close()
+
+
+def _appliquer_frais(lignes):
+    """Retire les frais (en R) de chaque trade et de chaque mode du MM. Lance la mesure des spreads manquants /
+    trop vieux en fond (agent MT5). Renvoie {mesurees, manquants, en_cours, commission}."""
+    sp = _spreads_lus()
+    limite = (datetime.now() - timedelta(days=SPREAD_VIE_J)).isoformat()
+    bases = sorted({annonces.symbole_base(b.get("symbole") or "") for b in lignes if b.get("symbole")})
+    a_mesurer = [x for x in bases if x not in sp or (sp[x].get("le") or "") < limite]
+    if a_mesurer and not _SPREAD_FIL["en_cours"] and mt5_source.disponible():
+        import threading
+        ctx = contextvars.copy_context()
+
+        def fil():
+            _SPREAD_FIL["en_cours"] = True
+            try:
+                ctx.run(_mesurer_spreads, a_mesurer)
+            finally:
+                _SPREAD_FIL["en_cours"] = False
+        threading.Thread(target=fil, daemon=True).start()
+    manquants = set()
+    for b in lignes:
+        base = annonces.symbole_base(b.get("symbole") or "")
+        s = (sp.get(base) or {}).get("pips")
+        if s is None:
+            manquants.add(base)
+        try:
+            sl = abs(float(b["entree"]) - float(b["stop"])) / _pip_base(base)
+        except (TypeError, ValueError, KeyError):
+            continue
+        if not sl:
+            continue
+        cout = round(((s or 0) + (idees.COMMISSION_PIPS if _est_forex(base) else 0)) / sl, 3)
+        if b.get("r") is not None:
+            b["r"] = round(b["r"] - cout, 3)
+        try:
+            mm = json.loads(b.get("mm") or "{}")
+        except ValueError:
+            mm = None
+        if isinstance(mm, dict):
+            for v in mm.values():
+                if isinstance(v, dict) and isinstance(v.get("r"), (int, float)):
+                    v["r"] = round(v["r"] - cout, 3)
+            b["mm"] = json.dumps(mm)
+    return {"mesurees": len([x for x in bases if x in sp]), "paires": len(bases), "manquants": sorted(manquants),
+            "en_cours": _SPREAD_FIL["en_cours"], "commission": idees.COMMISSION_PIPS}
 
 
 def _backtest(bid):

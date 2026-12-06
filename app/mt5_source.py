@@ -164,6 +164,20 @@ def bougies_periode(symbole, tf, debut_utc, fin_utc):
         return out
 
 
+def spreads_periode(symbole, debut_utc, fin_utc):
+    """Spread (en POINTS) de chaque bougie M1 entre 2 instants UTC -> [(t UTC, spread)] (frais des backtests, Tim 06/12)."""
+    with _verrou:
+        base = decalage_serveur()
+        dec = decalage_a(debut_utc, base) * 3600
+        _appel("symbol_select", symbole, True)
+        a = datetime.fromtimestamp(int(debut_utc) + dec, timezone.utc)
+        b = datetime.fromtimestamp(int(fin_utc) + dec, timezone.utc)
+        rates = _appel("copy_rates_range", symbole, _tf("M1"), a, b)
+        if rates is None:
+            return []
+        return [(int(r["time"]) - dec, int(r["spread"])) for r in rates]
+
+
 def symboles():
     with _verrou:
         return [s.name for s in (_appel("symbols_get") or ()) if s.visible]
