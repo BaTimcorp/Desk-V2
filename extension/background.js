@@ -214,34 +214,56 @@ function tvBookmarklet(basketIn) {
     let fini = false; const ok = () => { if (!fini) { fini = true; res(); } };
     try { const p = ch.setResolution(u, ok); if (p && p.then) p.then(ok, ok); } catch (e) { ok(); }
     setTimeout(ok, 5000);
-  }).then(() => attendre(300));
-  const UTS_CAPTURE = ["15", "60", "120", "240"];        // M15, H1, H2, H4
+  });
+  // Cadrage de chaque UT autour du 0 du Fibo (Tim 06/12) : jours AVANT / APRÈS le 0. Ton UT : ton cadrage, pas touché.
+  const JOUR = 86400;
+  const CADRES = [["15", 2, 2], ["60", 8, 2], ["120", 10, 2], ["240", 41, 4]];   // M15, H1, H2, H4
+  const echellePrix = ch => { try { return ch.getPanes()[0].getMainSourcePriceScale(); } catch (e) { return null; } };
+  const cadrer = async (ch, from, to, d) => {           // période + échelle des prix sur les bougies visibles
+    for (let essai = 0; essai < 3; essai++) {
+      try { await ch.setVisibleRange({ from, to }); } catch (e) {}
+      let v = null; try { v = ch.getVisibleRange(); } catch (e) {}
+      if (v && Math.abs(v.from - from) <= 3 * d) break;  // cadrage pris (sinon les bougies chargent encore)
+      await attendre(350);
+    }
+    const ps = echellePrix(ch);
+    try { if (ps) ps.setAutoScale(true); } catch (e) {}
+    await attendre(250);                                 // le temps que le graphique se redessine
+  };
   const capturesUT = async (L, lv) => {
     const ch = L.ch, shots = [];
     let m15 = [];
     const cur = String(L.ut || "");
     let vue = null; try { vue = ch.getVisibleRange(); } catch (e) {}
+    const ps0 = echellePrix(ch);
+    let auto0 = null, prix0 = null;
+    try { if (ps0) { auto0 = ps0.isAutoScale(); prix0 = ps0.getVisiblePriceRange(); } } catch (e) {}
     const img0 = await shot();
     if (img0) shots.push({ ut: nomUT(cur), data: img0 });
     if (cur === "15") { try { m15 = await bougies(ch); } catch (e) {} }
-    const ts = [L.fib && L.fib.p1.t, L.fib && L.fib.p2.t, lv && lv.time].filter(Boolean).map(Number);
-    const a = ts.length ? Math.min(...ts) : null, b = ts.length ? Math.max(...ts) : null;
+    // ancre = le 0 du Fibo (son point le plus récent), sinon l'heure de l'outil Position
+    const zero = L.fib ? Math.max(L.fib.p1.t, L.fib.p2.t) : lv && lv.time ? Number(lv.time) : null;
     let change = false;
     try {
-      for (const u of UTS_CAPTURE) {
+      for (const [u, avant, apres] of CADRES) {
         if (u === cur) continue;
         change = true;
         await changerUT(ch, u);
-        if (a) { const d = dureeUT(u); try { await ch.setVisibleRange({ from: a - 60 * d, to: b + 40 * d }); } catch (e) {} }
-        await attendre(500);
+        if (zero) await cadrer(ch, zero - avant * JOUR, zero + apres * JOUR, dureeUT(u));
+        else await attendre(300);
         const img = await shot();
         if (img) shots.push({ ut: nomUT(u), data: img });
         if (u === "15") { try { m15 = await bougies(ch); } catch (e) {} }
       }
     } catch (e) {}
-    if (change && cur) {                                    // on remet ton UT et ton zoom
+    if (change && cur) {                                    // on remet ton UT, ton zoom et ton échelle de prix
       try { await changerUT(ch, cur); } catch (e) {}
       if (vue) { try { await ch.setVisibleRange(vue); } catch (e) {} }
+      const ps = echellePrix(ch);
+      try {
+        if (ps && auto0 === false && prix0) { ps.setAutoScale(false); ps.setVisiblePriceRange(prix0); }
+        else if (ps && auto0 === true) ps.setAutoScale(true);
+      } catch (e) {}
     }
     return { shots, m15 };
   };
