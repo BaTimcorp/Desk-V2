@@ -217,7 +217,7 @@ function tvBookmarklet(basketIn) {
   });
   // Cadrage de chaque UT autour du 0 du Fibo (Tim 06/12) : jours AVANT / APRÈS le 0. Ton UT : ton cadrage, pas touché.
   const JOUR = 86400;
-  const CADRES = [["15", 2, 2], ["60", 8, 2], ["120", 10, 2], ["240", 41, 4]];   // M15, H1, H2, H4
+  const CADRES = [["15", 2, 2], ["60", 9, 2], ["120", 13, 2], ["240", 41, 4]];   // M15, H1, H2, H4
   const echellePrix = ch => { try { return ch.getPanes()[0].getMainSourcePriceScale(); } catch (e) { return null; } };
   // Cadrage : sur TradingView.com, setVisibleRange n'existe pas (« Not implemented », testé 06/12). On cadre donc
   // en bougies : espacement = largeur / nb de bougies voulues, décalage à droite = position de la dernière voulue.
