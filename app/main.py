@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-06 12:00"
+VERSION = "2026-12-06 13:00"
 
 
 @app.on_event("startup")
@@ -1012,11 +1012,15 @@ def _filtre_plan(lignes):
 
 
 @app.get("/api/backtests")
-def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source: str = "tout"):
+def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source: str = "tout", plan: int = 0, sens: str = "tous"):
     """Backtests + chiffres clés.
-    source = v1 | v2 | tout | plan (V1 + V2 conformes au plan) ; propres = tous | propres (chart propre) | setup (setup seul) ;
+    source = v1 | v2 | tout (« plan » = ancien nom de tout + plan=1) ; plan = 1 : seulement les trades conformes au
+    plan, calculé DANS la source choisie (Tim 06/12) ; sens = tous | long | short (filtré APRÈS le plan, pour que la
+    règle « un seul de deux setups corrélés » voie aussi l'autre sens) ; propres = tous | propres (chart propre) | setup (setup seul) ;
     annees = « 2025,2026 » (vide = toutes) ; symbole = une paire (page d'un actif), vide = tous."""
     pv1 = profil_actif()["profil_v1"]
+    if source == "plan":
+        source, plan = "tout", 1
     srcs = _sources_bt(source)
     db = stockage.connexion()
     try:
@@ -1030,12 +1034,14 @@ def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source
             cond.append("symbole=?"); par.append(symbole.upper())
         lignes = [dict(r) for r in db.execute(
             "SELECT id, source, symbole, sens, ouvert, ferme, entree, stop, tp, sortie, r, propre, mm, note"
-            + (", brut" if source == "plan" else "") + " FROM backtests"
+            + (", brut" if plan else "") + " FROM backtests"
             + (" WHERE " + " AND ".join(cond) if cond else "") + " ORDER BY ouvert", par)]
-        if source == "plan":
+        if plan:
             lignes = _filtre_plan(lignes)
             for b in lignes:
                 b.pop("brut", None)
+        if sens in ("long", "short"):
+            lignes = [b for b in lignes if (b.get("sens") or "") == sens]
         meta = (db.execute("SELECT valeur FROM meta WHERE cle=?", (f"import_v1:{pv1}",)).fetchone()
                 or (db.execute("SELECT valeur FROM meta WHERE cle='import_v1'").fetchone() if pv1 == profils()[0]["profil_v1"] else None))
     finally:
