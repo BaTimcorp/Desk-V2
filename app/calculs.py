@@ -26,6 +26,14 @@ def debut_jour_serveur(dec_h, maintenant=None):
     return int(srv // 86400 * 86400 - (dec_h or 0) * 3600)
 
 
+RAISONS = {4: "sl", 5: "tp", 6: "stop out"}        # deal.reason (DEAL_REASON_SL / TP / SO) ; sinon fermeture à la main
+
+
+def _moyen(deals):
+    v = sum(d.get("volume") or 0 for d in deals)
+    return round(sum((d.get("price") or 0) * (d.get("volume") or 0) for d in deals) / v, 6) if v else None
+
+
 def trades_fermes(deals, dec_h):
     """Regroupe les deals par position (entrée + sorties partielles) : 1 ligne par position fermée."""
     par_pos = {}
@@ -51,6 +59,8 @@ def trades_fermes(deals, dec_h):
             "ferme_utc": _utc(fin.get("time") or 0, dec_h),
             "ouvert_utc": _utc(debut.get("time") or 0, dec_h),
             "entree_complete": bool(p["entrees"]),  # False = entrée hors de la période demandée
+            "prix_entree": _moyen(p["entrees"]), "prix_sortie": _moyen(p["sorties"]),
+            "raison": RAISONS.get(fin.get("reason")),  # comment la position s'est fermée (fiche du trade, Tim 07/12)
         })
     out.sort(key=lambda t: t["ferme_utc"], reverse=True)
     return out
@@ -79,6 +89,12 @@ def regrouper(trades):
                  "pnl_par_compte": {}, "lots": 0.0, "pnl": 0.0, "ouvert_utc": debut}
             groupes.append(g)
         g["positions"].append(t.get("position"))
+        if g["positions"][:-1]:                     # prix moyens pondérés par les lots
+            for k in ("prix_entree", "prix_sortie"):
+                if g.get(k) is not None and t.get(k) is not None and (g["lots"] + (t.get("lots") or 0)):
+                    g[k] = round((g[k] * g["lots"] + t[k] * (t.get("lots") or 0)) / (g["lots"] + (t.get("lots") or 0)), 6)
+            if t.get("raison") != g.get("raison"):
+                g["raison"] = g.get("raison") or t.get("raison")
         g["lots"] = round(g["lots"] + (t.get("lots") or 0), 2)
         g["pnl"] = round(g["pnl"] + (t.get("pnl") or 0), 2)
         g["ferme_utc"] = max(g["ferme_utc"], t["ferme_utc"])

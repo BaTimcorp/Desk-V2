@@ -19,7 +19,7 @@ from . import stockage
 if stockage.EN_LIGNE:                    # desk en ligne : faux module MetaTrader5 qui passe par l'agent du PC (AVANT mt5_source)
     from . import distant
     distant.install()
-from . import acces, annonces, calculs, captures, fiche_bt, idees, import_v1, marche, mt5_source, notifs, ordres, profil_prive, reactions, surveillance, synchro
+from . import acces, annonces, calculs, captures, fiche_bt, idees, import_v1, marche, mt5_source, note_ad, notifs, ordres, profil_prive, reactions, surveillance, synchro
 
 ICI = Path(__file__).resolve().parent
 RACINE = ICI.parent
@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-07 18:30"
+VERSION = "2026-12-07 21:30"
 
 
 @app.on_event("startup")
@@ -905,6 +905,234 @@ def journal_trades(compte: str = None, jours: int = 45):
     capital = float(c.get("capital_initial") or premier or 10000)
     return {"devise": (info or {}).get("currency") or "", "capital": capital,
             "trades": calculs.regrouper(calculs.trades_fermes(deals, dec or 0))}   # 1 trade = 1 idée
+
+
+# ---------------------------------------------------------------- Fiche d'un trade réel (Journal, demande de Tim 07/12)
+# Captures : prises par l'extension quand Tim colle son idée (onglet Idée de trade) → table prises, rattachées ensuite
+# au trade MT5 de même paire / sens / entrée. Trades de la V1 : lignes r1: (import V1), avec leurs captures et leur note.
+# Note A→D : celle de la V1 si elle existe, sinon calculée (note_ad.py, bougies MT5 via l'agent) et gardée en mémoire.
+class PriseForm(BaseModel):
+    symbole: str
+    entree: float
+    stop: float
+    tp: float | None = None
+    tendance: dict | None = None
+    ob: str = ""
+    shots: list = []                # [{ut, data}] captures M15 / H1 / H2 / H4 de l'extension
+
+
+def _enregistrer_image(data):
+    import hashlib
+    octets, typ = captures._data_url(data)
+    if typ not in captures.EXT:
+        raise ValueError(typ)
+    h = hashlib.sha256(octets).hexdigest()[:40]
+    dossier = stockage.DOSSIER / "captures"
+    dossier.mkdir(parents=True, exist_ok=True)
+    f = dossier / f"{h}.{captures.EXT[typ]}"
+    if not f.exists():
+        f.write_bytes(octets)
+    return h, typ
+
+
+@app.post("/api/prises")
+def prise_enregistrer(f: PriseForm):
+    """Idée collée depuis TradingView : garde ses captures pour la fiche du futur trade. Même idée recollée dans les
+    24 h (même paire, entrée, stop) = mise à jour, ses captures TradingView sont remplacées."""
+    prof, base = profil_actif()["id"], annonces.symbole_base(f.symbole)
+    sens = "long" if f.stop < f.entree else "short"
+    maintenant = datetime.now().isoformat(timespec="minutes")
+    hier = (datetime.now() - timedelta(hours=24)).isoformat(timespec="minutes")
+    imgs = []
+    for i, x in enumerate(f.shots or []):
+        data = x if isinstance(x, str) else (x or {}).get("data")
+        ut = "" if isinstance(x, str) else str((x or {}).get("ut") or "")
+        try:
+            imgs.append((f"tv_{ut or i + 1}", *_enregistrer_image(data)))
+        except Exception:
+            continue
+    db = stockage.connexion()
+    try:
+        with db:
+            r = db.execute("SELECT id FROM prises WHERE profil=? AND symbole=? AND entree=? AND stop=? AND cree_le>=? "
+                           "ORDER BY id DESC", (prof, base, f.entree, f.stop, hier)).fetchone()
+            if r:
+                pid = r["id"]
+                db.execute("UPDATE prises SET tp=?, cree_le=?, tendance=COALESCE(?, tendance), ob=? WHERE id=?",
+                           (f.tp, maintenant, json.dumps(f.tendance) if f.tendance else None, f.ob, pid))
+            else:
+                pid = db.execute("INSERT INTO prises(profil, symbole, sens, entree, stop, tp, cree_le, tendance, ob) VALUES (?,?,?,?,?,?,?,?,?)",
+                                 (prof, base, sens, f.entree, f.stop, f.tp, maintenant,
+                                  json.dumps(f.tendance) if f.tendance else None, f.ob)).lastrowid
+            if imgs:
+                db.execute("DELETE FROM captures WHERE backtest_id=? AND cle LIKE 'tv_%'", (-pid,))
+                db.executemany("INSERT OR REPLACE INTO captures(backtest_id, cle, empreinte, type) VALUES (?,?,?,?)",
+                               [(-pid, c, h, t) for c, h, t in imgs])
+    finally:
+        db.close()
+    return {"ok": True, "id": pid, "captures": len(imgs)}
+
+
+def _prise(pid):
+    db = stockage.connexion()
+    try:
+        r = db.execute("SELECT * FROM prises WHERE id=? AND profil=?", (pid, profil_actif()["id"])).fetchone()
+    finally:
+        db.close()
+    if not r:
+        raise HTTPException(404, "Trade introuvable")
+    return dict(r)
+
+
+@app.get("/api/prises/{pid:int}/capture/{cle}")
+def prise_capture(pid: int, cle: str, v: str = ""):
+    _prise(pid)
+    try:
+        octets, typ = captures.image({"id": -pid, "source": "prise"}, cle, RACINE)
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e))
+    from fastapi.responses import Response
+    return Response(octets, media_type=typ, headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+def _reels_v1():
+    """Vrais trades de la V1 du profil (source r1:) avec leurs n° de position MT5."""
+    src = _sources_bt("reels")[0]
+    db = stockage.connexion()
+    try:
+        rows = [dict(r) for r in db.execute("SELECT id, symbole, sens, ouvert, ferme, entree, stop, tp, sortie, r, brut "
+                                            "FROM backtests WHERE source=? ORDER BY ouvert DESC", (src,))]
+    finally:
+        db.close()
+    for r in rows:
+        b = json.loads(r.pop("brut") or "{}")
+        r["positions"] = [x.strip() for x in str(b.get("mt5_position_ids") or "").replace(";", ",").split(",") if x.strip()]
+        r["note"] = b.get("grade_calc") if b.get("grade_calc") not in (None, "", "-") else None
+        try:
+            r["note_info"] = json.loads(b.get("grade_info") or "{}")
+        except (TypeError, ValueError):
+            r["note_info"] = {}
+        r["v1_id"] = r.pop("id")
+    return rows
+
+
+@app.get("/api/journal/v1")
+def journal_v1():
+    """Liste des vrais trades de la V1 (Journal › Tous mes trades)."""
+    return {"trades": _reels_v1()}
+
+
+class FicheTrade(BaseModel):
+    v1_id: int | None = None
+    symbole: str | None = None
+    sens: str | None = None          # BUY | SELL
+    positions: list = []
+    ouvert_utc: float | None = None
+    ferme_utc: float | None = None
+    lots: float | None = None
+    pnl: float | None = None
+    prix_entree: float | None = None
+    prix_sortie: float | None = None
+    raison: str | None = None
+    comptes: list = []
+
+
+_CLOTURE = {"sl": "Stop loss touché", "tp": "Take profit touché", "stop out": "Stop out (marge)"}
+
+
+def _note_memo(cle, calcul):
+    db = stockage.connexion()
+    try:
+        r = db.execute("SELECT valeur FROM meta WHERE cle='notes_ad'").fetchone()
+    finally:
+        db.close()
+    tout = json.loads(r[0]) if r else {}
+    if cle in tout:
+        return tout[cle]["note"], tout[cle]["info"]
+    note, info = calcul()
+    if note:
+        tout[cle] = {"note": note, "info": info, "le": datetime.now().isoformat(timespec="minutes")}
+        db = stockage.connexion()
+        try:
+            with db:
+                db.execute("INSERT OR REPLACE INTO meta(cle, valeur) VALUES ('notes_ad', ?)", (json.dumps(tout),))
+        finally:
+            db.close()
+    return note, info
+
+
+@app.post("/api/journal/fiche")
+def journal_fiche(t: FicheTrade):
+    """Fiche d'un trade réel : niveaux, résultat, clôture, note A→D, captures (V1 ou prises de l'extension)."""
+    v1 = None
+    reels = _reels_v1()
+    if t.v1_id is not None:
+        v1 = next((r for r in reels if r["v1_id"] == t.v1_id), None)
+        if not v1:
+            raise HTTPException(404, "Trade de la V1 introuvable")
+    else:
+        pos = {str(p) for p in t.positions or []}
+        v1 = next((r for r in reels if pos & set(r["positions"])), None)
+    out = {"source": "v1" if v1 else "v2", "captures": [], "note": None, "note_info": {}, "note_err": None}
+    if v1:
+        out.update(symbole=v1["symbole"], sens="BUY" if v1["sens"] == "long" else "SELL", ouvert=v1["ouvert"], ferme=v1["ferme"],
+                   entree=v1["entree"], stop=v1["stop"], tp=v1["tp"], sortie=v1["sortie"], r=v1["r"],
+                   note=v1["note"], note_info=v1["note_info"])
+        b = _backtest(v1["v1_id"])
+        out["captures"] = [{**c, "url": f"/api/backtests/{v1['v1_id']}/capture/{c['cle']}?v={c['v']}"} for c in captures.liste(b, RACINE)]
+    if t.v1_id is None:                 # trade lu dans MT5 : ses chiffres priment
+        if not t.symbole or not t.ouvert_utc:
+            raise HTTPException(400, "Trade incomplet")
+        base, achat = annonces.symbole_base(t.symbole), t.sens == "BUY"
+        out.update(symbole=base, sens=t.sens, ouvert=fiche_bt.paris_iso(t.ouvert_utc), ferme=fiche_bt.paris_iso(t.ferme_utc) if t.ferme_utc else None,
+                   lots=t.lots, pnl=t.pnl, comptes=t.comptes, cloture=_CLOTURE.get(t.raison or "", "Fermé à la main (ou par une règle du desk)"))
+        if t.prix_entree:
+            out["entree"] = t.prix_entree
+        if t.prix_sortie:
+            out["sortie"] = t.prix_sortie
+        # captures de l'idée collée avant le trade : même paire, même sens, entrée proche, collée dans les 5 jours avant
+        ouvert = marche.paris(t.ouvert_utc)
+        db = stockage.connexion()
+        try:
+            cands = [dict(r) for r in db.execute(
+                "SELECT * FROM prises WHERE profil=? AND symbole=? AND sens=? AND cree_le BETWEEN ? AND ?",
+                (profil_actif()["id"], base, "long" if achat else "short",
+                 (ouvert - timedelta(days=5)).isoformat(timespec="minutes"), (ouvert + timedelta(hours=1)).isoformat(timespec="minutes")))]
+        finally:
+            db.close()
+        e = t.prix_entree
+        cands = [c for c in cands if e is None or abs(c["entree"] - e) <= max(abs(c["entree"] - c["stop"]) * 0.3, idees.pip_of(base) * 3)]
+        pr = min(cands, key=lambda c: (abs(c["entree"] - e) if e else 0, -c["id"]), default=None)
+        if pr:
+            out["prise"] = pr["id"]
+            if not v1:
+                out.update(stop=pr["stop"], tp=pr["tp"])
+                try:
+                    out["tendance"] = json.loads(pr["tendance"]) if pr["tendance"] else None
+                except ValueError:
+                    pass
+            db = stockage.connexion()
+            try:
+                caps = [dict(r) for r in db.execute("SELECT cle, empreinte FROM captures WHERE backtest_id=?", (-pr["id"],))]
+            finally:
+                db.close()
+            out["captures"] = out["captures"] + [{"cle": c["cle"], "nom": "TradingView " + c["cle"][3:].replace("15", "M15").replace("60", "H1").replace("120", "H2").replace("240", "H4"),
+                                                  "v": c["empreinte"], "url": f"/api/prises/{pr['id']}/capture/{c['cle']}?v={c['empreinte']}"}
+                                                 for c in sorted(caps, key=lambda c: c["cle"])]
+        if out.get("stop") and out.get("entree") and out.get("sortie") and not v1:
+            risque = abs(out["entree"] - out["stop"])
+            out["r"] = round((1 if achat else -1) * (out["sortie"] - out["entree"]) / risque, 2) if risque else None
+        if not out["note"]:
+            raison = []
+            calc = lambda: _mt5_doux(lambda: note_ad.calculer(
+                base, achat, t.ouvert_utc, list(idees.SELL_MIN_SL),
+                lambda p2, tf, a, b_: mt5_source.bougies_periode(ordres.trouver_symbole(p2), tf, a, b_)), None, raison) \
+                or (None, {"err": raison[0] if raison else "MT5 ne répond pas"})
+            out["note"], info = _note_memo(f"{base}|{t.sens}|{int(t.ouvert_utc)}", calc)
+            out["note_info"], out["note_err"] = (info, None) if out["note"] else ({}, info.get("err"))
+    out["note_texte"] = note_ad.TEXTE.get(out["note"] or "", "")
+    out["note_detail"] = note_ad.explication(out["note_info"])
+    return out
 
 
 # ---------------------------------------------------------------- Backtests (importés de la V1)

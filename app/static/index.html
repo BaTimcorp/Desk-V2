@@ -512,6 +512,12 @@ h2.grand{font-size:18px}
 /* --- fiche d'un backtest --- */
 .btf-fond{position:fixed;inset:0;z-index:60;background:rgba(3,6,16,.72);backdrop-filter:blur(4px);display:flex;justify-content:center;align-items:flex-start;padding:40px 16px;overflow-y:auto}
 .btf-fond[hidden]{display:none}
+.jf-note{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:9px;font-weight:800;font-size:15px;color:#0b1020}
+.jf-A{background:#34D399}.jf-B{background:#60A5FA}.jf-C{background:#FBBF24}.jf-D{background:#FB7185}.jf-x{background:rgba(255,255,255,.12);color:var(--t2)}
+#trades li[data-jt],.jt-l[data-i]{cursor:pointer} #trades li[data-jt]:hover,.jt-l[data-i]:hover{background:rgba(255,255,255,.04)}
+.jt{max-height:520px;overflow-y:auto}
+.jt-l{display:grid;grid-template-columns:118px 90px 60px 1fr 40px 26px;gap:10px;align-items:center;padding:9px 6px;border-bottom:1px solid var(--ln);font-size:13px;border-radius:8px}
+.jt-l .jf-note{width:24px;height:24px;font-size:12.5px;border-radius:7px}
 .btf{width:min(980px,100%);padding:20px 22px;background:rgba(13,18,38,.96)}
 .btf-h{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
 .btf-h #btf-titre{font-size:18px;font-weight:800;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -968,6 +974,10 @@ h2.grand{font-size:18px}
       <div class="cal-tot" id="cal-tot"></div></div>
     <div class="cal" id="cal"></div>
   </div>
+  <div class="glass panel">
+    <div class="hd"><h2>Tous mes trades</h2><span class="info" id="jt-info">clique sur un trade pour ouvrir sa fiche</span></div>
+    <div class="jt" id="jt"><div class="dim">Chargement…</div></div>
+  </div>
   </section>
 
   <section id="vue-calendrier" class="vue" hidden>
@@ -1088,6 +1098,11 @@ h2.grand{font-size:18px}
   <div class="btf-h"><div id="btf-titre">—</div><button class="btn btn-sec" id="btf-fermer">✕ Fermer</button></div>
   <div id="btf-corps"></div>
 </div></div>
+<!-- fiche d'un trade réel (Journal, Tim 07/12) -->
+<div id="jf" class="btf-fond" hidden><div class="btf glass">
+  <div class="btf-h"><div id="jf-titre" style="font-size:18px;font-weight:800;display:flex;align-items:center;gap:10px;flex-wrap:wrap">—</div><button class="btn btn-sec" id="jf-fermer">✕ Fermer</button></div>
+  <div id="jf-corps"></div>
+</div></div>
 <!-- prise de trade backtest V2 : Infos · Captures · MM · PE · News · Rollover -->
 <div id="bte" class="btf-fond" hidden><div class="btf glass bte">
   <div class="btf-h"><div id="bte-titre" class="bte-titre">Nouveau backtest</div>
@@ -1187,7 +1202,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-07 18:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-07 21:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -1354,8 +1369,9 @@ function afficher(d) {
   // derniers trades fermés
   const now = Date.now() / 1000;
   $("#nb-jour").textContent = d.trades_jour ? `${d.trades_jour} aujourd'hui` : "";
-  $("#trades").innerHTML = d.derniers_trades.length ? d.derniers_trades.map(t =>
-    `<li><span class="t num">${memeJour(t.ferme_utc, now) ? hm(t.ferme_utc) : jour(t.ferme_utc)}</span><b>${esc(t.symbole)}</b>
+  DERNIERS = d.derniers_trades;
+  $("#trades").innerHTML = d.derniers_trades.length ? d.derniers_trades.map((t, i) =>
+    `<li data-jt="${i}" title="Ouvrir la fiche du trade"><span class="t num">${memeJour(t.ferme_utc, now) ? hm(t.ferme_utc) : jour(t.ferme_utc)}</span><b>${esc(t.symbole)}</b>
      <span class="side ${t.sens.toLowerCase()}">${t.sens}</span><span class="num ${cls(t.pnl)}">${argent(t.pnl, true)}</span></li>`).join("")
     : '<li class="vide" style="display:grid;border:0">Aucun trade fermé sur 30 jours</li>';
 
@@ -1832,6 +1848,58 @@ $("#rfDir").onclick = e => { const b = e.target.closest("button[data-dir]"); if 
 $("#rfCushion").oninput = computeFiche;
 $("#rfClose").onclick = () => $("#roFiche").hidden = true;
 $("#roFiche").onclick = e => { if (e.target.id === "roFiche") $("#roFiche").hidden = true; };
+
+// ---------- fiche d'un trade réel (Journal, Tim 07/12) : derniers trades + « Tous mes trades » (MT5 + V1) ----------
+let DERNIERS = [], JT_L = [], JT_SIG = "";
+const noteBadge = (n, petit) => `<span class="jf-note jf-${n || "x"}" title="Note A→D calculée">${n || "?"}</span>`;
+const fDate = iso => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(2, 4) + " " + iso.slice(11, 16) : "—";
+async function ficheTrade(t) {
+  $("#jf").hidden = false; $("#jf-titre").textContent = (t.symbole || "") + " · chargement…";
+  $("#jf-corps").innerHTML = '<div class="dim">Lecture du trade, de la note A→D (MT5) et des captures…</div>';
+  let f;
+  try { f = await api("/api/journal/fiche", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(t)}); }
+  catch (e) { $("#jf-corps").innerHTML = `<div class="sv-warn">${esc(e.message)}</div>`; return; }
+  const k = Math.min(5, Math.max(deci(f.entree), deci(f.stop), deci(f.tp), deci(f.sortie)));
+  const p = v => v == null ? "—" : prix(v, k);
+  $("#jf-titre").innerHTML = `${noteBadge(f.note)}<span>${esc(f.symbole)}</span><span class="side ${f.sens === "SELL" ? "sell" : "buy"}">${f.sens === "SELL" ? "VENTE" : "ACHAT"}</span>`
+    + `<span class="dim" style="font-size:12.5px;font-weight:500">${f.source === "v1" ? "trade de la V1" : "lu dans MT5"}${(f.comptes || []).length ? " · " + f.comptes.map(esc).join(", ") : ""}</span>`;
+  const cases = [["Entrée", p(f.entree)], ["Stop", p(f.stop)], ["TP", p(f.tp)], ["Sortie", p(f.sortie)],
+    ["Résultat", f.r == null ? "—" : `<span class="${cls(f.r)}">${f.r >= 0 ? "+" : ""}${nb(f.r)} R</span>`],
+    ["P&L", f.pnl == null ? "—" : `<span class="${cls(f.pnl)}">${argent(f.pnl, true)}</span>`],
+    ["Lots", f.lots == null ? "—" : nb(f.lots)], ["Ouvert", fDate(f.ouvert)], ["Fermé", fDate(f.ferme)]];
+  if (f.cloture) cases.push(["Clôture", esc(f.cloture)]);
+  const note = f.note ? `<div class="btf-note">${noteBadge(f.note)} <b style="margin-left:6px">Trade ${f.note}</b> : ${esc(f.note_texte)}${f.note_detail ? "<br><span class='dim'>" + esc(f.note_detail) + "</span>" : ""}<br><span class="dim">Risque du plan : A ×1,25 · B ×1 · C ×1 · D ×0,75</span></div>`
+    : `<div class="btf-note">Note A→D pas calculée : ${esc(f.note_err || "inconnue")}. Elle se calcule à la prochaine ouverture de la fiche avec l'agent MT5 branché.</div>`;
+  const caps = (f.captures || []).length ? `<div class="bte-caps" id="jf-caps">${f.captures.map(c => `<div class="bte-cap"><img src="${avecProfil(c.url)}" alt="${esc(c.nom)}" data-zoom loading="lazy"
+      onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'vide',textContent:'Image indisponible'}))"><div class="pied"><span>${esc(c.nom)}</span></div></div>`).join("")}</div>`
+    : `<div class="dim">Aucune capture${f.source === "v1" ? "" : " : colle ton idée depuis TradingView dans l'onglet Idée de trade avant d'entrer, l'extension prend M15, H1, H2 et H4"}.</div>`;
+  const td = f.tendance;
+  const jt = x => td && td.entree ? nb((td.entree - x) / 86400, 1) + " j" : "?";
+  const tend = td && td.noire ? `<div class="btf-t">Tendance (tes dessins)</div><div class="btf-note">Fond ${jt(td.noire)}${td.rouge ? " · nouveau départ " + jt(td.rouge) : ""} · ${(td.chochs || []).length} gros CHoCH</div>` : "";
+  $("#jf-corps").innerHTML = `<div class="btf-grille">${cases.map(([l, v]) => `<div>${l}<b>${v}</b></div>`).join("")}</div>`
+    + `<div class="btf-t">Note du trade</div>${note}${tend}<div class="btf-t">Captures</div>${caps}`;
+  const zc = $("#jf-caps"); if (zc) zc.onclick = e => { const z = e.target.closest("[data-zoom]"); if (z) { $("#bte-zoom img").src = z.src; $("#bte-zoom").hidden = false; } };
+}
+$("#jf-fermer").onclick = () => { $("#jf").hidden = true; };
+$("#jf").onclick = e => { if (e.target.id === "jf") $("#jf").hidden = true; };
+$("#trades").onclick = e => { const li = e.target.closest("li[data-jt]"); if (li && DERNIERS[+li.dataset.jt]) ficheTrade(DERNIERS[+li.dataset.jt]); };
+async function tousMesTrades() {
+  let m = {trades: []}, v = {trades: []};
+  try { [m, v] = await Promise.all([api("/api/journal/trades" + qsJ({jours: 365})).catch(() => ({trades: [], erreur: true})), api("/api/journal/v1")]); }
+  catch (e) { $("#jt").innerHTML = `<div class="dim">${esc(e.message)}</div>`; return; }
+  const vus = new Set(m.trades.flatMap(t => (t.positions || [t.position]).map(String)));
+  const iso = ts => new Date(ts * 1000).toLocaleString("sv-SE", {timeZone: PARIS}).replace(" ", "T");
+  const L = m.trades.map(t => ({t, quand: iso(t.ouvert_utc || t.ferme_utc), sym: baseSym(t.symbole), sens: t.sens, res: argent(t.pnl, true), c: cls(t.pnl), src: "MT5"}))
+    .concat(v.trades.filter(x => !x.positions.some(p => vus.has(p))).map(x => ({t: {v1_id: x.v1_id, symbole: x.symbole}, quand: x.ouvert, sym: x.symbole,
+      sens: x.sens === "short" ? "SELL" : "BUY", res: x.r == null ? "—" : (x.r >= 0 ? "+" : "") + nb(x.r) + " R", c: cls(x.r || 0), note: x.note, src: "V1"})))
+    .sort((a, b) => (b.quand || "").localeCompare(a.quand || ""));
+  const sig = JSON.stringify(L.map(x => [x.quand, x.res])); if (sig === JT_SIG) return; JT_SIG = sig; JT_L = L;
+  $("#jt-info").textContent = `${L.length} trades · ${m.erreur ? "MT5 ne répond pas : seulement ceux de la V1" : "MT5 (12 mois) + V1"} · clique pour ouvrir la fiche`;
+  $("#jt").innerHTML = L.length ? L.map((x, i) => `<div class="jt-l" data-i="${i}"><span class="dim">${fDate(x.quand)}</span><b>${esc(x.sym)}</b>
+      <span class="side ${x.sens === "SELL" ? "sell" : "buy"}">${x.sens}</span><span class="num ${x.c}">${x.res}</span>
+      <span class="dim" style="font-size:11.5px">${x.src}</span>${x.note ? noteBadge(x.note) : "<span></span>"}</div>`).join("") : '<div class="dim">Aucun trade</div>';
+}
+$("#jt").onclick = e => { const l = e.target.closest(".jt-l[data-i]"); if (l && JT_L[+l.dataset.i]) ficheTrade(JT_L[+l.dataset.i].t); };
 
 // ---------- calendrier du Journal (trades fermés, jour de clôture en heure de Paris) ----------
 const MOIS_LONG = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
@@ -2411,8 +2479,13 @@ async function idCollerTV(txt) {
   idChoisirActif(s && s.symbole ? s.symbole : baseSym(d.symbol || ""));
   $("#id-entree").value = d.entry; $("#id-stop").value = d.stop; $("#id-tp").value = d.tp ?? "";
   ID.ob = d.ob ? JSON.stringify(d.ob) : "";
-  idMsg(`✓ TradingView : ${$("#id-sym").value} ${d.dir === "short" ? "vente" : "achat"} · entrée ${d.entry} · SL ${d.stop}${d.tp != null ? " · TP " + d.tp : ""}`, true);
+  const nCaps = (d.shots || []).length;
+  idMsg(`✓ TradingView : ${$("#id-sym").value} ${d.dir === "short" ? "vente" : "achat"} · entrée ${d.entry} · SL ${d.stop}${d.tp != null ? " · TP " + d.tp : ""}${nCaps ? " · " + nCaps + " captures en cours d'enregistrement…" : ""}`, true);
   idPrep();
+  if (nCaps) api("/api/prises", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({   // captures pour la fiche du trade (Journal)
+      symbole: $("#id-sym").value, entree: d.entry, stop: d.stop, tp: d.tp ?? null, tendance: d.tendance || null, ob: ID.ob, shots: d.shots})})
+    .then(r => idMsg(`✓ TradingView : ${$("#id-sym").value} · entrée ${d.entry} · SL ${d.stop} · ${r.captures} captures gardées pour la fiche du trade (Journal)`, true))
+    .catch(e => idMsg("✕ Captures non gardées : " + e.message));
 }
 $("#id-tv").onclick = () => idCollerTV().catch(e => idMsg("✕ " + (e.message || e)));
 document.addEventListener("paste", e => {
@@ -3833,7 +3906,7 @@ function montrerVue() {
   } else if (VUE === "calendrier") { chargerEco();
   } else if (VUE === "danger") { loadDanger();
   } else if (VUE === "rollover") { loadRollover();
-  } else if (VUE === "journal") { dessinerCourbe(COURBE, true); calendrier(); if (JTOUS) { rafraichir(); courbe(); }
+  } else if (VUE === "journal") { dessinerCourbe(COURBE, true); calendrier(); tousMesTrades(); if (JTOUS) { rafraichir(); courbe(); }
   } else if (VUE === "idees") { chargerIdees();
   } else if (VUE === "labo") { chargerOB();
   } else if (VUE === "comptes") { chargerComptes();
@@ -4071,7 +4144,7 @@ $("#bt-importer").onclick = async () => {
     $("#bonjour").textContent = p.prenom ? `Bonjour ${p.prenom}` : "Bonjour";
     $("#profil-nom").textContent = p.prenom || "—";
     $("#compte").innerHTML = p.comptes.map(c => `<option>${esc(c)}</option>`).join("");
-    $("#compte").onchange = () => { rafraichir(); courbe(); if (VUE === "journal") calendrier(); majJComptes(); };
+    $("#compte").onchange = () => { rafraichir(); courbe(); if (VUE === "journal") { calendrier(); tousMesTrades(); } majJComptes(); };
     majJComptes();
   } catch (err) { alerte(err.message); }
   if (!p_verrouille) montrerVue();
