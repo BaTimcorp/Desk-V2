@@ -1186,7 +1186,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-06 16:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-07 18:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2374,7 +2374,7 @@ async function idPrep() {
     tete: z && z.gain_at_tp != null ? `<span class="it-info">TP ${idArgent(z.gain_at_tp, dev)} · ${nb(z.rr)} R</span>` : "",
     actions: `<div class="it-actions"><button class="it-btn" id="id-garder" title="Range cette idée dans « Idées en attente »">Garder l'idée</button></div>`,
     cote: '<div class="it-lab">Plan</div><div class="it-dim">Vérification…</div>',
-    bas: (z ? "" : `<div class="sv-warn">Lots non calculés : ${esc(d.mt5_raison || d.sizing_error || "MT5 éteint")}</div>`) + itHoraires(d, d.direction, e)});
+    bas: (z ? idMemo(d) : `<div class="sv-warn">Lots non calculés : ${esc(d.mt5_raison || d.sizing_error || "MT5 éteint")}</div>`) + itHoraires(d, d.direction, e)});
   $("#id-garder").onclick = idGarder;
   itPlan("prep", sy, d.direction, e, st);
 }
@@ -2426,13 +2426,15 @@ function idRisques(x, dev, id) {
       <span>→ ${z ? `<b>${nb(z.lots)} lot</b> · perte ${idArgent(z.loss_at_stop, dev)}` : "lots —"}</span>${rs.length > 1 ? `<button class="it-mini" data-rqdel="${id}" data-k="${k}" title="Enlever ce risque">✕</button>` : ""}</span>`; };
   return `<div class="it-bloc"><div class="it-lab">Risques</div><div class="it-rqs">${rs.map(ligne).join("")}${rs.length < 4 ? `<button class="it-mini" data-rqadd="${id}" title="Ajouter un 2e risque (ex. autre compte)">+ risque</button>` : ""}</div></div>`;
 }
+// lots calculés avec la valeur du pip gardée en mémoire (MT5 éteint, Tim 07/12)
+const idMemo = x => x.pip_memo ? `<div class="it-dim">MT5 éteint : lots calculés avec la valeur du pip du ${esc(x.pip_memo.slice(8, 10) + "/" + x.pip_memo.slice(5, 7) + " " + x.pip_memo.slice(11, 16))} · spread actuel inconnu</div>` : "";
 function idCarte(x, dev, badge, id, cle) {
   const z = x.sizing;
   return itCarte({cle, sym: x.symbole, dir: x.direction, badge, entree: x.entree, stop: x.stop, tp: x.tp, digits: x.digits,
     lots: z ? z.lots : null, perte: z ? z.loss_at_stop : null, dev,
     actions: id != null ? `<div class="it-actions"><button class="it-btn" data-poser="${id}" title="Ouvre l'onglet Trading avec cette idée (tu vérifies puis tu envoies)">Poser l'ordre</button><button class="it-mini" data-del="${id}" title="Retirer de la liste">Retirer</button></div>` : "",
     cote: '<div class="it-lab">Plan</div><div class="it-dim">Vérification…</div>',
-    bas: (z ? "" : `<div class="sv-warn">Lots non calculés : ${esc(x.mt5_raison || x.sizing_error || "MT5 éteint")}</div>`)
+    bas: (z ? idMemo(x) : `<div class="sv-warn">Lots non calculés : ${esc(x.mt5_raison || x.sizing_error || "MT5 éteint")}</div>`)
       + (id != null ? idRisques(x, dev, id) : "") + itHoraires(x, x.direction, x.entree)});
 }
 async function idAttente() {

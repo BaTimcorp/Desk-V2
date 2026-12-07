@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-06 16:00"
+VERSION = "2026-12-07 18:00"
 
 
 @app.on_event("startup")
@@ -1741,7 +1741,7 @@ def _positions_mt5(compte=None):
 
 
 # ---------------------------------------------------------------- management à suivre (Dashboard, demande de Tim 02/12)
-# Règles du plan de trading (Cerveau › Trading › Plan de trading) : gestion au TP (stop TP − 0,5 R, nouveau TP × 1,75),
+# Règles du plan de trading (Cerveau › Trading › Plan de trading) : sortie au TP de base (règle ×1,75 abandonnée le 07/12),
 # Danger news (FERMER / SERRER), décision overnight à 22 h (21 h le mercredi) avec le verdict Rollover, décalage du spread.
 SPREAD_PAIRES = {"NZDCHF": 1.2, "CADCHF": 1.2, "NZDCAD": 1.4, "CADJPY": 1.4, "NZDJPY": 1.3}
 
@@ -1771,12 +1771,9 @@ def _etapes(p, nv, nuit, now):
         if risque > 0 and tp:
             x = ((tp - e) if achat else (e - tp)) / risque
             if x > 0:
-                s2 = tp - 0.5 * risque if achat else tp + 0.5 * risque
-                t2 = e + 1.75 * x * risque if achat else e - 1.75 * x * risque
-                et("Au TP", f"Prix {f(tp, k)} (+{f(x)} R) : ne sors pas. Stop à {f(s2, k)} (+{f(x - 0.5)} R), "
-                            f"nouveau TP à {f(t2, k)} (+{f(1.75 * x)} R)")
+                et("Au TP", f"Prix {f(tp, k)} (+{f(x)} R) : sortie au TP, ne touche ni au TP ni au stop")
         elif risque <= 0:
-            et("Stop", f"Stop déjà en gain ({f(sl, k)}) : gestion au TP en cours, laisse courir jusqu'au TP"
+            et("Stop", f"Stop déjà en gain ({f(sl, k)}) : laisse courir jusqu'au TP"
                        + (f" {f(tp, k)}" if tp else ""), "ok")
         if not tp:
             et("Maintenant", "Pas de take profit : TP au prochain BOS", "wn")
@@ -1914,11 +1911,89 @@ def _mt5_doux(fn, compte=None, raison=None):
         return None
 
 
+# Valeur du pip gardée en mémoire (Tim 07/12) : comme la V1 (table sizing_pips), les lots se calculent même MT5 éteint,
+# avec la dernière valeur lue. Le spread, lui, reste « actuel » seulement (MT5 allumé).
+_MEMO_CHAMPS = ("symbole", "digits", "point", "pip", "tick_valeur", "tick_taille", "lot_min", "lot_max", "lot_pas", "devise_profit")
+_MEMO_FIL = {"en_cours": False, "dernier": 0.0}
+
+
+def _memo_lu():
+    db = stockage.connexion()
+    try:
+        r = db.execute("SELECT valeur FROM meta WHERE cle='pips_mt5'").fetchone()
+    finally:
+        db.close()
+    try:
+        return json.loads(r[0]) if r else {}
+    except ValueError:
+        return {}
+
+
+def _memo_ecrire(nouveaux):
+    if not nouveaux:
+        return
+    tous = _memo_lu()
+    tous.update(nouveaux)
+    db = stockage.connexion()
+    try:
+        with db:
+            db.execute("INSERT OR REPLACE INTO meta(cle, valeur) VALUES ('pips_mt5', ?)", (json.dumps(tous),))
+    finally:
+        db.close()
+
+
+def _memo_garde(i):
+    if i and i.get("tick_valeur") and i.get("tick_taille"):
+        _memo_ecrire({annonces.symbole_base(i["symbole"]): {**{k: i.get(k) for k in _MEMO_CHAMPS},
+                                                            "le": datetime.now().isoformat(timespec="minutes")}})
+
+
+def _infos_memo(symbole):
+    """Dernière valeur du pip connue (MT5 éteint) : infos sans bid/ask (pas de spread actuel). None si jamais lue."""
+    m = _memo_lu().get(annonces.symbole_base(symbole))
+    return {**m, "memo": m.get("le")} if m else None
+
+
+def _memo_recolte():
+    """Lit la valeur du pip des 28 paires (fil en fond, 1 fois toutes les 12 h quand MT5 répond)."""
+    nouveaux = {}
+    for base in idees.SELL_MIN_SL:
+        try:
+            i = _mt5(lambda base=base: (lambda nom: ordres.infos(nom) if nom else None)(ordres.trouver_symbole(base)))
+        except Exception as e:
+            print(f"[pips] {base} : {e}")
+            continue
+        if i and i.get("tick_valeur") and i.get("tick_taille"):
+            nouveaux[base] = {**{k: i.get(k) for k in _MEMO_CHAMPS}, "le": datetime.now().isoformat(timespec="minutes")}
+    _memo_ecrire(nouveaux)
+
+
+def _memo_lancer():
+    if _MEMO_FIL["en_cours"] or time.time() - _MEMO_FIL["dernier"] < 12 * 3600 or not mt5_source.disponible():
+        return
+    import threading
+    ctx = contextvars.copy_context()
+    _MEMO_FIL["dernier"] = time.time()
+
+    def fil():
+        _MEMO_FIL["en_cours"] = True
+        try:
+            ctx.run(_memo_recolte)
+        finally:
+            _MEMO_FIL["en_cours"] = False
+    threading.Thread(target=fil, daemon=True).start()
+
+
 def _infos_ou_rien(symbole):
     try:
-        return ordres.infos(symbole)
+        i = ordres.infos(symbole)
     except Exception:
         return None
+    try:
+        _memo_garde(i)
+    except Exception:
+        pass
+    return i
 
 
 def _devise():
@@ -1942,8 +2017,16 @@ def idees_apercu(symbole: str, entree: float, stop: float, tp: float = None, ris
         raise HTTPException(400, "L'entrée et le stop doivent être différents")
     raison = []
     i, dev = _mt5_doux(lambda: (_infos_ou_rien(symbole), _devise()), compte, raison) or (None, "")
+    if i:
+        _memo_lancer()
+    if dev:
+        _memo_ecrire({"_devise": dev})
+    lots_raison = _raison_lots(raison, i, symbole)
+    if not (i and i.get("tick_valeur") and i.get("tick_taille")):
+        i = _infos_memo(symbole) or i
+        dev = dev or (_memo_lu().get("_devise") or "")
     out = idees.apercu(symbole, entree, stop, tp, risque, idees.cloture(config()), i, devise=dev)
-    return {**out, "mt5_raison": _raison_lots(raison, i, symbole)}
+    return {**out, "mt5_raison": lots_raison, "pip_memo": (i or {}).get("memo")}
 
 
 def _raison_lots(raison, infos, symbole):
@@ -1976,6 +2059,16 @@ def idees_attente(compte: str = None):
         return infos, ordres_mt5, _devise()
     raison = []
     infos, ordres_mt5, dev = _mt5_doux(tout, compte, raison) or ({}, [], "")
+    if infos or dev:
+        _memo_lancer()
+    if dev:
+        _memo_ecrire({"_devise": dev})
+    mt5_infos = dict(infos)
+    for x in lst:
+        i = infos.get(x["symbole"])
+        if not (i and i.get("tick_valeur") and i.get("tick_taille")):
+            infos[x["symbole"]] = _infos_memo(x["symbole"]) or i
+    dev = dev or (_memo_lu().get("_devise") or "")
     cartes = []
     for x in lst:
         rs = idees.risques_de(x)
@@ -1987,7 +2080,8 @@ def idees_attente(compte: str = None):
             tailles.append(z.get("sizing"))
         cartes.append({**c, "id": x["id"], "entree": x["entree"], "stop": x["stop"], "tp": x["tp"], "risque": x["risque"],
                        "risques": rs, "tailles": tailles if c.get("sizing") else [],
-                       "mt5_raison": _raison_lots(raison, infos.get(x["symbole"]), x["symbole"]),
+                       "mt5_raison": _raison_lots(raison, mt5_infos.get(x["symbole"]), x["symbole"]),
+                       "pip_memo": (infos.get(x["symbole"]) or {}).get("memo"),
                        "ob": x["ob"], "cree_le": x["cree_le"]})
     cartes_mt5 = []
     for o in ordres_mt5:
@@ -1999,7 +2093,7 @@ def idees_attente(compte: str = None):
             continue
         cartes_mt5.append({**idees.apercu(o["symbol"], base["entree"], base["stop"], base["tp"], None, close,
                                           infos.get(o["symbol"]), lots=base["lots"], devise=dev), **base})
-    return {"idees": cartes, "ordres": cartes_mt5, "devise": dev, "mt5": bool(infos or ordres_mt5 or dev),
+    return {"idees": cartes, "ordres": cartes_mt5, "devise": dev, "mt5": bool(mt5_infos or ordres_mt5 or not raison),
             "mt5_raison": raison[0] if raison else None,
             "hold_db": marche.base("news_hold") is not None}
 
