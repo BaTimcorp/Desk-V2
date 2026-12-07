@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-07 18:00"
+VERSION = "2026-12-07 18:30"
 
 
 @app.on_event("startup")
@@ -1833,10 +1833,16 @@ def management(compte: str = None):
             nuit = {(r["symbol"], r.get("direction")): r for r in marche.rollover_positions(pos).get("positions", [])}
     except Exception:
         pass
-    out = {}
-    for p in pos:
-        cle = marche._pos_cle(p)
-        out[str(p["ticket"])] = _etapes(p, news.get(cle, {"news": []} if news or marche.base("news_ftmo") else None), nuit.get(cle), now)
+    out, groupes = {}, {}
+    for p in pos:                       # plusieurs positions d'un même trade = 1 carte (entrée moyenne pondérée), Tim 07/12
+        groupes.setdefault(f'{p["symbole"]}|{p["sens"]}', []).append(p)
+    for k, legs in groupes.items():
+        lots = sum(l.get("lots") or 0 for l in legs) or 1e-9
+        dec = max([len(str(v).split(".")[1]) for l in legs for v in (l.get("entree"), l.get("sl"), l.get("tp")) if v and "." in str(v)] or [5])
+        p = {**legs[0], "entree": round(sum((l.get("entree") or 0) * (l.get("lots") or 0) for l in legs) / lots, dec),
+             "sl": next((l["sl"] for l in legs if l.get("sl")), None), "tp": next((l["tp"] for l in legs if l.get("tp")), None)}
+        cle = marche._pos_cle(legs[0])
+        out[k] = _etapes(p, news.get(cle, {"news": []} if news or marche.base("news_ftmo") else None), nuit.get(cle), now)
     return {"positions": out}
 
 
@@ -2147,8 +2153,15 @@ def idees_positions(demo: bool = False, compte: str = None):
                 cache[s] = _infos_ou_rien(s)
             return cache[s]
         return idees.positions(mt5_source.positions(), infos_de, close, _devise())
-    d = _mt5_doux(lire, compte)
-    return {**(d or {"positions": [], "devise": ""}), "mt5": d is not None, "hold_db": hold}
+    raison = []
+    d = _mt5_doux(lire, compte, raison)
+    nom = None
+    try:
+        nom = _compte(compte).get("nom")
+    except HTTPException:
+        pass
+    return {**(d or {"positions": [], "devise": ""}), "mt5": d is not None, "mt5_raison": raison[0] if raison else None,
+            "compte": nom, "hold_db": hold}
 
 
 # ---------------------------------------------------------------- Trading (ordres) : COMPTE DÉMO UNIQUEMENT (ordres.py)

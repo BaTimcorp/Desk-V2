@@ -916,6 +916,9 @@ h2.grand{font-size:18px}
   </section>
 
   <section id="vue-idees" class="vue" hidden>
+  <div class="it-titre" style="margin-top:0">Positions en cours <button id="id-demo" class="it-mini">Simuler (démo)</button></div>
+  <div id="id-positions"><div class="sv-empty">Chargement des positions…</div></div>
+  <div class="it-titre">Nouvelle idée</div>
   <div class="it-barre">
     <button class="it-coller" id="id-tv" title="Lit directement le presse-papier : outil Position copié par l'extension « Envoyer au desk »">Coller depuis TradingView</button>
     <span class="it-ou">ou à la main</span>
@@ -931,8 +934,6 @@ h2.grand{font-size:18px}
   <div id="id-prep"></div>
   <div class="it-titre">Idées en attente</div>
   <div id="id-attente"></div>
-  <div class="it-titre">Positions en cours <button id="id-demo" class="it-mini">Simuler (démo)</button></div>
-  <div id="id-positions"></div>
   </section>
 
   <section id="vue-journal" class="vue" hidden>
@@ -1186,7 +1187,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-07 18:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-07 18:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -1366,8 +1367,8 @@ function afficher(d) {
       <td class="n num">${nb(p.lots)}</td><td class="n num">${prix(p.entree, k)}</td><td class="n num muted">${prix(p.sl, k)}</td><td class="n num muted">${prix(p.tp, k)}</td>
       <td class="n num">${prix(p.prix, k)}</td><td class="n num ${cls(p.pnl)}">${argent(p.pnl, true)}</td>
       <td class="n num muted">${memeJour(p.ouvert_utc, now) ? hm(p.ouvert_utc) : jour(p.ouvert_utc) + " " + hm(p.ouvert_utc)}</td></tr>`; }).join("")}</tbody></table>`
-    : '<div class="vide">Aucune position ouverte</div>';
-  $("#dpos-panel").style.display = d.positions.length ? "" : "none";     // Tim 05/12 : le bloc n'apparaît que quand un trade est ouvert
+    : `<div class="vide">Aucune position ouverte${$("#compte").value ? " sur " + esc($("#compte").value) : ""}</div>`;
+  $("#dpos-panel").style.display = "";     // Tim 07/12 : toujours visible (avant 05/12 : caché sans trade) → on voit si MT5 répond
 }
 
 // ---------- boucle ----------
@@ -1470,6 +1471,11 @@ async function rafraichir() {
     alerte(AVERT); afficher(d); LAST_D = d;
     if (PERIODE === 30) { COURBE = d.courbe; dessinerCourbe(COURBE); }
   } catch (err) {
+    if (err.message !== "Desk injoignable") {      // MT5 ne répond pas : on le dit au lieu de cacher le bloc
+      $("#dpos-panel").style.display = ""; $("#dpos-info").textContent = ""; $("#dmgmt").innerHTML = "";
+      $("#dpositions").innerHTML = `<div class="vide">MT5 ne répond pas : positions invisibles (${esc(err.message)})</div>`;
+      if (LAST_D) LAST_D.positions = [];
+    }
     if (err.message !== "Desk injoignable") alerte(err.message);
     else if (COUPURES >= 3) { alerte("Connexion au desk perdue (internet coupé ou desk en train de redémarrer) : ça revient tout seul."); $("#dot").className = "dot ko"; $("#etat").textContent = "Connexion perdue"; }
   }
@@ -2484,7 +2490,9 @@ async function idPositions() {
   bt.textContent = ID.demo ? "Quitter la démo" : "Simuler (démo)"; bt.classList.toggle("on", ID.demo);
   let d;
   try { d = await api("/api/idees/positions" + qs(ID.demo ? "demo=1" : "")); } catch (e) { box.innerHTML = `<div class="sv-empty">Indisponible : ${esc(e.message)}</div>`; return; }
-  if (!d.positions.length) { box.innerHTML = `<div class="sv-empty">Aucune position ouverte${d.mt5 === false ? " (MT5 non connecté)" : ""}</div>`; return; }
+  if (!d.positions.length) { box.innerHTML = d.mt5 === false
+      ? `<div class="sv-warn">MT5 ne répond pas : positions invisibles${d.compte ? " sur " + esc(d.compte) : ""} (${esc(d.mt5_raison || "agent MT5 éteint")}). Réessai dans 30 s.</div>`
+      : `<div class="sv-empty">Aucune position ouverte${d.compte ? " sur " + esc(d.compte) : ""}</div>`; return; }
   const dev = d.devise;
   box.innerHTML = (d.demo ? `<div class="sv-demo">DÉMO — fausses positions et fausses news. Heure simulée : <b>${svWhen(d.demo_now)}</b>. Rien n'est enregistré.</div>` : "")
     + d.positions.map(p => { const dg = p.digits ?? 5;
@@ -3492,9 +3500,11 @@ async function majManagement(force) {
   MG_T = Date.now();
   let m; try { m = (await api("/api/management" + qs())).positions || {}; } catch (e) { z.innerHTML = `<div class="dim" style="margin-top:10px">Management indisponible : ${esc(e.message)}</div>`; return; }
   const COUL = {ok: "var(--up)", wn: "var(--wn)", dn: "var(--dn)", info: "var(--t2)"};
-  z.innerHTML = `<div style="margin-top:14px;font-weight:700;font-size:13.5px">Management à suivre</div><div class="mg-grille">${LAST_D.positions.map(p => {
-    const l = m[String(p.ticket)] || [];
-    return `<div class="mg-carte"><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><b>${esc(p.symbole)}</b><span class="side ${p.sens.toLowerCase()}">${p.sens}</span></div>
+  const grp = {};                       // plusieurs positions d'un même trade = 1 carte (Tim 07/12)
+  LAST_D.positions.forEach(p => { const k = p.symbole + "|" + p.sens; (grp[k] = grp[k] || {k, symbole: p.symbole, sens: p.sens, n: 0, lots: 0}).n++; grp[k].lots += p.lots || 0; });
+  z.innerHTML = `<div style="margin-top:14px;font-weight:700;font-size:13.5px">Management à suivre</div><div class="mg-grille">${Object.values(grp).map(p => {
+    const l = m[p.k] || [];
+    return `<div class="mg-carte"><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><b>${esc(p.symbole)}</b><span class="side ${p.sens.toLowerCase()}">${p.sens}</span>${p.n > 1 ? `<span class="dim" style="font-size:12px">${p.n} positions · ${nb(p.lots)} lots</span>` : ""}</div>
       ${l.map(x => `<div class="mg-l"><span class="mg-q" style="color:${COUL[x.niveau] || COUL.info}">${esc(x.quand)}</span><span>${esc(x.quoi)}</span></div>`).join("") || '<div class="dim">—</div>'}</div>`;
   }).join("")}</div>`;
 }
