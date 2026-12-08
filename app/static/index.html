@@ -990,6 +990,7 @@ h2.grand{font-size:18px}
   <div class="glass panel">
     <div class="hd"><h2>Tous mes trades</h2><span class="info" id="jt-info">clique sur un trade pour ouvrir sa fiche</span></div>
     <div class="jt" id="jt"><div class="dim">Chargement…</div></div>
+    <div id="jt-ign" class="dim" style="font-size:12px;margin-top:10px"></div>
   </div>
   </section>
 
@@ -1225,7 +1226,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-08 20:45";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-08 21:15";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -1900,7 +1901,17 @@ async function ficheTrade(t) {
   const jt = x => td && td.entree ? nb((td.entree - x) / 86400, 1) + " j" : "?";
   const tend = td && td.noire ? `<div class="btf-t">Tendance (tes dessins)</div><div class="btf-note">Fond ${jt(td.noire)}${td.rouge ? " · nouveau départ " + jt(td.rouge) : ""} · ${(td.chochs || []).length} gros CHoCH</div>` : "";
   $("#jf-corps").innerHTML = `<div class="btf-grille">${cases.map(([l, v]) => `<div>${l}<b>${v}</b></div>`).join("")}</div>`
-    + `<div class="btf-t">Note du trade</div>${note}${tend}<div class="btf-t">Captures</div>${caps}`;
+    + `<div class="btf-t">Note du trade</div>${note}${tend}<div class="btf-t">Captures</div>${caps}`
+    + (f.source !== "v1" && (t.positions || [t.position]).filter(x => x != null).length ? `<div style="margin-top:18px;text-align:right"><button class="btn btn-sec" id="jf-ignorer" title="Pour un trade d'activation de compte, un test… : il disparaît du Journal, du calendrier et des stats (la balance du compte reste la vraie). Tu peux le remettre sous « Tous mes trades ».">Ne pas compter ce trade</button></div>` : "");
+  const bi = $("#jf-ignorer");
+  if (bi) bi.onclick = async () => {
+    if (!confirm(`Ne plus compter ce trade ${f.symbole} dans le Journal et les stats ?
+(la balance du compte reste la vraie ; tu pourras le remettre)`)) return;
+    try { await api("/api/trades/ignores", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({positions: (t.positions || [t.position]).filter(x => x != null).map(String), symbole: f.symbole, sens: f.sens, ferme_utc: t.ferme_utc, pnl: t.pnl, comptes: t.comptes || []})}); }
+    catch (e) { return alerte(e.message); }
+    $("#jf").hidden = true; JT_SIG = ""; CAL_SIG = ""; tousMesTrades(); calendrier(true); if (typeof rafraichir === "function") rafraichir();
+  };
   const zc = $("#jf-caps"); if (zc) zc.onclick = e => { const z = e.target.closest("[data-zoom]"); if (z) { $("#bte-zoom img").src = z.src; $("#bte-zoom").hidden = false; } };
 }
 $("#jf-fermer").onclick = () => { $("#jf").hidden = true; };
@@ -1916,6 +1927,7 @@ async function tousMesTrades() {
     .concat(v.trades.filter(x => !x.positions.some(p => vus.has(p))).map(x => ({t: {v1_id: x.v1_id, symbole: x.symbole}, quand: x.ouvert, sym: x.symbole,
       sens: x.sens === "short" ? "SELL" : "BUY", res: x.r == null ? "—" : (x.r >= 0 ? "+" : "") + nb(x.r) + " R", c: cls(x.r || 0), note: x.note, src: "V1"})))
     .sort((a, b) => (b.quand || "").localeCompare(a.quand || ""));
+  jtIgnores();
   const sig = JSON.stringify(L.map(x => [x.quand, x.res])); if (sig === JT_SIG) return; JT_SIG = sig; JT_L = L;
   $("#jt-info").textContent = `${L.length} trades · ${m.erreur ? "MT5 ne répond pas et aucun trade MT5 gardé : seulement ceux de la V1" : m.memo ? "MT5 éteint : trades MT5 gardés au " + fDate(m.memo) + " + V1" : "MT5 (12 mois) + V1"} · clique pour ouvrir la fiche`;
   $("#jt").innerHTML = L.length ? L.map((x, i) => `<div class="jt-l" data-i="${i}"><span class="dim">${fDate(x.quand)}</span><b>${esc(x.sym)}</b>
@@ -1923,6 +1935,16 @@ async function tousMesTrades() {
       <span class="dim" style="font-size:11.5px">${x.src}</span>${x.note ? noteBadge(x.note) : "<span></span>"}</div>`).join("") : '<div class="dim">Aucun trade</div>';
 }
 $("#jt").onclick = e => { const l = e.target.closest(".jt-l[data-i]"); if (l && JT_L[+l.dataset.i]) ficheTrade(JT_L[+l.dataset.i].t); };
+async function jtIgnores() {           // trades « pas comptés » (activation de compte…) avec un bouton pour les remettre
+  let L = [];
+  try { L = (await api("/api/trades/ignores")).liste; } catch { return; }
+  $("#jt-ign").innerHTML = L.length ? "Pas comptés : " + L.map(x => `<span style="margin-right:12px">${esc(x.symbole || "?")} ${x.ferme_utc ? fDate(new Date(x.ferme_utc * 1000).toLocaleString("sv-SE", {timeZone: PARIS}).replace(" ", "T")) : ""} ${x.pnl != null ? argent(x.pnl, true) : ""} <button class="mini" data-remettre="${esc(x.position)}">Remettre</button></span>`).join("") : "";
+}
+$("#jt-ign").onclick = async e => {
+  const b = e.target.closest("[data-remettre]"); if (!b) return;
+  try { await api("/api/trades/ignores/" + encodeURIComponent(b.dataset.remettre), {method: "DELETE"}); } catch (er) { return alerte(er.message); }
+  JT_SIG = ""; CAL_SIG = ""; tousMesTrades(); calendrier(true);
+};
 
 // ---------- calendrier du Journal (trades fermés, jour de clôture en heure de Paris) ----------
 const MOIS_LONG = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];

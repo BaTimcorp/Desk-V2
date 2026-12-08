@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-08 20:45"
+VERSION = "2026-12-08 21:15"
 
 
 @app.on_event("startup")
@@ -913,7 +913,7 @@ def journal_trades(compte: str = None, jours: int = 45):
             raise
         debut = time.time() - jours * 86400
         return {"devise": g.get("devise", ""), "capital": g.get("capital", 10000), "memo": g.get("le"), "mt5_raison": str(e.detail),
-                "trades": [t for t in g["trades"] if t["ferme_utc"] >= debut]}
+                "trades": _sans_ignores([t for t in g["trades"] if t["ferme_utc"] >= debut])}
     capital = float(c.get("capital_initial") or premier or 10000)
     out = {"devise": (info or {}).get("currency") or "", "capital": capital,
            "trades": calculs.regrouper(calculs.trades_fermes(deals, dec or 0))}   # 1 trade = 1 idée
@@ -921,7 +921,7 @@ def journal_trades(compte: str = None, jours: int = 45):
         g = _meta_json(cle)
         tous = {str(t.get("position")): t for t in g.get("trades") or []}
         tous.update({str(t.get("position")): t for t in out["trades"]})
-        garde = sorted(tous.values(), key=lambda t: t["ferme_utc"], reverse=True)
+        garde = sorted(_sans_ignores(tous.values()), key=lambda t: t["ferme_utc"], reverse=True)
         _meta_ecrire(cle, {"devise": out["devise"], "capital": capital, "le": datetime.now().isoformat(timespec="minutes"),
                            "trades": [t for t in garde if t["ferme_utc"] >= time.time() - 400 * 86400]})
     except Exception as e:
@@ -948,6 +948,66 @@ def _meta_ecrire(cle, val):
             db.execute("INSERT OR REPLACE INTO meta(cle, valeur) VALUES (?, ?)", (cle, json.dumps(val)))
     finally:
         db.close()
+
+
+# ---------------------------------------------------------------- Trades ignorés (Tim 08/12 : trade d'activation d'un compte)
+_IGN = [0.0, set()]
+
+
+def _ignores():
+    """Positions MT5 que le desk ne compte plus (Journal, calendrier, Dashboard, Comptes) : meta « trades_ignores »."""
+    if time.time() - _IGN[0] > 20:
+        _IGN[1] = {str(x.get("position")) for x in _meta_json("trades_ignores").get("liste") or []}
+        _IGN[0] = time.time()
+    return _IGN[1]
+
+
+calculs.IGNORES = _ignores
+
+
+def _sans_ignores(trades):
+    ign = _ignores()
+    return [t for t in trades if not ({str(p) for p in (t.get("positions") or [t.get("position")])} & ign)]
+
+
+class Ignorer(BaseModel):
+    positions: list
+    symbole: str | None = None
+    sens: str | None = None
+    ferme_utc: float | None = None
+    pnl: float | None = None
+    comptes: list = []
+
+
+@app.get("/api/trades/ignores")
+def trades_ignores():
+    return {"liste": _meta_json("trades_ignores").get("liste") or []}
+
+
+@app.post("/api/trades/ignores")
+def trades_ignorer(f: Ignorer):
+    if not f.positions:
+        raise HTTPException(400, "Trade sans numéro de position MT5")
+    g = _meta_json("trades_ignores")
+    liste = g.get("liste") or []
+    deja = {str(x.get("position")) for x in liste}
+    for p in f.positions:
+        if str(p) not in deja:
+            liste.append({"position": str(p), "symbole": f.symbole, "sens": f.sens, "ferme_utc": f.ferme_utc, "pnl": f.pnl,
+                          "comptes": f.comptes, "le": datetime.now().isoformat(timespec="minutes")})
+    _meta_ecrire("trades_ignores", {"liste": liste})
+    _IGN[0] = 0
+    _cache_accueil.clear()
+    return {"ok": True, "liste": liste}
+
+
+@app.delete("/api/trades/ignores/{position}")
+def trades_remettre(position: str):
+    liste = [x for x in _meta_json("trades_ignores").get("liste") or [] if str(x.get("position")) != position]
+    _meta_ecrire("trades_ignores", {"liste": liste})
+    _IGN[0] = 0
+    _cache_accueil.clear()
+    return {"ok": True, "liste": liste}
 
 
 # ---------------------------------------------------------------- Fiche d'un trade réel (Journal, demande de Tim 07/12)

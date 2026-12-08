@@ -34,9 +34,14 @@ def _moyen(deals):
     return round(sum((d.get("price") or 0) * (d.get("volume") or 0) for d in deals) / v, 6) if v else None
 
 
+IGNORES = lambda: set()   # positions à ne pas compter (trade d'activation…, Tim 08/12) : branché par main.py
+
+
 def trades_fermes(deals, dec_h):
-    """Regroupe les deals par position (entrée + sorties partielles) : 1 ligne par position fermée."""
+    """Regroupe les deals par position (entrée + sorties partielles) : 1 ligne par position fermée.
+    Les positions « ignorées » (IGNORES) n'apparaissent nulle part dans les stats ; la balance, elle, reste la vraie."""
     par_pos = {}
+    ign = IGNORES()
     for d in deals:
         if d.get("type") not in (ACHAT, VENTE):
             continue
@@ -44,8 +49,8 @@ def trades_fermes(deals, dec_h):
         (p["sorties"] if d.get("entry") in (SORTIE, SORTIE_PAR, INOUT) else p["entrees"]).append(d)
     out = []
     for pid, p in par_pos.items():
-        if not p["sorties"]:
-            continue                                  # position encore ouverte
+        if not p["sorties"] or str(pid) in ign:
+            continue                                  # position encore ouverte, ou ignorée
         tous = p["entrees"] + p["sorties"]
         ref = p["entrees"][0] if p["entrees"] else p["sorties"][0]
         # sens de la position : celui du deal d'entrée (une sortie d'achat est une vente)
