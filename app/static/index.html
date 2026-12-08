@@ -372,6 +372,10 @@ h2.grand{font-size:18px}
 .rx-liste{margin-top:14px} .rx-liste summary{cursor:pointer;color:var(--t2);font-size:13px;padding:6px 0}
 .rx-err{color:var(--dn)} .rx-cours{color:var(--wn)}
 .lo-pct{margin-left:6px;font-size:11px} .lo-note{font-size:11.5px;margin-top:12px;line-height:1.5}
+.lv-tabs{display:flex;gap:4px;padding:4px;border-radius:14px;background:rgba(0,0,0,.25);border:1px solid var(--ln);margin-bottom:14px;overflow-x:auto}
+.lv-tabs button{all:unset;cursor:pointer;flex:1;text-align:center;padding:9px 12px;border-radius:10px;font-size:13px;font-weight:600;color:var(--t3);white-space:nowrap}
+.lv-tabs button:hover{color:var(--t2)} .lv-tabs button.on{background:linear-gradient(135deg,rgba(59,130,246,.35),rgba(139,92,246,.3));color:#fff}
+#lv-corps .panel{margin-bottom:14px} .lv-p{font-size:11px;color:var(--t3)} .lv-bar{display:inline-block;height:8px;border-radius:4px;background:linear-gradient(90deg,#3b82f6,#8b5cf6);vertical-align:middle;margin-right:8px}
 #lo-tableau th.lo-grp{text-align:center;color:var(--t2);border-bottom:1px solid var(--ln)}
 
 /* --- profils (Baptiste / Tim) et comptes --- */
@@ -424,6 +428,15 @@ h2.grand{font-size:18px}
 .bte-sl input{color:var(--dn);border-color:rgba(251,113,133,.3)} .bte-tp input{color:var(--up);border-color:rgba(52,211,153,.3)}
 .bte-chip{margin-top:10px;padding:10px 14px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid var(--ln);font-size:13px;color:var(--t2);display:flex;gap:18px;flex-wrap:wrap}
 .bte-chip b{color:var(--tx);font-feature-settings:'tnum'}
+.bte-notes{margin-top:14px;padding:12px 14px;border-radius:12px;border:1px solid var(--ln);background:rgba(255,255,255,.025)}
+.bte-nl{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:10px;margin-top:8px}
+.bte-nl>span{font-size:13px;font-weight:600;color:var(--t2)}
+.bte-abcd{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.bte-abcd button{all:unset;cursor:pointer;text-align:center;padding:8px;border-radius:10px;font-weight:800;font-size:13px;background:rgba(255,255,255,.05);border:1px solid var(--ln);color:var(--t2)}
+.bte-abcd button.on[data-v="A"]{background:rgba(52,211,153,.18);border-color:rgba(52,211,153,.55);color:var(--up)}
+.bte-abcd button.on[data-v="B"]{background:rgba(96,165,250,.18);border-color:rgba(96,165,250,.55);color:#93c5fd}
+.bte-abcd button.on[data-v="C"]{background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.5);color:var(--wn)}
+.bte-abcd button.on[data-v="D"]{background:rgba(248,113,113,.15);border-color:rgba(248,113,113,.5);color:var(--dn)}
 .bte-pris{margin-top:14px;padding:12px 14px;border-radius:12px;border:1px solid var(--ln);background:rgba(255,255,255,.025)}
 .bte-seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
 .bte-seg button{all:unset;cursor:pointer;text-align:center;padding:10px;border-radius:11px;font-weight:700;font-size:13px;background:rgba(255,255,255,.05);border:1px solid var(--ln);color:var(--t2)}
@@ -1070,11 +1083,14 @@ h2.grand{font-size:18px}
       <div class="seg" id="lo-mode"></div>
       <span class="info" id="lo-info"></span>
     </div>
-    <div class="glass panel">
+    <div class="lv-tabs" id="lv-tabs"><button data-o="ob" class="on">OB</button><button data-o="tendance">Tendance</button><button data-o="setup">Setup</button>
+      <button data-o="excursions">Excursions</button><button data-o="moment">Moment</button><button data-o="notes">Notes</button><button data-o="divers">Divers</button></div>
+    <div class="glass panel" id="lv-ob">
       <div class="hd"><h2>Impact et gain de chaque OB</h2><span class="info" id="lo-n"></span></div>
       <div class="tab" id="lo-tableau"></div>
-      <div class="lo-note"><span class="aide" title="Impact = le prix revient toucher l&#x27;OB après le 0 du Fibo ; réaction = jusqu&#x27;où il repart (en pips, depuis l&#x27;entrée de l&#x27;OB) avant de revenir au 0 ou de casser l&#x27;OB ; profondeur = jusqu&#x27;où il rentre dans l&#x27;OB. Gain = un ordre limite posé sur cet OB, même stop, cible = ton TP : déclenché ou pas, puis le résultat en R.">i</span></div>
+      <div class="lo-note" id="lo-note"><span class="aide" title="Impact = le prix revient toucher l&#x27;OB après le 0 du Fibo ; réaction = jusqu&#x27;où il repart (en pips, depuis l&#x27;entrée de l&#x27;OB) avant de revenir au 0 ou de casser l&#x27;OB ; profondeur = jusqu&#x27;où il rentre dans l&#x27;OB. Gain = un ordre limite posé sur cet OB, même stop, cible = ton TP : déclenché ou pas, puis le résultat en R.">i</span></div>
     </div>
+    <div id="lv-corps" hidden></div>
   </section>
   <!-- « Réaction aux niveaux » : retiré de l'affichage du Labo le 29/11 (code gardé) -->
   <div id="labo-reserve" hidden>
@@ -1131,7 +1147,14 @@ h2.grand{font-size:18px}
       <div class="bte-l">Clôture (auto)<div class="bte-ro" id="bte-clo">—</div></div>
     </div>
     <div class="bte-l" style="margin-top:14px">Tendance (tes dessins) <span class="aide" title="Lu par l’extension : ligne verticale NOIRE = début de la tendance de fond, ROUGE = nouveau départ après un gros break, ligne de tendance BLANCHE = un gros CHoCH. Jours comptés jusqu’à ton entrée.">i</span><div class="bte-ro" id="bte-tend">—</div></div>
-    <div class="bte-pris">
+    <div class="bte-notes" id="bte-notes">
+      <div class="bte-l">Tes notes <span class="aide" title="A = le meilleur, D = le pire. À cocher AVANT de voir le résultat (il reste caché tant que les 3 notes ne sont pas cochées). Le Labo compare ensuite le gain de chaque note.">i</span></div>
+      <div class="bte-nl"><span>Tendance</span><div class="bte-abcd" data-n="tendance"><button data-v="A">A</button><button data-v="B">B</button><button data-v="C">C</button><button data-v="D">D</button></div></div>
+      <div class="bte-nl"><span>Setup M15</span><div class="bte-abcd" data-n="setup"><button data-v="A">A</button><button data-v="B">B</button><button data-v="C">C</button><button data-v="D">D</button></div></div>
+      <div class="bte-nl"><span>Confiance</span><div class="bte-abcd" data-n="confiance"><button data-v="A">A</button><button data-v="B">B</button><button data-v="C">C</button><button data-v="D">D</button></div></div>
+      <div class="sv-dim" id="bte-notes-info" style="font-size:11.5px;margin-top:8px"></div>
+    </div>
+    <div class="bte-pris" id="bte-pris">
       <div class="bte-l">Je l'aurais pris ? <span class="aide" title="Qualité du chart seulement (taille de l&#x27;OB, mouvement…), pas l&#x27;heure ni les news">i</span></div>
       <div class="bte-seg" id="bte-propre"><button data-p="1"><span>✓</span> Oui, chart propre</button><button data-p="0"><span>✕</span> Non, juste le setup</button></div>
       <div id="bte-raisons-box" hidden><div class="sv-dim" style="font-size:12px;margin:10px 0 6px">Ce qui me dérange</div>
@@ -1202,7 +1225,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-08 19:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-08 20:45";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2605,7 +2628,7 @@ async function chargerIdees() {
 // Calculs de la V1 côté serveur (fiche_bt.py) : MM sur les bougies M1 de MT5, coupe news « danger », rollover FTMO.
 // Les captures d'un backtest enregistré ne sont envoyées qu'au clic sur « Charger les captures » (bande passante).
 const BTE = {id: null, raisons: [], autoSeul: false, niveaux: [], fibo: null, ob: null, ut: "", caps: [], capsChargees: true, calc: null, calcCle: "",
-             mmAll: {}, why: {}, news: null, newsCle: "", ro: null, chart: null, tf: 5, propre: null, origine: null};
+             mmAll: {}, why: {}, news: null, newsCle: "", ro: null, chart: null, tf: 5, propre: null, origine: null, notes: {}};
 const SESSIONS = [["Asie", 0, 480], ["Francfort", 480, 540], ["Londres", 540, 870], ["Londres / NY", 870, 1050], ["New York", 1050, 1320], ["Hors session", 1320, 1440]];
 const sessionDe = hhmm => { const [h, m] = (hhmm || "09:00").split(":").map(Number), x = h * 60 + (m || 0); return (SESSIONS.find(([, a, z]) => x >= a && x < z) || ["Hors session"])[0]; };
 const MM_BAPTISTE = [["PERR", "PE"], ["PERR_ON", "PE ON"], ["2RR", "2R"], ["2RR_ON", "2R ON"], ["3RR", "3R"], ["3RR_ON", "3R ON"], ["4RR", "4R"], ["4RR_ON", "4R ON"]];
@@ -2654,6 +2677,10 @@ function bteMaj() {
         : '<span class="dn">TP du mauvais côté de l\'entrée</span>');
   }
   const tpm = BTE.mmAll.TP_ON || BTE.mmAll.PERR_ON;
+  if (!BTE.id && !bteNotesOk()) {                       // résultat caché tant que les 3 notes ne sont pas cochées (Tim 08/12)
+    $("#bte-r").innerHTML = ""; $("#bte-res").innerHTML = '<span class="sv-dim">coche tes 3 notes pour le voir</span>'; $("#bte-clo").textContent = "—";
+    bteRenduNiveaux(); return;
+  }
   $("#bte-r").innerHTML = tpm && tpm.r != null ? `<span class="${cls(tpm.r)}">${rr(tpm.r)}</span>` : "";
   $("#bte-res").innerHTML = tpm && tpm.r != null ? `<span class="${cls(tpm.r)}">${rr(tpm.r)}</span>${tpm.dur ? ` <span class="sv-dim">· ${esc(tpm.dur)}</span>` : ""}` : "—";
   const pourquoi = tpm ? (tpm.why || (BTE.why.TP_ON || BTE.why.PERR_ON || {}).why) : "";
@@ -2674,7 +2701,24 @@ async function bteChargerRaisons() {        // relu à chaque ouverture de fiche
 }
 function bteRRtp() { const e = bteNum("#bte-entree"), s = bteNum("#bte-stop"), t = bteNum("#bte-tp");
   return e == null || s == null || t == null || e === s || (t - e) * (s < e ? 1 : -1) <= 0 ? null : Math.abs(t - e) / Math.abs(e - s); }
+// --- tes 3 notes A→D : tendance · setup M15 · confiance (Tim 08/12, remplacent « Je l'aurais pris ? ») ---
+const NOTES_BT = ["tendance", "setup", "confiance"];
+const bteNotesOk = () => NOTES_BT.every(k => (BTE.notes || {})[k]);
+const bteAncienPris = () => PROFIL === "baptiste" || (!PROFIL && (PROFILS[0] || {}).id === "baptiste");   // Baptiste garde sa case
+function bteRenduNotes() {
+  document.querySelectorAll("#bte-notes .bte-abcd").forEach(g => g.querySelectorAll("button").forEach(b => b.classList.toggle("on", (BTE.notes || {})[g.dataset.n] === b.dataset.v)));
+  const manque = NOTES_BT.filter(k => !(BTE.notes || {})[k]).length;
+  const auto = !bteAncienPris() && BTE.propre === 0 && BTE.raisons.includes("RR < 1.2") ? " · RR < 1,2 : compté comme « juste le setup » (règle auto)" : "";
+  $("#bte-notes-info").textContent = (manque ? `${manque} note${manque > 1 ? "s" : ""} à cocher` + (BTE.id ? "" : " avant de voir le résultat") : "✓ notes cochées") + auto;
+}
+$("#bte-notes").onclick = e => {
+  const b = e.target.closest("button[data-v]"), g = b && b.closest("[data-n]"); if (!g) return;
+  BTE.notes = {...(BTE.notes || {})};
+  if (BTE.notes[g.dataset.n] === b.dataset.v) delete BTE.notes[g.dataset.n]; else BTE.notes[g.dataset.n] = b.dataset.v;
+  bteRenduNotes(); bteMaj();
+};
 function bteRenduPris() {
+  $("#bte-pris").hidden = !bteAncienPris(); if ($("#bte-notes-info")) bteRenduNotes();
   const p = BTE.propre === 0 ? 0 : 1;
   document.querySelectorAll("#bte-propre button").forEach(b => b.classList.toggle("on", +b.dataset.p === p));
   $("#bte-raisons-box").hidden = p !== 0;
@@ -2887,7 +2931,8 @@ function bteCorps(extra = {}) {
   return {symbole: $("#bte-sym").value, entree: bteNum("#bte-entree"), stop: bteNum("#bte-stop"), tp: bteNum("#bte-tp"), ouvert: bteOuvert(),
           niveaux: BTE.niveaux || [], fibo: BTE.fibo, ob: BTE.ob, ut: BTE.ut || "", session: sessionDe($("#bte-heure").value),
           propre: BTE.propre === 0 ? 0 : 1, raisons: BTE.propre === 0 ? BTE.raisons : [],
-          phases: (BTE.calc && BTE.calc.phases) || BTE.phases || null, tendance: BTE.tendance || null, ...extra};
+          phases: (BTE.calc && BTE.calc.phases) || BTE.phases || null, tendance: BTE.tendance || null,
+          notes: Object.keys(BTE.notes || {}).length ? BTE.notes : null, ...extra};
 }
 async function bteCalcul(passe = 0) {
   if (!bteValide()) return null;
@@ -3131,7 +3176,7 @@ $("#bte-tf").onclick = e => { const b = e.target.closest("button[data-tf]"); if 
 
 // --- ouvrir / enregistrer / supprimer ---
 async function ouvrirEditeur(id) {
-  Object.assign(BTE, {id: id || null, phases: null, niveaux: [], fibo: null, ob: null, ut: "", caps: [], capsChargees: true, calc: null, calcCle: "", mmAll: {}, why: {}, news: null, newsCle: "", propre: 1, raisons: [], autoSeul: false, heureFixe: !!id, heureAuto: "", tendance: null});
+  Object.assign(BTE, {id: id || null, phases: null, niveaux: [], fibo: null, ob: null, ut: "", caps: [], capsChargees: true, calc: null, calcCle: "", mmAll: {}, why: {}, news: null, newsCle: "", propre: 1, raisons: [], autoSeul: false, heureFixe: !!id, heureAuto: "", tendance: null, notes: {}});
   bteFermerGraph(); bteMsg("");
   await bteChargerRaisons();
   if (!ACTIFS_HTML) { try { remplirActifs(await api("/api/symboles" + qs())); } catch {} }
@@ -3148,11 +3193,11 @@ async function ouvrirEditeur(id) {
     if (![...$("#bte-sym").options].some(o => o.value === sym)) $("#bte-sym").prepend(new Option(sym, sym));
     $("#bte-sym").value = sym; $("#bte-entree").value = b.entree ?? ""; $("#bte-stop").value = b.stop ?? ""; $("#bte-tp").value = b.tp ?? "";
     if (b.ouvert) { $("#bte-date").value = b.ouvert.slice(0, 10); $("#bte-heure").value = b.ouvert.slice(11, 16); }
-    Object.assign(BTE, {niveaux: b.niveaux || [], fibo: b.fibo || null, ob: b.ob || null, ut: b.ut || "", mmAll: b.mm || {}, propre: b.propre === 0 ? 0 : 1, phases: b.phases || null, tendance: b.tendance || null,
+    Object.assign(BTE, {niveaux: b.niveaux || [], fibo: b.fibo || null, ob: b.ob || null, ut: b.ut || "", mmAll: b.mm || {}, propre: b.propre === 0 ? 0 : 1, phases: b.phases || null, tendance: b.tendance || null, notes: {...(b.notes || {})},
       raisons: (b.raisons || []).filter(Boolean),
       caps: (b.captures || []).map(c => ({...c, neuf: false})), capsChargees: false});
   } else $("#bte-sym").value = ACTIFS.find(n => baseSym(n) === "EURUSD") || ACTIFS[0] || "";
-  $("#bte").hidden = false; bteTab("infos"); bteMaj(); bteRenduCaps(); bteRenduMM(true); bteRenduPris(); bteRenduPhases(); bteRenduTendance();
+  $("#bte").hidden = false; bteTab("infos"); bteMaj(); bteRenduCaps(); bteRenduMM(true); bteRenduPris(); bteRenduNotes(); bteRenduPhases(); bteRenduTendance();
 }
 async function bteEnregistrer() {
   if (!bteValide()) return bteTab("infos");
@@ -3316,8 +3361,48 @@ $("#lo-mode").onclick = e => {
   const b = e.target.closest("[data-m]"); if (!b) return;
   LO_MODE = b.dataset.m; idStore("desk.lo_mode", LO_MODE);
   document.querySelectorAll("#lo-mode button").forEach(x => x.classList.toggle("on", x === b));
-  dessinerOB();
+  dessinerOB(); if (LV_ONGLET !== "ob") chargerLV();
 };
+
+// ---------- Labo V2 (Tim 08/12) : Tendance · Setup · Excursions · Moment · Notes · Divers ----------
+let LV_ONGLET = idStore("desk.lv_onglet") || "ob", LV_DATA = null, LV_CLE = "";
+function lvAfficher() {
+  document.querySelectorAll("#lv-tabs button").forEach(b => b.classList.toggle("on", b.dataset.o === LV_ONGLET));
+  $("#lv-ob").style.display = LV_ONGLET === "ob" ? "" : "none"; $("#lv-corps").hidden = LV_ONGLET === "ob";   // .panel force display
+  if (LV_ONGLET === "ob") chargerOB(); else chargerLV();
+}
+async function chargerLV() {
+  const cle = LO_MODE;
+  if (!LV_DATA || LV_CLE !== cle) {
+    $("#lv-corps").innerHTML = '<div class="glass panel"><div class="vide">Calcul…</div></div>';
+    try { LV_DATA = await api("/api/labo/v2" + qs({mode: LO_MODE})); LV_CLE = cle; }
+    catch (e) { $("#lv-corps").innerHTML = `<div class="glass panel"><div class="vide">${esc(e.message)}</div></div>`; return; }
+    if (!$("#lo-mode").children.length) { $("#lo-mode").innerHTML = Object.entries(LV_DATA.modes).map(([k, l]) => `<button data-m="${k}" class="${k === LO_MODE ? "on" : ""}">${l}</button>`).join(""); }
+  }
+  dessinerLV();
+}
+function dessinerLV() {
+  const d = LV_DATA, O = d && d.onglets[LV_ONGLET]; if (!O) return;
+  $("#lo-info").textContent = {pe: "clôturé le soir", pe_on: "tenu la nuit si le rollover le permet", tp_on: "tenu jusqu'au TP ou au stop"}[LO_MODE] || "";
+  const rc = v => v == null ? "" : v > 0 ? "up" : v < 0 ? "dn" : "";
+  const R = v => v == null ? "—" : (v > 0 ? "+" : "") + nb(v, 2) + " R";
+  const per = x => x && x.n ? `<span class="${rc(x.moyen)}">${R(x.moyen)}</span> <span class="lv-p">(${x.n})</span>` : '<span class="lv-p">—</span>';
+  const tete = `<div class="sv-dim" style="font-size:12px;margin:0 0 10px 4px">${d.n} backtest${d.n > 1 ? "s" : ""} V2 avec un résultat${d.a_calculer ? ` · ${d.a_calculer} en cours de calcul (agent MT5 allumé requis)` : ""}${O.info ? " · " + esc(O.info) : ""}</div>`;
+  const table = T => {
+    const aide = T.aide ? ` <span class="aide" title="${esc(T.aide)}">i</span>` : "";
+    if (!T.lignes.length) return `<div class="glass panel"><div class="hd"><h2>${esc(T.titre)}${aide}</h2></div><div class="vide">Pas encore de données</div></div>`;
+    if (T.type === "repartition") {
+      const mx = Math.max(1, ...T.lignes.map(l => l.n));
+      return `<div class="glass panel"><div class="hd"><h2>${esc(T.titre)}${aide}</h2><span class="info">${T.total} trades</span></div><div class="tab"><table><thead><tr><th>Tranche</th><th class="n">Trades</th><th class="n">%</th><th></th></tr></thead><tbody>${
+        T.lignes.map(l => `<tr><td><b>${esc(l.label)}</b></td><td class="n num">${l.n}</td><td class="n num">${l.pct != null ? l.pct + " %" : "—"}</td><td style="width:40%"><span class="lv-bar" style="width:${l.n / mx * 100}%"></span></td></tr>`).join("")}</tbody></table></div></div>`;
+    }
+    return `<div class="glass panel"><div class="hd"><h2>${esc(T.titre)}${aide}</h2></div><div class="tab"><table><thead><tr><th></th><th class="n">Trades</th><th class="n">Gagnants</th><th class="n">R moyen</th><th class="n">R total</th><th class="n">2023-24</th><th class="n">2025-26</th></tr></thead><tbody>${
+      T.lignes.map(l => `<tr><td><b>${esc(l.label)}</b></td><td class="n num">${l.n}</td><td class="n num">${l.gagnants != null ? l.gagnants + " %" : "—"}</td>
+        <td class="n num ${rc(l.moyen)}"><b>${R(l.moyen)}</b></td><td class="n num ${rc(l.total)}">${R(l.total)}</td><td class="n num">${per(l.p1)}</td><td class="n num">${per(l.p2)}</td></tr>`).join("")}</tbody></table></div></div>`;
+  };
+  $("#lv-corps").innerHTML = tete + O.tables.map(table).join("");
+}
+$("#lv-tabs").onclick = e => { const b = e.target.closest("button[data-o]"); if (!b) return; LV_ONGLET = b.dataset.o; idStore("desk.lv_onglet", LV_ONGLET); lvAfficher(); };
 
 
 // ---------- profils : « Qui se connecte ? » + comptes MT5 de chaque profil ----------
@@ -3921,7 +4006,7 @@ function montrerVue() {
   } else if (VUE === "rollover") { loadRollover();
   } else if (VUE === "journal") { dessinerCourbe(COURBE, true); calendrier(); tousMesTrades(); if (JTOUS) { rafraichir(); courbe(); }
   } else if (VUE === "idees") { chargerIdees();
-  } else if (VUE === "labo") { chargerOB();
+  } else if (VUE === "labo") { LV_DATA = null; lvAfficher();
   } else if (VUE === "comptes") { chargerComptes();
   } else if (VUE === "parametres") { chargerParametres();
   } else if (VUE === "trading") { chargerTrading(); recalculer();

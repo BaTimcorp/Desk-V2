@@ -19,7 +19,7 @@ from . import stockage
 if stockage.EN_LIGNE:                    # desk en ligne : faux module MetaTrader5 qui passe par l'agent du PC (AVANT mt5_source)
     from . import distant
     distant.install()
-from . import acces, annonces, calculs, captures, fiche_bt, idees, import_v1, marche, mt5_source, note_ad, notifs, ordres, profil_prive, reactions, surveillance, synchro
+from . import acces, annonces, calculs, captures, fiche_bt, idees, import_v1, labo_v2, marche, mt5_source, note_ad, notifs, ordres, profil_prive, reactions, surveillance, synchro
 
 ICI = Path(__file__).resolve().parent
 RACINE = ICI.parent
@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-08 19:00"
+VERSION = "2026-12-08 20:45"
 
 
 @app.on_event("startup")
@@ -1478,7 +1478,7 @@ def backtest_fiche(bid: int):
              if (b.get("tp") and b.get("entree") and b.get("stop") and b["entree"] != b["stop"]) else None)
     extra = {k: brut.get(k) for k in ("session", "confidence", "emotion", "risk_pct", "timeframe", "setup")
              if brut.get(k) not in (None, "")}
-    v2 = {k: brut.get(k) for k in ("niveaux", "fibo", "ob", "ut", "symbole_mt5", "session", "phases", "tendance")} if (b["source"] or "").startswith("v2:") else {}
+    v2 = {k: brut.get(k) for k in ("niveaux", "fibo", "ob", "ut", "symbole_mt5", "session", "phases", "tendance", "notes", "labo")} if (b["source"] or "").startswith("v2:") else {}
     return {**v2, "id": b["id"], "v": _v(b["source"]), "symbole": b["symbole"], "sens": b["sens"], "mm": mm,
             "ouvert": b["ouvert"], "ferme": b["ferme"], "entree": b["entree"], "stop": b["stop"], "tp": b["tp"],
             "sortie": b["sortie"], "r": b["r"], "rr_tp": rr_tp, "propre": b["propre"],
@@ -1521,6 +1521,8 @@ class BtForm(BaseModel):
     pe: list | None = None          # PE de chaque niveau (fiche_bt.pe_niveaux) : déclenché ou pas, R — pour le Labo
     tendance: dict | None = None    # dessins TradingView (Tim 06/12) : {noire, rouge, chochs:[{t1,p1,t2,p2}], entree} en s UTC
     amplitude: float | None = None  # amplitude du jour à l'entrée en % (règle du Plan < 0,7 %), -1 = pas de bougie ce jour-là
+    notes: dict | None = None       # notes à la main A→D (Tim 08/12) : {tendance, setup, confiance}
+    labo: dict | None = None        # mesures du Labo V2 (labo_v2.mesures + note A→D calculée)
 
 
 def _bt_dict(f):
@@ -1554,15 +1556,17 @@ def _ecrire_bt(f, bid=None):
     b = _bt_dict(f)
     brut = {"niveaux": f.niveaux or [], "fibo": f.fibo, "ob": f.ob, "ut": f.ut, "session": f.session, "phases": f.phases,
             "reactions": f.reactions, "pe": f.pe, "symbole_mt5": f.symbole, "pris_dans": "v2", "day_range_pct": f.amplitude,
-            "tendance": f.tendance}
-    if f.tendance is None and bid is not None:           # fiche recollée / modifiée sans dessins : on garde les anciens
+            "tendance": f.tendance, "notes": f.notes, "labo": f.labo}
+    for cle in ("tendance", "notes", "labo"):            # fiche recollée / modifiée sans ces infos : on garde les anciennes
+        if brut[cle] is not None or bid is None:
+            continue
         db0 = stockage.connexion()
         try:
             r0 = db0.execute("SELECT brut FROM backtests WHERE id=?", (bid,)).fetchone()
         finally:
             db0.close()
         try:
-            brut["tendance"] = (json.loads(r0["brut"] or "{}") or {}).get("tendance") if r0 else None
+            brut[cle] = (json.loads(r0["brut"] or "{}") or {}).get(cle) if r0 else None
         except ValueError:
             pass
     if f.amplitude is None and bid is not None:          # MT5 absent à la modif : on garde l'amplitude déjà mesurée
@@ -1617,9 +1621,29 @@ def _completer_bt(f, compte=None):
     f.reactions = d.get("reactions")
     f.pe = d.get("pe")
     f.amplitude = d.get("amplitude_jour")
+    ancien = f.labo or {}
+    f.labo = d.get("labo") or ancien or None
+    if f.labo is not None:
+        if ancien.get("note"):                            # la note A→D est calculée en fond (_rattrapage_bt) : save rapide
+            f.labo["note"], f.labo["note_info"] = ancien["note"], ancien.get("note_info")
     if not f.mm or _r_du_mm(f.mm) is None:
         f.mm = d.get("management") or f.mm
     return True
+
+
+def _note_bt(symbole, achat, ouvert, compte=None):
+    """Note A→D au moment de l'entrée d'un backtest (même calcul que l'Idée de trade, bougies MT5 de cette date)."""
+    base = annonces.symbole_base(symbole)
+    try:
+        e_utc = fiche_bt.utc_de_paris(datetime.fromisoformat(ouvert[:16]))
+    except ValueError:
+        return {"note": None, "note_err": "date invalide"}
+    raison = []
+    r = _mt5_doux(lambda: note_ad.calculer(base, achat, e_utc, list(idees.SELL_MIN_SL),
+                                           lambda p2, tf, a, b_: mt5_source.bougies_periode(ordres.trouver_symbole(p2), tf, a, b_)),
+                  compte, raison)
+    note, info = r if r else (None, {"err": raison[0] if raison else "MT5 ne répond pas"})
+    return {"note": note, "note_info": info if note else None, "note_err": None if note else info.get("err")}
 
 
 @app.post("/api/bt")
@@ -1656,12 +1680,24 @@ def _rattrapage_bt():
             rx = brut.get("reactions") or {}
             if not brut.get("fibo") or (ph.get("version") == 7 and r.get("r") is not None
                                         and rx.get("version") == fiche_bt.VERSION_REACTIONS and rx.get("fini")
-                                        and brut.get("pe") is not None and brut.get("day_range_pct") is not None):
+                                        and brut.get("pe") is not None and brut.get("day_range_pct") is not None
+                                        and (brut.get("labo") or {}).get("version") == labo_v2.VERSION):
+                lab = brut.get("labo") or {}
+                if (brut.get("fibo") and lab and not lab.get("note") and mt5_source.disponible()
+                        and "hors des 28" not in (lab.get("note_err") or "") and not lab.get("note_essai")):
+                    lab.update(_note_bt(r["symbole"], r["stop"] < r["entree"], r["ouvert"]), note_essai=1)
+                    brut["labo"] = lab
+                    db = stockage.connexion()
+                    try:
+                        with db:
+                            db.execute("UPDATE backtests SET brut=? WHERE id=?", (json.dumps(brut, ensure_ascii=False), r["id"]))
+                    finally:
+                        db.close()
                 continue
             jeton = _PROFIL.set(r["source"][3:])
             try:
                 f = BtForm(symbole=brut.get("symbole_mt5") or r["symbole"], entree=r["entree"], stop=r["stop"], tp=r["tp"],
-                           tendance=brut.get("tendance"),
+                           tendance=brut.get("tendance"), notes=brut.get("notes"), labo=brut.get("labo"),
                            ouvert=r["ouvert"], niveaux=brut.get("niveaux") or [], fibo=brut.get("fibo"), ob=brut.get("ob"),
                            ut=brut.get("ut") or "", session=brut.get("session") or "", propre=r["propre"],
                            raisons=json.loads(r["raisons"] or "[]") if (r.get("raisons") or "").startswith("[") else [],
@@ -1826,6 +1862,11 @@ def _calcul_bt(f, compte=None):
     pe = fiche_bt.pe_niveaux(b, bougies, coupes, f.niveaux, calendar.timegm(depuis_pe.timetuple()))
     ph = fiche_bt.phases({**(f.fibo or {}), "symbole": f.symbole}, bougies, f.niveaux, stop=f.stop) if f.fibo else None
     rx = fiche_bt.reactions_bt({**(f.fibo or {}), "symbole": f.symbole}, bougies, f.niveaux, f.stop, f.ut) if f.fibo else None
+    try:
+        labo = labo_v2.mesures(f.fibo, bougies, f.entree, f.stop, f.tp, e_ts, news_liste)
+    except Exception as e:
+        print(f"[labo v2] mesures : {e}")
+        labo = None
     a_ts = lambda iso: calendar.timegm(datetime.fromisoformat(iso).timetuple()) if iso else None
     # graphique : les phases de l'OB choisi comme entrée (sinon l'OB classique)
     sel = None
@@ -1839,7 +1880,7 @@ def _calcul_bt(f, compte=None):
         g["phases"] = [{"nom": k, "debut": a_ts(v["debut"]), "fin": a_ts(v["fin"])}
                        for k, v in (("impulsion", ph["impulsion"]), ("correction", sel["correction"]), ("reaction", sel["reaction"])) if v]
     return {"management": mgmt, "diag": res.get("diag"), "n_bougies": len(apres), "ut_bougies": ut_mm, "pe": pe, "amplitude_jour": amplitude,
-            "prix_22h": fiche_bt.prix_22h(b, apres), "phases": ph, "reactions": rx, "graphique": g}
+            "prix_22h": fiche_bt.prix_22h(b, apres), "phases": ph, "reactions": rx, "graphique": g, "labo": labo}
 
 
 class BtNiveaux(BaseModel):
@@ -2819,6 +2860,45 @@ def labo_ob(propres: str = "tous"):
                     "reaction_pips": moy(L["reac"]), "dans_ob_pct": moy(L["dans"], 0),
                     "declenche": L["decl"], "gain": gain})
     return {"modes": modes, "ob": out, "n": n_bt, "a_calculer": a_calculer}
+
+
+_MODES_LABO = {"pe": "PERR", "pe_on": "PERR_ON", "tp_on": "TP_ON"}
+
+
+@app.get("/api/labo/v2")
+def labo_v2_onglets(mode: str = "pe"):
+    """Labo V2 (Tim 08/12) : tendance, setup, excursions, moment, notes, divers — sur les backtests V2 du profil."""
+    cle_mm = _MODES_LABO.get(mode, "PERR")
+    db = stockage.connexion()
+    try:
+        lignes = [dict(r) for r in db.execute("SELECT ouvert, symbole, sens, mm, propre, brut FROM backtests WHERE source=?",
+                                               (f"v2:{profil_actif()['id']}",))]
+    finally:
+        db.close()
+    trades, sans_r, a_calculer = [], 0, 0
+    for r in lignes:
+        try:
+            brut, mm = json.loads(r["brut"] or "{}"), json.loads(r["mm"] or "{}")
+        except ValueError:
+            continue
+        x = (mm.get(cle_mm) or {})
+        if not isinstance(x.get("r"), (int, float)):
+            sans_r += 1
+            continue
+        if (brut.get("labo") or {}).get("version") != labo_v2.VERSION:
+            a_calculer += 1
+        try:
+            o = datetime.fromisoformat(r["ouvert"][:16])
+        except (TypeError, ValueError):
+            continue
+        o_ts = fiche_bt.utc_de_paris(o)
+        dur = fiche_bt._dur_min(x.get("dur") or "") if x.get("dur") else None
+        trades.append({"r": float(x["r"]), "annee": r["ouvert"][:4], "heure": o.hour, "jour": o.weekday(), "session": brut.get("session"),
+                       "sens": r["sens"], "symbole": (r["symbole"] or "").upper(), "ouvert": r["ouvert"], "ouvert_ts": o_ts,
+                       "fin_ts": o_ts + dur * 60 if dur else None, "tendance": brut.get("tendance"), "notes": brut.get("notes"),
+                       "labo": brut.get("labo"), "propre": r["propre"]})
+    return {"modes": {"pe": "PE (jour)", "pe_on": "PE ON", "tp_on": "TP"}, "n": len(trades), "sans_r": sans_r,
+            "a_calculer": a_calculer, "onglets": labo_v2.onglets(trades)}
 
 
 def _reactions_bt_v2():
