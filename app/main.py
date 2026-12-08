@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-07 21:30"
+VERSION = "2026-12-08 12:00"
 
 
 @app.on_event("startup")
@@ -40,6 +40,8 @@ def _au_demarrage():
     stockage.connexion().close()                 # crée les tables si besoin
     if not stockage.EN_LIGNE:
         surveillance.demarrer(config)
+        from . import coussin
+        coussin.charger_config = config          # coussin des news mesuré proprement sur le PC (08/12)
     _rattrapage_bt()                             # phases / MM des backtests V2 calculés en fond s'il en manque
     synchro.demarrer(RACINE, config, profils)    # données partagées entre les PC via le Drive (Desk V2/donnees)
 

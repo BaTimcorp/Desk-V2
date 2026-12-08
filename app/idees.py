@@ -20,7 +20,7 @@ import re
 import time as _time
 from datetime import datetime, timedelta, time
 
-from . import annonces, marche, stockage
+from . import annonces, coussin, marche, stockage
 
 NEWS_MARGIN_MIN = 10
 WED_CLOSE = time(21, 0)
@@ -104,13 +104,27 @@ def _wick(conn, pair, currency, title, impact):
     sel, base = _hold_cols(conn)
     r = conn.execute(f"SELECT {sel} FROM wick WHERE pair=? AND currency=? AND title_norm=?",
                      (pair, currency, norm_title(title))).fetchone()
+    v1 = None
     if r and r[0] >= 6:
-        return {"n": r[0], "src": "news", "base": base, "long": (r[1], r[2]), "short": (r[3], r[4]), "spread": r[5]}
-    p = conn.execute(f"SELECT {sel} FROM wick_pool WHERE pair=? AND currency=? AND impact=?",
-                     (pair, currency, impact or 1)).fetchone()
-    if p:
-        return {"n": p[0], "src": "groupe", "base": base, "long": (p[1], p[2]), "short": (p[3], p[4]), "spread": p[5]}
-    return None
+        v1 = {"n": r[0], "src": "news", "base": base, "long": (r[1], r[2]), "short": (r[3], r[4]), "spread": r[5]}
+    else:
+        p = conn.execute(f"SELECT {sel} FROM wick_pool WHERE pair=? AND currency=? AND impact=?",
+                         (pair, currency, impact or 1)).fetchone()
+        if p:
+            v1 = {"n": p[0], "src": "groupe", "base": base, "long": (p[1], p[2]), "short": (p[3], p[4]), "spread": p[5]}
+    # mesure propre (coussin.py, 08/12) : sorties où une news plus forte tombait dans la fenêtre retirées
+    try:
+        c = coussin.lire(pair, currency, title, impact)
+    except Exception:
+        c = None
+    if c and c.get("n", 0) >= coussin.MIN_N and c.get("long_req") is not None:
+        return {"n": c["n"], "src": "propre", "base": "ftmo", "long": (c["long_req"], c["long_p95"]),
+                "short": (c["short_req"], c["short_p95"]), "spread": c.get("spread_p85"),
+                "polluees": c.get("polluees", 0), "total": c.get("total", 0), "causes": c.get("causes") or [],
+                "v1": {"long": v1["long"][0], "short": v1["short"][0]} if v1 else None}
+    if v1 and c:
+        v1.update(polluees=c.get("polluees", 0), total=c.get("total", 0), causes=c.get("causes") or [])
+    return v1
 
 
 def timeline(pair, direction, stop, price, news, close, now=None, pip=None, nd=None):
@@ -158,6 +172,10 @@ def timeline(pair, direction, stop, price, news, close, now=None, pip=None, nd=N
                       "base": worst[1]["base"] if worst else None,
                       "survie": float(survie) if (survie and worst and worst[1]["base"] == "ftmo") else 0.5,
                       "spread_pips": worst[1]["spread"] if worst else None,
+                      "polluees": worst[1].get("polluees") if worst else None,
+                      "total": worst[1].get("total") if worst else None,
+                      "causes": worst[1].get("causes") if worst else None,
+                      "req_v1": (worst[1].get("v1") or {}).get(side) if worst else None,
                       "pivot": pivot, "verdict": verdict_vs(pivot)})
 
     day0 = now.date() - timedelta(days=1)
