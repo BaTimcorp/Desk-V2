@@ -98,7 +98,7 @@ def _enregistrements(db):
         out["notif:" + json.dumps([r["profil"], r["cle"]])] = {"profil": r["profil"], "cle": r["cle"], "le": r["le"]}
     for r in db.execute("SELECT cle, valeur FROM meta WHERE cle LIKE 'raisons:%' OR cle LIKE 'profilcode:%' "
                         "OR cle LIKE 'coffre:%' OR cle LIKE 'reglages:%' OR cle LIKE 'comptesweb:%' OR cle LIKE 'journalpsy:%' OR cle LIKE 'coussin:%' OR cle = 'calendrier_ff' "
-                        "OR cle IN ('pips_mt5', 'notes_ad')"):     # + code, coffre chiffré, réglages, valeur du pip et notes A→D (07/12)
+                        "OR cle IN ('pips_mt5', 'notes_ad') OR cle LIKE 'trades_mt5:%'"):     # + code, coffre chiffré, réglages, valeur du pip et notes A→D (07/12)
         out["meta:" + r["cle"]] = {"cle": r["cle"], "valeur": r["valeur"]}
     for r in db.execute(f"SELECT id, uid, {','.join(CHAMPS_PRISE)} FROM prises WHERE uid IS NOT NULL"):
         out["prise:" + r["uid"]] = {**{k: r[k] for k in CHAMPS_PRISE}, "captures": caps.get(-r["id"], [])}

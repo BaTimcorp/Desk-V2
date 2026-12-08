@@ -1202,7 +1202,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-08 18:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-08 19:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -1894,7 +1894,7 @@ async function tousMesTrades() {
       sens: x.sens === "short" ? "SELL" : "BUY", res: x.r == null ? "—" : (x.r >= 0 ? "+" : "") + nb(x.r) + " R", c: cls(x.r || 0), note: x.note, src: "V1"})))
     .sort((a, b) => (b.quand || "").localeCompare(a.quand || ""));
   const sig = JSON.stringify(L.map(x => [x.quand, x.res])); if (sig === JT_SIG) return; JT_SIG = sig; JT_L = L;
-  $("#jt-info").textContent = `${L.length} trades · ${m.erreur ? "MT5 ne répond pas : seulement ceux de la V1" : "MT5 (12 mois) + V1"} · clique pour ouvrir la fiche`;
+  $("#jt-info").textContent = `${L.length} trades · ${m.erreur ? "MT5 ne répond pas et aucun trade MT5 gardé : seulement ceux de la V1" : m.memo ? "MT5 éteint : trades MT5 gardés au " + fDate(m.memo) + " + V1" : "MT5 (12 mois) + V1"} · clique pour ouvrir la fiche`;
   $("#jt").innerHTML = L.length ? L.map((x, i) => `<div class="jt-l" data-i="${i}"><span class="dim">${fDate(x.quand)}</span><b>${esc(x.sym)}</b>
       <span class="side ${x.sens === "SELL" ? "sell" : "buy"}">${x.sens}</span><span class="num ${x.c}">${x.res}</span>
       <span class="dim" style="font-size:11.5px">${x.src}</span>${x.note ? noteBadge(x.note) : "<span></span>"}</div>`).join("") : '<div class="dim">Aucun trade</div>';

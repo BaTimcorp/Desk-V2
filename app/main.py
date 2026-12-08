@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-08 18:30"
+VERSION = "2026-12-08 19:00"
 
 
 @app.on_event("startup")
@@ -903,10 +903,51 @@ def journal_trades(compte: str = None, jours: int = 45):
         return (mt5_source.compte(), mt5_source.historique(jours), mt5_source.decalage_serveur(),
                 _depots(c.get("nom")))
 
-    info, deals, dec, (_, premier) = _mt5(lire, compte)
+    cle = f"trades_mt5:{profil_actif()['id']}:{c.get('nom')}"
+    try:
+        info, deals, dec, (_, premier) = _mt5(lire, compte)
+    except HTTPException as e:
+        # MT5 ne répond pas (agent éteint, téléphone) : les trades gardés de la dernière lecture (Tim 08/12)
+        g = _meta_json(cle)
+        if not g.get("trades"):
+            raise
+        debut = time.time() - jours * 86400
+        return {"devise": g.get("devise", ""), "capital": g.get("capital", 10000), "memo": g.get("le"), "mt5_raison": str(e.detail),
+                "trades": [t for t in g["trades"] if t["ferme_utc"] >= debut]}
     capital = float(c.get("capital_initial") or premier or 10000)
-    return {"devise": (info or {}).get("currency") or "", "capital": capital,
-            "trades": calculs.regrouper(calculs.trades_fermes(deals, dec or 0))}   # 1 trade = 1 idée
+    out = {"devise": (info or {}).get("currency") or "", "capital": capital,
+           "trades": calculs.regrouper(calculs.trades_fermes(deals, dec or 0))}   # 1 trade = 1 idée
+    try:                                # copie gardée (et sauvegardée) : fusion avec ce qui était déjà gardé
+        g = _meta_json(cle)
+        tous = {str(t.get("position")): t for t in g.get("trades") or []}
+        tous.update({str(t.get("position")): t for t in out["trades"]})
+        garde = sorted(tous.values(), key=lambda t: t["ferme_utc"], reverse=True)
+        _meta_ecrire(cle, {"devise": out["devise"], "capital": capital, "le": datetime.now().isoformat(timespec="minutes"),
+                           "trades": [t for t in garde if t["ferme_utc"] >= time.time() - 400 * 86400]})
+    except Exception as e:
+        print(f"[journal] copie des trades : {e}")
+    return out
+
+
+def _meta_json(cle):
+    db = stockage.connexion()
+    try:
+        r = db.execute("SELECT valeur FROM meta WHERE cle=?", (cle,)).fetchone()
+    finally:
+        db.close()
+    try:
+        return json.loads(r[0]) if r else {}
+    except ValueError:
+        return {}
+
+
+def _meta_ecrire(cle, val):
+    db = stockage.connexion()
+    try:
+        with db:
+            db.execute("INSERT OR REPLACE INTO meta(cle, valeur) VALUES (?, ?)", (cle, json.dumps(val)))
+    finally:
+        db.close()
 
 
 # ---------------------------------------------------------------- Fiche d'un trade réel (Journal, demande de Tim 07/12)
