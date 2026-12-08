@@ -963,8 +963,9 @@ def prise_enregistrer(f: PriseForm):
                 db.execute("UPDATE prises SET tp=?, cree_le=?, tendance=COALESCE(?, tendance), ob=? WHERE id=?",
                            (f.tp, maintenant, json.dumps(f.tendance) if f.tendance else None, f.ob, pid))
             else:
-                pid = db.execute("INSERT INTO prises(profil, symbole, sens, entree, stop, tp, cree_le, tendance, ob) VALUES (?,?,?,?,?,?,?,?,?)",
-                                 (prof, base, sens, f.entree, f.stop, f.tp, maintenant,
+                import uuid
+                pid = db.execute("INSERT INTO prises(uid, profil, symbole, sens, entree, stop, tp, cree_le, tendance, ob) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                 (uuid.uuid4().hex, prof, base, sens, f.entree, f.stop, f.tp, maintenant,
                                   json.dumps(f.tendance) if f.tendance else None, f.ob)).lastrowid
             if imgs:
                 db.execute("DELETE FROM captures WHERE backtest_id=? AND cle LIKE 'tv_%'", (-pid,))
@@ -2236,6 +2237,49 @@ def _devise():
     return (ordres._d(ordres._appel("account_info")) or {}).get("currency") or ""
 
 
+# Note A→D d'une idée (Tim 08/12) : comme si on entrait maintenant. Bougies MT5 (agent) : D1 gardées pour la journée,
+# note gardée 15 min par paire + sens (comme le Suivi de la V1).
+_NOTE_IDEE, _D1_JOUR = {}, {}
+
+
+def _note_idee(symbole, achat, compte=None):
+    base = annonces.symbole_base(symbole)
+    now = time.time()
+    cle = (base, achat, int(now // 900))
+    if cle in _NOTE_IDEE:
+        return _NOTE_IDEE[cle]
+    if not mt5_source.disponible():
+        return None, {"err": "agent MT5 éteint : la note se calcule avec ses bougies"}
+
+    def lire(p2, tf, a, b):
+        if tf == "D1":
+            k = (p2, datetime.now().date().isoformat())
+            if k not in _D1_JOUR:
+                if len(_D1_JOUR) > 200:
+                    _D1_JOUR.clear()
+                _D1_JOUR[k] = mt5_source.bougies_periode(ordres.trouver_symbole(p2), "D1", a, b)
+            return _D1_JOUR[k]
+        return mt5_source.bougies_periode(ordres.trouver_symbole(p2), tf, a, b)
+    raison = []
+    r = _mt5_doux(lambda: note_ad.calculer(base, achat, now, list(idees.SELL_MIN_SL), lire), compte, raison)
+    note, info = r if r else (None, {"err": raison[0] if raison else "MT5 ne répond pas"})
+    if note:
+        if len(_NOTE_IDEE) > 300:
+            _NOTE_IDEE.clear()
+        _NOTE_IDEE[cle] = (note, info)
+    return note, info
+
+
+def _avec_note(out, symbole, achat, compte=None):
+    try:
+        note, info = _note_idee(symbole, achat, compte)
+    except Exception as e:
+        note, info = None, {"err": str(e)[:120]}
+    out.update(note=note, note_texte=note_ad.TEXTE.get(note or "", ""), note_detail=note_ad.explication(info),
+               note_err=None if note else info.get("err"))
+    return out
+
+
 class IdeeForm(BaseModel):
     symbole: str
     entree: float
@@ -2262,7 +2306,7 @@ def idees_apercu(symbole: str, entree: float, stop: float, tp: float = None, ris
         i = _infos_memo(symbole) or i
         dev = dev or (_memo_lu().get("_devise") or "")
     out = idees.apercu(symbole, entree, stop, tp, risque, idees.cloture(config()), i, devise=dev)
-    return {**out, "mt5_raison": lots_raison, "pip_memo": (i or {}).get("memo")}
+    return _avec_note({**out, "mt5_raison": lots_raison, "pip_memo": (i or {}).get("memo")}, symbole, stop < entree, compte)
 
 
 def _raison_lots(raison, infos, symbole):
@@ -2314,6 +2358,7 @@ def idees_attente(compte: str = None):
         for r in rs[1:]:
             z = idees.apercu(x["symbole"], x["entree"], x["stop"], x["tp"], r, close, infos.get(x["symbole"]), devise=dev)
             tailles.append(z.get("sizing"))
+        _avec_note(c, x["symbole"], x["stop"] < x["entree"], compte)
         cartes.append({**c, "id": x["id"], "entree": x["entree"], "stop": x["stop"], "tp": x["tp"], "risque": x["risque"],
                        "risques": rs, "tailles": tailles if c.get("sizing") else [],
                        "mt5_raison": _raison_lots(raison, mt5_infos.get(x["symbole"]), x["symbole"]),

@@ -62,6 +62,13 @@ def _preparer(db):
                "symbole TEXT, entree REAL, stop REAL, tp REAL, risque REAL, ob TEXT DEFAULT '')")
     if "risques" not in [r[1] for r in db.execute("PRAGMA table_info(idees)")]:
         db.execute("ALTER TABLE idees ADD COLUMN risques TEXT DEFAULT ''")
+    # prises (captures d'entrée des trades réels, Tim 07/12) : un uid pour les retrouver d'un PC / du serveur à l'autre
+    db.execute("CREATE TABLE IF NOT EXISTS prises(id INTEGER PRIMARY KEY AUTOINCREMENT, profil TEXT, symbole TEXT, sens TEXT, "
+               "entree REAL, stop REAL, tp REAL, cree_le TEXT, tendance TEXT, ob TEXT)")
+    if "uid" not in [r[1] for r in db.execute("PRAGMA table_info(prises)")]:
+        db.execute("ALTER TABLE prises ADD COLUMN uid TEXT")
+    for (pid,) in db.execute("SELECT id FROM prises WHERE uid IS NULL").fetchall():
+        db.execute("UPDATE prises SET uid=? WHERE id=?", (uuid.uuid4().hex, pid))
 
 
 # ------------------------------------------------------------------ ce que ce PC a (clé -> contenu)
@@ -71,6 +78,7 @@ CHAMPS_SETUP = ("profil", "cree_le", "symbole_tv", "symbole", "sens", "ut", "deb
                 "entree", "stop", "tp", "resultats", "statut")
 CHAMPS_IDEE = ("profil", "cree_le", "symbole", "entree", "stop", "tp", "risque", "ob", "risques")
 CHAMPS_ORDRE = ("le", "login", "action", "symbole", "demande", "retcode", "ticket", "resultat")
+CHAMPS_PRISE = ("profil", "symbole", "sens", "entree", "stop", "tp", "cree_le", "tendance", "ob")
 
 
 def _enregistrements(db):
@@ -89,8 +97,11 @@ def _enregistrements(db):
     for r in db.execute("SELECT profil, cle, le FROM notifs_masquees"):
         out["notif:" + json.dumps([r["profil"], r["cle"]])] = {"profil": r["profil"], "cle": r["cle"], "le": r["le"]}
     for r in db.execute("SELECT cle, valeur FROM meta WHERE cle LIKE 'raisons:%' OR cle LIKE 'profilcode:%' "
-                        "OR cle LIKE 'coffre:%' OR cle LIKE 'reglages:%' OR cle LIKE 'comptesweb:%' OR cle LIKE 'journalpsy:%' OR cle LIKE 'coussin:%' OR cle = 'calendrier_ff'"):     # + code, coffre chiffré et réglages des profils
+                        "OR cle LIKE 'coffre:%' OR cle LIKE 'reglages:%' OR cle LIKE 'comptesweb:%' OR cle LIKE 'journalpsy:%' OR cle LIKE 'coussin:%' OR cle = 'calendrier_ff' "
+                        "OR cle IN ('pips_mt5', 'notes_ad')"):     # + code, coffre chiffré, réglages, valeur du pip et notes A→D (07/12)
         out["meta:" + r["cle"]] = {"cle": r["cle"], "valeur": r["valeur"]}
+    for r in db.execute(f"SELECT id, uid, {','.join(CHAMPS_PRISE)} FROM prises WHERE uid IS NOT NULL"):
+        out["prise:" + r["uid"]] = {**{k: r[k] for k in CHAMPS_PRISE}, "captures": caps.get(-r["id"], [])}
     for r in db.execute(f"SELECT {','.join(CHAMPS_ORDRE)} FROM ordres"):
         out[f"ordre:{r['le']}:{r['login']}:{r['ticket']}:{r['action']}:{r['symbole']}"] = {k: r[k] for k in CHAMPS_ORDRE}
     return out
@@ -147,6 +158,23 @@ def _appliquer(db, cle, d):
             db.execute("DELETE FROM meta WHERE cle=?", (reste,))
         else:
             db.execute("INSERT OR REPLACE INTO meta(cle, valeur) VALUES (?,?)", (d["cle"], d["valeur"]))
+    elif genre == "prise":
+        row = db.execute("SELECT id FROM prises WHERE uid=?", (reste,)).fetchone()
+        if d is None:
+            if row:
+                db.execute("DELETE FROM captures WHERE backtest_id=?", (-row[0],))
+                db.execute("DELETE FROM prises WHERE id=?", (row[0],))
+            return
+        vals = [d.get(k) for k in CHAMPS_PRISE]
+        if row:
+            pid = row[0]
+            db.execute(f"UPDATE prises SET {', '.join(k + '=?' for k in CHAMPS_PRISE)} WHERE id=?", vals + [pid])
+        else:
+            pid = db.execute(f"INSERT INTO prises(uid, {','.join(CHAMPS_PRISE)}) VALUES (?,{','.join('?' * len(CHAMPS_PRISE))})",
+                             [reste] + vals).lastrowid
+        db.execute("DELETE FROM captures WHERE backtest_id=?", (-pid,))
+        for c, emp, typ in d.get("captures") or []:
+            db.execute("INSERT OR REPLACE INTO captures(backtest_id, cle, empreinte, type) VALUES (?,?,?,?)", (-pid, c, emp, typ))
     elif genre == "ordre" and d is not None:
         existe = db.execute("SELECT 1 FROM ordres WHERE le=? AND login IS ? AND ticket IS ? AND action IS ? AND symbole IS ?",
                             (d.get("le"), d.get("login"), d.get("ticket"), d.get("action"), d.get("symbole"))).fetchone()

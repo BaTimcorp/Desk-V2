@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS notifs_masquees(  -- notifications supprimées (croix
 );
 CREATE TABLE IF NOT EXISTS prises(          -- trades réels préparés avec l'extension (Idée de trade) : captures d'entrée
   id INTEGER PRIMARY KEY AUTOINCREMENT,      -- leurs captures : table captures avec backtest_id = -id (Tim 07/12)
-  profil TEXT, symbole TEXT, sens TEXT, entree REAL, stop REAL, tp REAL, cree_le TEXT, tendance TEXT, ob TEXT
+  profil TEXT, symbole TEXT, sens TEXT, entree REAL, stop REAL, tp REAL, cree_le TEXT, tendance TEXT, ob TEXT, uid TEXT
 );
 CREATE TABLE IF NOT EXISTS captures(        -- captures des backtests V2 (images dans data/captures/<empreinte>.<ext>)
   backtest_id INTEGER, cle TEXT,     -- cle : htf_before | ltf_before | ltf_after | evolution | shot_N
