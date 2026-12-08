@@ -1226,7 +1226,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-08 21:15";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-08 22:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2393,7 +2393,8 @@ function itEtape(s, dir, price, pip, dg) {
     // coussin mesuré proprement (coussin.py, 08/12) : sorties polluées par une news plus forte retirées
     const causes = (s.causes || []).map(c => `${c[0]} (${c[1]}×)`).join(", ");
     if (s.req_pips != null && s.src === "propre") {
-      const t = `Coussin ${nb(s.req_pips, 1)} pips mesuré sur ${s.n} sorties propres de cette news (sur ${s.total}). ${s.polluees} sortie${s.polluees > 1 ? "s" : ""} retirée${s.polluees > 1 ? "s" : ""} car une news plus forte tombait en même temps${causes ? " : " + causes : ""}.${s.req_v1 != null ? ` Ancien calcul (V1, sans tri) : ${nb(s.req_v1, 1)} pips.` : ""}`;
+      const t = `Coussin ${nb(s.req_pips, 1)} pips mesuré sur ${s.n} sorties propres de cette news (sur ${s.total}). ${s.polluees} sortie${s.polluees > 1 ? "s" : ""} retirée${s.polluees > 1 ? "s" : ""} car une news plus forte tombait en même temps${causes ? " : " + causes : ""}.${s.req_v1 != null ? ` Ancien calcul (V1, sans tri) : ${nb(s.req_v1, 1)} pips.` : ""}`
+        + (s.pile && s.surprise ? ` Mèche médiane quand le chiffre tombe pile sur la prévision : ${nb(s.pile[0], 1)} pips (${s.pile[1]}×), quand il surprend : ${nb(s.surprise[0], 1)} pips (${s.surprise[1]}×).` : "");
       niv += ` <span class="it-dim" title="${esc(t)}">· coussin ${nb(s.req_pips, 1)} pips ✓</span>`;
     } else if (s.req_pips != null) {
       const t = s.polluees ? `Calcul V1 : ${s.polluees} sortie${s.polluees > 1 ? "s" : ""} sur ${s.total} polluée${s.polluees > 1 ? "s" : ""} par une news plus forte${causes ? " (" + causes + ")" : ""}, et pas assez de sorties propres (${s.n < 6 ? "moins de 6" : s.n}) pour refaire la mesure.` : "Calcul V1 (mesure propre en cours sur le PC).";

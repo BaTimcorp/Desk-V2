@@ -121,6 +121,7 @@ def _wick(conn, pair, currency, title, impact):
         return {"n": c["n"], "src": "propre", "base": "ftmo", "long": (c["long_req"], c["long_p95"]),
                 "short": (c["short_req"], c["short_p95"]), "spread": c.get("spread_p85"),
                 "polluees": c.get("polluees", 0), "total": c.get("total", 0), "causes": c.get("causes") or [],
+                "pile": c.get("pile"), "surprise": c.get("surprise"),
                 "v1": {"long": v1["long"][0], "short": v1["short"][0]} if v1 else None}
     if v1 and c:
         v1.update(polluees=c.get("polluees", 0), total=c.get("total", 0), causes=c.get("causes") or [])
@@ -175,6 +176,7 @@ def timeline(pair, direction, stop, price, news, close, now=None, pip=None, nd=N
                       "polluees": worst[1].get("polluees") if worst else None,
                       "total": worst[1].get("total") if worst else None,
                       "causes": worst[1].get("causes") if worst else None,
+                      "pile": worst[1].get("pile") if worst else None, "surprise": worst[1].get("surprise") if worst else None,
                       "req_v1": (worst[1].get("v1") or {}).get(side) if worst else None,
                       "pivot": pivot, "verdict": verdict_vs(pivot)})
 

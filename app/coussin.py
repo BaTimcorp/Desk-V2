@@ -25,7 +25,7 @@ from . import marche, stockage
 
 FENETRE_AVANT = 10 * 60          # décision 10 min avant l'annonce (comme la V1)
 FENETRE_APRES = 60 * 60
-SURVIE = 0.70
+SURVIE = 0.85                    # = règle choisie par Tim le 20/11 (« 85 % + nuit mesurée »), comme news_hold.db
 MIN_N = 6
 MAX_SORTIES = 60                 # les 60 dernières sorties propres suffisent
 ANS = 3
@@ -43,8 +43,26 @@ def _cle(pair, cur, tn):
     return f"coussin:{pair}|{cur}|{tn}"
 
 
+_FICHIER = {"d": None}
+
+
+def _fichier():
+    """Coussin propre de toutes les news × 28 paires, calculé sur les bougies M1 bid/ask FTMO du PC
+    (app/build_coussin.py, Tim 08/12) et livré avec le desk : sert partout, y compris en ligne."""
+    if _FICHIER["d"] is None:
+        import gzip
+        from pathlib import Path
+        try:
+            with gzip.open(Path(__file__).resolve().parent / "coussin_propre.json.gz", "rt", encoding="utf-8") as f:
+                _FICHIER["d"] = json.load(f).get("news") or {}
+        except (OSError, ValueError):
+            _FICHIER["d"] = {}
+    return _FICHIER["d"]
+
+
 def lire(pair, cur, title, impact):
-    """Coussin propre rangé (dict) ou None. Lance le calcul en fond s'il manque ou date (sur le PC seulement)."""
+    """Coussin propre (dict) ou None : mesure fraîche sur les ticks du PC (même survie), sinon le fichier livré.
+    Lance le calcul ticks en fond s'il manque ou date (sur le PC seulement)."""
     from .idees import norm_title
     tn = norm_title(title)
     k = _cle(pair, cur, tn)
@@ -63,8 +81,12 @@ def lire(pair, cur, title, impact):
         except Exception:
             v = None
         _mem[k] = (time.time(), v)
+    if v is not None and v.get("survie") != SURVIE:            # mesuré avec l'ancienne survie (70 %) : refait
+        v = None
     if charger_config and not stockage.EN_LIGNE and (v is None or time.time() - (v.get("le") or 0) > REFAIRE_APRES):
         _demander(pair, cur, tn, title, impact)
+    if v is None:
+        v = _fichier().get(f"{pair}|{cur}|{tn}")
     return v
 
 
