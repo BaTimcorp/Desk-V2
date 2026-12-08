@@ -82,7 +82,7 @@ management, tests du Labo, alertes. On saisit à la main le moins possible.
 menu latéral icônes + texte avec l'état MT5 en bas. **Thème sombre uniquement** (pas de thème clair). Les pages du
 menu sont ajoutées une par une, quand Baptiste les demande. Icônes en SVG dans la page (pas de CDN d'icônes).
 | `config.json` | Les comptes : nom, chemin du `terminal64.exe`, login (créé par le lanceur à partir de `config.exemple.json`) |
-| `lancer.bat` | Lanceur (double-clic) : installe la 1re fois, lance le desk sur http://localhost:8800, ouvre le navigateur |
+| `lancer.bat` + `app/demarrage.py` | Lanceur (double-clic) : installe la 1re fois ; ouvre les MT5 des comptes de config.json (`terminal`) et l'agent MT5 du desk en ligne (dossier avec desk_agent.py + lancer_agent.bat, cherché sur Bureau / Téléchargements / Documents puis retenu dans `%USERPROFILE%\.deskv2\agent.txt` ; `agent` dans config.json pour l'imposer, "" = jamais) seulement s'ils ne tournent pas déjà, sans jamais rien fermer (demande Baptiste 08/12) ; lance le desk sur http://localhost:8800 et ouvre le navigateur dès que `/healthz` répond |
 
 **Fichiers lourds ou vivants HORS du Drive** : l'environnement Python est dans `%USERPROFILE%\.deskv2\venv`
 (créé par `lancer.bat` ; pas dans AppData : le Python du Microsoft Store y redirige les fichiers), et les futures bases SQLite iront dans `%USERPROFILE%\.deskv2\data` : une base

@@ -38,6 +38,9 @@ if not exist config.json (
 REM 1) un ancien Desk V2 tourne encore (fenetre pas fermee) : on le ferme.
 REM    Seul un python dont la ligne de commande contient "app.main:app" est ferme : JAMAIS les autres (forex_algo...).
 powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -like '*app.main:app*' } | ForEach-Object { Write-Host ('Ancien Desk V2 ferme (PID ' + $_.ProcessId + ')'); Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; $c = Get-NetTCPConnection -LocalPort 8800 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { $w = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $c.OwningProcess); if ($w.CommandLine -like '*app.main:app*') { Write-Host ('Ancien Desk V2 ferme (PID ' + $c.OwningProcess + ')'); Stop-Process -Id $c.OwningProcess -Force -ErrorAction SilentlyContinue }; Start-Sleep -Seconds 2 }"
+REM 1b) MT5 des comptes de config.json + agent MT5 du desk en ligne : ouverts seulement s'ils manquent
+REM     (app\demarrage.py ; rien n'est jamais ferme). Demande de Baptiste 08/12.
+if exist app\demarrage.py "%PY%" -m app.demarrage preparer
 REM 2) port : 8800 si libre, sinon le premier libre de 8801 a 8810 (on ne ferme rien d'autre)
 set "PORT="
 for /f "delims=" %%P in ('powershell -NoProfile -Command "foreach ($p in 8800..8810) { if (-not (Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue)) { $p; break } }"') do set "PORT=%%P"
@@ -68,7 +71,8 @@ echo.
 echo Desk V2 lance (ferme cette fenetre pour l'arreter) :
 "%PY%" -c "from app import acces; acces.afficher(%PORT%, '.')"
 echo.
-start "" /b cmd /c "timeout /t 3 /nobreak >nul & start http://localhost:%PORT%"
+REM le navigateur s'ouvre des que le desk repond (avant : 3 s fixes, souvent trop tot)
+if exist app\demarrage.py (start "" /b "%PY%" -m app.demarrage ouvrir %PORT%) else (start "" /b cmd /c "timeout /t 3 /nobreak >nul & start http://localhost:%PORT%")
 "%PY%" -m uvicorn app.main:app --host %HOTE% --port %PORT%
 echo ==== %DATE% %TIME% - le desk s'est arrete (port %PORT%, code %ERRORLEVEL%) >> journal_lancement.txt
 echo.
