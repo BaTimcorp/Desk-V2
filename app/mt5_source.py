@@ -81,6 +81,14 @@ def utiliser_compte(compte):
         en_ligne = os.environ.get("DESK_EN_LIGNE", "").strip() not in ("", "0", "non", "false")
         chemins = [c.strip() for c in (compte.get("terminal") or "").split(";") if c.strip()]
         essais = [{"path": c} for c in chemins if en_ligne or os.path.exists(c)] or [{}]
+        if en_ligne:
+            from . import distant
+            if not distant.is_connected():
+                _fil.nom = None
+                raise RuntimeError("L'agent MT5 de ton PC n'est pas branché : sur le PC, double-clique sur « Desk V2 » "
+                                   "(il ouvre MT5 et l'agent tout seuls), ou lance lancer_agent.bat")
+            if {} not in essais:
+                essais.append({})        # chemin différent sur le PC de l'agent : on prend le MT5 déjà ouvert (08/12)
         erreur = None
         for kw in essais:
             if not _appel("initialize", **kw):
