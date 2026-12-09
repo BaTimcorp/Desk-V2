@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-08 22:30"
+VERSION = "2026-12-09 00:30"
 
 
 @app.on_event("startup")
@@ -37,6 +37,7 @@ def _au_demarrage():
     if stockage.EN_LIGNE:
         from . import en_ligne
         en_ligne.preparer()
+        _reveil_auto()
     stockage.connexion().close()                 # crée les tables si besoin
     if not stockage.EN_LIGNE:
         surveillance.demarrer(config)
@@ -44,6 +45,32 @@ def _au_demarrage():
         coussin.charger_config = config          # coussin des news mesuré proprement sur le PC (08/12)
     _rattrapage_bt()                             # phases / MM des backtests V2 calculés en fond s'il en manque
     synchro.demarrer(RACINE, config, profils)    # données partagées entre les PC via le Drive (Desk V2/donnees)
+
+
+def _eveille(paris_dt):
+    """Garder le site réveillé ? Du lundi au vendredi, sauf la nuit de 1 h à 6 h (heure de Paris) (Tim 09/12)."""
+    return paris_dt.weekday() < 5 and not (1 <= paris_dt.hour < 6)
+
+
+def _reveil_auto():
+    """Offre gratuite Render : le site s'endort après 15 min sans visite (réveil ≈ 30 s sur le téléphone).
+    Le desk se visite lui-même toutes les 10 min (adresse publique, compte comme une visite) aux heures de
+    _eveille ; le samedi, le dimanche et la nuit il peut dormir. Aucun coût : l'offre gratuite ne facture jamais,
+    et ces heures restent sous les 750 h gratuites par mois (≈ 450 h)."""
+    import os
+    import threading
+    import urllib.request
+    url = (os.environ.get("RENDER_EXTERNAL_URL") or "https://desk-trading.onrender.com").rstrip("/") + "/healthz"
+
+    def boucle():
+        while True:
+            time.sleep(600)
+            try:
+                if _eveille(marche.paris(time.time())):
+                    urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "desk-v2-reveil"}), timeout=30).read()
+            except Exception as e:
+                print(f"[réveil] {e}")
+    threading.Thread(target=boucle, daemon=True, name="reveil-auto").start()
 
 
 @app.on_event("shutdown")
