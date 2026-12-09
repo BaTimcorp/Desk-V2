@@ -9,7 +9,7 @@
   7  mercredi : positions ouvertes, triple swap cette nuit -> clôture avant 21 h
   8  trade à journaler (journal de la V1 : trade réel sans note) — lecture seule d'une copie de la base V1
  10  entrée en position (moins de 30 min) : risque réel en % du solde, R:R, au-dessus de la limite de risque ?
- 12  Danger news : verdict FERMER / SERRER avant une annonce (48 h)
+ 12  News : FERMER avant une annonce (même calcul que la carte du trade, binaire fermer / tenir)
  13  Rollover : verdict FERMER 22 h (à partir de 16 h, heure de Paris)
  14  perte du jour proche de la limite journalière (50 % / 70 %) — affiche drawdown du jour ET global
  16  ordre stop à moins de X pips de se déclencher
@@ -220,19 +220,19 @@ def construire(d, liste_annonces, compte_cfg, config, racine, profil, mt5=None, 
                       f"Entrée {p['symbole']}" + (f" : risque au-dessus de ta limite ({max_r:g} %)" if trop else ""),
                       " · ".join(txt)))
 
-    # 12. Danger news : FERMER / SERRER
+    # 12. News : FERMER avant une annonce (même calcul que la carte du trade : coussin requis 85 %, Tim 09/12)
     try:
-        if positions and marche.base("news_ftmo"):
-            for t in marche.trades_news_verdict(positions).get("trades", []):
-                n = (next((x for x in t["news"] if x.get("verdict") == "fermer"), None)        # FERMER d'abord
-                     or next((x for x in t["news"] if x.get("verdict") == "serrer"), None))
+        if positions:
+            from . import idees
+            for (pair, direction), t in idees.verdicts_news(positions, idees.cloture(config or {}), paris.replace(second=0, microsecond=0)).items():
+                n = next((x for x in t["news"] if x.get("verdict") == "fermer"), None)
                 if n:
-                    ferme = n["verdict"] == "fermer"
-                    out.append(_n("haut" if ferme else "moyen", f"danger:{t['symbol']}:{t['direction']}:{n['t']}:{n['verdict']}",
-                                  f"{t['symbol']} : {n['verdict'].upper()} avant {n['title']} ({n['currency']}) {_dans(n['delta_min'])}",
-                                  f"Verdict Danger news · coussin {fr(t['cushion_pips'], 1)} pips"))
-    except Exception:
-        pass
+                    out.append(_n("haut", f"danger:{pair}:{direction}:{int(n['t'])}:fermer",
+                                  f"{pair} : FERMER avant {n['title']} ({n['currency']}) {_dans(max(0, round((n['t'] - now) / 60)))}",
+                                  f"coussin {fr(t['cushion_pips'], 1)} pips, il en faut {fr(n['req_pips'], 1)}"
+                                  + (f" · tu peux tenir si le prix repasse {'au-dessus de' if direction == 'long' else 'sous'} {n['pivot']}" if n.get("pivot") else "")))
+    except Exception as e:
+        print(f"[notifs] news : {e}", flush=True)
 
     # 13. Rollover : FERMER 22 h (à partir de 16 h)
     try:

@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-09 18:00"
+VERSION = "2026-12-09 21:30"
 
 
 @app.on_event("startup")
@@ -2157,7 +2157,7 @@ def _positions_mt5(compte=None):
 
 # ---------------------------------------------------------------- management à suivre (Dashboard, demande de Tim 02/12)
 # Règles du plan de trading (Cerveau › Trading › Plan de trading) : sortie au TP de base (règle ×1,75 abandonnée le 07/12),
-# Danger news (FERMER / SERRER), décision overnight à 22 h (21 h le mercredi) avec le verdict Rollover, décalage du spread.
+# news : FERMER / tenir (même calcul que la carte du trade, Tim 09/12), décision overnight à 22 h (21 h le mercredi) avec le verdict Rollover, décalage du spread.
 SPREAD_PAIRES = {"NZDCHF": 1.2, "CADCHF": 1.2, "NZDCAD": 1.4, "CADJPY": 1.4, "NZDJPY": 1.3}
 
 
@@ -2195,17 +2195,19 @@ def _etapes(p, nv, nuit, now):
     # news
     if nv is not None:
         a_venir = [n for n in nv.get("news") or [] if n.get("t") and n["t"] >= now]
-        n = (next((x for x in a_venir if x.get("verdict") == "fermer"), None)
-             or next((x for x in a_venir if x.get("verdict") == "serrer"), None))
+        n = next((x for x in a_venir if x.get("verdict") == "fermer"), None)
+        sans = next((x for x in a_venir if x.get("verdict") == "?"), None)
         if n:
-            ferme = n["verdict"] == "fermer"
-            et(heure(n["t"]), f"{'FERMER' if ferme else 'SERRER le stop'} avant {n['title']} ({n['currency']}), {dans(n['t'])}",
-               "dn" if ferme else "wn")
+            et(heure(n["t"]), f"FERMER avant {n['title']} ({n['currency']}), {dans(n['t'])} : coussin {f(nv.get('cushion_pips') or 0, 1)} pips, "
+               f"il en faut {f(n['req_pips'] or 0, 1)}" + (f" · tenir seulement si le prix repasse {'au-dessus de' if achat else 'sous'} {n['pivot']}"
+                                                          if n.get("pivot") else ""), "dn")
+        elif sans:
+            et(heure(sans["t"]), f"{sans['title']} ({sans['currency']}) {dans(sans['t'])} : aucune mesure de mèche pour cette news", "wn")
         elif a_venir:
             n = min(a_venir, key=lambda x: x["t"])
             et(heure(n["t"]), f"{n['title']} ({n['currency']}) {dans(n['t'])} : ton stop tient, rien à faire", "ok")
         else:
-            et("News", "Aucune news dangereuse dans les 48 h", "ok")
+            et("News", "Aucune news avant la sortie prévue", "ok")
     # nuit
     h = 21 if paris.weekday() == 2 else 22
     if paris.weekday() == 4:
@@ -2239,10 +2241,9 @@ def management(compte: str = None):
     except Exception:
         pass
     try:
-        if marche.base("news_ftmo"):
-            news = {(t["symbol"], t["direction"]): t for t in marche.trades_news_verdict(pos).get("trades", [])}
-    except Exception:
-        pass
+        news = idees.verdicts_news(pos, idees.cloture(config()))
+    except Exception as e:
+        print(f"[management] news : {e}", flush=True)
     try:
         if marche.base("rollover"):
             nuit = {(r["symbol"], r.get("direction")): r for r in marche.rollover_positions(pos).get("positions", [])}
@@ -2257,7 +2258,7 @@ def management(compte: str = None):
         p = {**legs[0], "entree": round(sum((l.get("entree") or 0) * (l.get("lots") or 0) for l in legs) / lots, dec),
              "sl": next((l["sl"] for l in legs if l.get("sl")), None), "tp": next((l["tp"] for l in legs if l.get("tp")), None)}
         cle = marche._pos_cle(legs[0])
-        out[k] = _etapes(p, news.get(cle, {"news": []} if news or marche.base("news_ftmo") else None), nuit.get(cle), now)
+        out[k] = _etapes(p, news.get(cle), nuit.get(cle), now)
     return {"positions": out}
 
 

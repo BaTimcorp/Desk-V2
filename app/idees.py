@@ -562,3 +562,37 @@ def demo(close):
                     "r_now": round(sign * (price - entry) / abs(entry - stop), 2),
                     "risk_amount": round(vol * abs(entry - stop) / pip * 10, 2), **tl})
     return {"positions": out, "devise": "USD", "demo": True, "demo_now": now.isoformat(timespec="minutes")}
+
+
+# ------------------------------------------------------------------ verdict news des positions ouvertes (Tim 09/12)
+def verdicts_news(positions, close, now=None):
+    """MÊME calcul que la carte du trade (timeline : coussin requis à 85 %, prix de bascule) pour la notification et le
+    management du Dashboard. Avant : ancien « Danger news » (news_ftmo, parfois 2 cas FTMO) qui disait SERRER au lieu de
+    FERMER (Fed du 09/12, GBPCHF). Verdict binaire : fermer / tenir (« ? » = aucune mesure pour cette news).
+    positions = format _positions_mt5 (symbole, sens BUY/SELL, entree, prix, sl). Retour : {(paire, sens): {...}}."""
+    from . import coussin
+    now = now or maintenant()
+    groupes = {}
+    for p in positions or []:
+        pair = annonces.symbole_base(p.get("symbole") or "")
+        direction = "short" if p.get("sens") == "SELL" else "long"
+        g = groupes.setdefault((pair, direction), {"stop": None, "price": None})
+        g["stop"] = g["stop"] or p.get("sl")
+        g["price"] = p.get("prix") or g["price"] or p.get("entree")
+    out = {}
+    for (pair, direction), g in groupes.items():
+        if not (g["stop"] and g["price"]):
+            out[(pair, direction)] = {"cushion_pips": None, "news": []}
+            continue
+        tl = timeline(pair, direction, g["stop"], g["price"], news_a_venir(pair, now), close, now)
+        news = []
+        for s in tl["steps"]:
+            if s.get("kind") != "news":
+                continue
+            dt = datetime.fromisoformat(s["event_at"])
+            news.append({"t": coussin._utc(dt), "dt": s["event_at"], "verdict": s["verdict"],
+                         "title": " + ".join(n["title"] for n in s["news"]),
+                         "currency": "/".join(sorted({n["currency"] for n in s["news"]})),
+                         "req_pips": s.get("req_pips"), "pivot": s.get("pivot"), "n": s.get("n")})
+        out[(pair, direction)] = {"cushion_pips": tl["cushion_pips"], "news": news}
+    return out
