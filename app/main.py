@@ -294,6 +294,20 @@ def accueil():
     return FileResponse(ICI / "static" / "index.html", headers={"Cache-Control": "no-store"})
 
 
+# Anciennes adresses de la V1 (favori / raccourci iPhone sur /login, /auth/callback…) : {"detail":"Not Found"}
+# à la place du desk (Baptiste 09/12). Toute page inconnue ouverte par un navigateur renvoie à l'accueil.
+from starlette.exceptions import HTTPException as _HTTPErr        # noqa: E402
+
+
+@app.exception_handler(_HTTPErr)
+async def _page_inconnue(request: Request, exc: _HTTPErr):
+    p = request.url.path
+    if (exc.status_code == 404 and request.method == "GET" and not p.startswith(("/api/", "/agent"))
+            and "text/html" in (request.headers.get("accept") or "")):
+        return RedirectResponse("/", 307)
+    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=getattr(exc, "headers", None))
+
+
 @app.get("/extension-desk-v2.zip")
 def extension_zip():
     """Extension Chrome « Envoyer au desk V2 » (dossier extension/) en .zip, à télécharger depuis Paramètres
