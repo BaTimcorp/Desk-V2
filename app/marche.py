@@ -315,7 +315,7 @@ def _ftmo_stats(event_key, pair, direction):
 
 
 def _tag(risk):
-    return "fermer" if risk >= 35 else "serrer" if risk >= 15 else "tenir"
+    return "fermer" if risk >= 15 else "tenir"
 
 
 def verdict(pair, direction, cushion, event_key, currency=None):
@@ -324,10 +324,11 @@ def verdict(pair, direction, cushion, event_key, currency=None):
     if d is None:
         if not ref:
             return {"verdict": "?", "note": "pas de données"}
-        return {"verdict": _tag(40 if ref["stop_p85"] >= cushion else 10), "source": "histdata×k (pas encore de FTMO)",
+        return {"verdict": "fermer" if ref["stop_p85"] >= cushion else "tenir", "source": "histdata×k (pas encore de FTMO)",
                 "n": 0, "stopout_p85": ref["stop_p85"], "rev_p85": ref["rev_p85"], "cushion": cushion}
     stop_p, rev_p = _pge(d["stop_threat"], cushion), _pge(d["rev"], cushion)
-    out = {"verdict": _tag(max(stop_p or 0, rev_p or 0)), "source": "FTMO" if d["n"] >= N_MIN else "FTMO (n faible)",
+    # binaire (Tim 09/12) : FERMER si la mèche à 85 % (spread compris) atteint le stop, sinon tenir. Plus de SERRER.
+    out = {"verdict": "fermer" if (_pct_q(d["stop_threat"], .85) or 0) >= cushion else "tenir", "source": "FTMO" if d["n"] >= N_MIN else "FTMO (n faible)",
            "n": d["n"], "cushion": cushion,
            "stopout_p": stop_p, "stopout_p50": round(_pct_q(d["stop_threat"], .5), 1),
            "stopout_p85": round(_pct_q(d["stop_threat"], .85), 1),
@@ -340,11 +341,11 @@ def verdict(pair, direction, cushion, event_key, currency=None):
     if d["n"] < N_MIN and ref:
         out["hist_ref_p85"] = ref["stop_p85"]
         if ref["stop_p85"] >= cushion and out["verdict"] == "tenir":
-            out["verdict"] = "serrer"; out["floored"] = "hist"
+            out["verdict"] = "fermer"; out["floored"] = "hist"
     return out
 
 
-_RANG = {"fermer": 0, "serrer": 1, "tenir": 2, "?": 3}
+_RANG = {"fermer": 0, "tenir": 2, "?": 3}
 
 
 def trades_news_verdict(positions, hours=48, cushion_default=20.0):

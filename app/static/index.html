@@ -1242,7 +1242,7 @@ html.modale{overflow:hidden}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-09 21:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-09 22:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -1771,7 +1771,7 @@ function dgrNewsRow(n, T, lvl2) {
     <td class="num" style="color:${cutA ? "var(--dn)" : "var(--t2)"}">${dgrPct(s.pge2)}</td><td class="num" style="color:${cutR ? "var(--dn)" : "var(--t2)"}">${dgrPct(prev)}</td>
     <td><span class="vd ${cut ? "cut" : "hold"}">${cut ? "FERMER (" + reason + ")" : "garder"}</span></td></tr>`;
 }
-const ftVerdictPill = v => `<span class="vd ${v || ""}">${({ tenir: "TENIR", serrer: "SERRER", fermer: "FERMER" })[v] || "?"}</span>`;
+const ftVerdictPill = v => `<span class="vd ${v || ""}">${({ tenir: "TENIR", fermer: "FERMER" })[v] || "?"}</span>`;
 function ftBar(p85, cush) {
   const r = Math.max(0, Math.min(1, (p85 || 0) / (cush || 1)));
   const col = p85 >= cush ? "var(--dn)" : (p85 >= 0.6 * cush ? "var(--wn)" : "var(--up)");
@@ -1793,7 +1793,7 @@ function ftNewsRow(n, cush) {
     <td>${ftVerdictPill(n.verdict)}</td>${ftRiskCell(n.stopout_p, n.stopout_p85, cush)}${ftRevCell(n, cush)}<td class="num dim">${n.spread_p85 == null ? "—" : n.spread_p85 + "p"}</td></tr>`;
 }
 function renderDgrFtmo(d) {
-  const head = `<div class="ft-head"><span class="ft-title">Verdict FTMO</span><span class="ft-sub">calé sur les vraies réactions FTMO (spread + mèche par côté) · coussin = prix live → stop · verdict chiffré <b>tenir / serrer / fermer</b></span></div>`;
+  const head = `<div class="ft-head"><span class="ft-title">Verdict FTMO</span><span class="ft-sub">calé sur les vraies réactions FTMO (spread + mèche par côté) · coussin = prix live → stop · verdict <b>fermer / tenir</b> : fermer si la mèche à 85 % (spread compris) atteint ton stop</span></div>`;
   if (!d || !d.trades || !d.trades.length) { $("#dgrFtmo").innerHTML = head + `<div class="dim" style="margin-top:8px">Aucune position MT5 ouverte — le verdict s'affiche dès que tu tiens un trade.</div>`; return; }
   $("#dgrFtmo").innerHTML = head + d.trades.map(t => {
     const dcol = t.direction === "short" ? "rgba(251,113,133,.16);color:#ff8b9c" : "rgba(52,211,153,.14);color:#6ee7b7";
