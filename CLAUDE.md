@@ -21,17 +21,22 @@ management, tests du Labo, alertes. On saisit à la main le moins possible.
 | **1. Version locale** | Le desk tourne sur le PC Windows, à côté de MT5, en lecture seule | ⏳ en cours |
 | 2. En ligne | Hébergé sur Render (comme la V1) | plus tard |
 | 3. MT5 hébergé | MT5 tourne 24h/24 sur un VPS Windows, plus besoin du PC | plus tard |
-| 4. Ordres | Le desk passe des ordres, avec garde-fous | ✅ **compte démo, avec code PIN** (décision de Baptiste, 20/11/2026) · comptes réels et prop firms : plus tard, avec l'accord de Tim ET Baptiste |
+| 4. Ordres | Le desk passe des ordres, avec garde-fous | ✅ **compte démo, avec code PIN** (décision de Baptiste, 20/11/2026) · ✅ **prop firms cochées dans les réglages, avec garde-fous** (accord de Tim ET Baptiste, 09/12/2026) · comptes réels d'un broker classique : plus tard, avec l'accord de Tim ET Baptiste |
 
 ## Règles absolues
 - **Lecture seule par défaut, sur tous les comptes.** Les ordres s'activent appareil par appareil :
   clic sur « Lecture seule » (en bas à gauche) + code PIN (créé sur le PC, haché dans
   `%USERPROFILE%\.deskv2\pin.json`, hors du Drive). Actif 12 h au plus, et coupé à chaque redémarrage du desk.
-- **Ordres : compte DÉMO uniquement, et JAMAIS une prop firm, même avec le PIN.** `order_send` / `order_check`
-  ne sont appelés que par `app/ordres.py`, qui vérifie à CHAQUE ordre : PIN donné, `trade_mode == DEMO`, et pas
-  de prop firm (les challenges FTMO sont « démo » pour MT5 : détection par serveur / société, liste `PROPFIRMS`,
-  ou `"propfirm": true` dans config.json). Ne jamais affaiblir ces contrôles ni ouvrir les ordres aux comptes
-  réels ou aux prop firms sans l'accord écrit de Tim ET Baptiste.
+- **Ordres : compte DÉMO, ou PROP FIRM dont la case « Autoriser les ordres » est cochée** (Paramètres › Réglages
+  des comptes, `ordres_propfirm` ; accord écrit de Tim ET Baptiste le 09/12/2026). `order_send` / `order_check`
+  ne sont appelés que par `app/ordres.py`, qui vérifie à CHAQUE ordre : PIN donné ; compte démo, ou prop firm
+  cochée (détection par serveur / société, liste `PROPFIRMS`, ou `"propfirm": true` dans config.json) ; et sur
+  une prop firm : **stop obligatoire** (ouverture et modification), **risque max 2,5 % de la balance par trade**,
+  **perte du jour max 5 % spread compris** (`ordres.journee` : perdu depuis minuit Paris + tout jusqu'aux SL +
+  le nouveau trade, base = plus petit de la balance du matin et du capital de départ ; le réglage du compte peut
+  l'abaisser, jamais la monter). Bouton d'urgence = tout fermer + annuler les ordres en attente. Jamais d'ordre en
+  ligne. Ne jamais affaiblir ces contrôles ni ouvrir les ordres aux comptes réels d'un broker classique sans
+  l'accord écrit de Tim ET Baptiste.
 - `app/mt5_source.py` reste en lecture seule (liste blanche `AUTORISE`) : n'y ajoute que des fonctions de lecture.
 - Chaque ordre (accepté ou refusé) est noté dans la table `ordres` de desk.db.
 - **Ne jamais toucher à la V1** : ni son code, ni ses bases `cockpit.db`, ni son dossier Drive « Desk Trading »,
@@ -67,7 +72,7 @@ management, tests du Labo, alertes. On saisit à la main le moins possible.
 | Page **Labo** (`/api/labo/ob`, `chargerOB` dans index.html) | 29/11, demande de Baptiste « un où on voit les résultats d'impact et de gain pour chaque OB » : pour chaque OB (classique, 0,618, 0,5, OB 1 bougie, 4 variantes au-dessus/en dessous du 0,618), sur les backtests V2 du profil — IMPACT : touché après le 0 du Fibo (n, %), réaction moyenne (pips, `phases.par_ob[].reaction.pips`), profondeur dans l'OB (%) ; GAIN : ordre limite sur l'OB, même stop, cible TP (`brut.pe` = fiche_bt.pe_niveaux, rangé à l'enregistrement et par le rattrapage) : déclenché, % gagnants, R total, R moyen en PE (jour) / PE ON / TP. « Réaction aux niveaux » retirée de l'affichage (`#labo-reserve` caché, code gardé). **Labo V1 recopié (même jour) DÉBRANCHÉ** : fichiers `labo.py`, `labo_v1.py`, `labo_base.py`, `labo_engine.py`, `static/labo.js`, `static/labo.css` gardés dans le dossier mais plus importés ni servis (pour le remettre : `labo.brancher(...)` en fin de main.py, routes /labo.js /labo.css, balises dans index.html — voir l'historique de cette ligne) ; `labo_v1.py` = fonctions de la V1 (main.py) extraites mot pour mot, `labo_base.py` = base au format V1 `labo_<profil>.db` (copie V1 + backtests V2). |
 | `extension/` | Extension Chrome « Envoyer au desk V2 » (à charger non empaquetée depuis ce dossier) : outil Position + OB (rectangle) + Fibo, Fibo et zones communes (rectangle, 0,618, 0,5). Les 5 OB (1 bougie, contre / toutes couleurs au-dessus et en dessous du 0,618) sont calculés par le DESK sur les bougies M15 de MT5 (`reactions.zones_bougies`), quelle que soit l'UT du graphique (demande Baptiste 26/11). Un clic = capture de l'UT du graphique + M15/H1/H2/H4 (bascule puis UT et zoom remis, 06/12) ; shots = `[{ut, data}]`, remplacés à chaque clic. Cadrage en bougies (`getTimeScale().setBarSpacing/setRightOffset`) : `setVisibleRange` n'est PAS implémenté sur TradingView.com. Dessins de tendance (4.0, 06/12) : verticale noire = fond, rouge = nouveau départ, ligne de tendance blanche = gros CHoCH → `tendance:{noire, rouge, chochs, entree}` (s UTC), rangé dans `brut.tendance`. Message court (2 lignes), pastille verte = nb de captures. JSON `{desk:"tv", v:3, …, ob, fibo, zones[{cle, nom, ut, haut, bas}], uts}`. `tv.js` = la fonction, `background.js` = tv.js + gestion du panier |
 | `app/coussin.py` | **Coussin des news propre** (Baptiste 08/12, ADP Weekly) : même mesure que `news_hold.db` de la V1 (ticks MT5 bid/ask, décision −10 min → +60 min, survie 70 %, spread côté short) mais SANS les sorties où une autre news de la paire + USD plus forte (ou de même couleur à une autre minute) tombe dans la fenêtre. Calcul en fond sur le PC (`coussin.charger_config`), rangé en meta `coussin:<PAIRE>|<DEV>|<titre>` (partagé par synchro.py, lu en ligne), refait tous les 7 j ; utilisé par `idees._wick` (src `propre`) dès 6 sorties propres, sinon valeur V1 |
-| `app/ordres.py` | **Seul passage d'ordres** : compte démo uniquement (revérifié à chaque ordre), calcul des lots selon le risque, ouvrir / modifier / BE / fermer (partiel) / annuler / tout fermer, journal `ordres` |
+| `app/ordres.py` | **Seul passage d'ordres** : compte démo ou prop firm cochée (revérifié à chaque ordre ; garde-fous prop : SL obligatoire, 2,5 %/trade, 5 %/jour spread compris, `journee()`, réglages lus par le crochet `ordres.REGLAGES` branché dans main.py), calcul des lots selon le risque, ouvrir / modifier / BE / fermer (partiel) / annuler / tout fermer, journal `ordres` |
 | `app/acces.py` | Accès depuis un autre appareil (téléphone, Tim, Tailscale) : code d'accès hors du Drive, blocage après 5 essais. Code PIN des ordres (création sur le PC seulement, jeton par appareil 12 h) |
 | `app/main.py` | Serveur FastAPI : `/api/backtests` (GET), `/api/backtests/import` (POST), `/api/etat`, `/api/profil`, `/api/comptes`, `/api/compte`, `/api/positions`, `/api/historique`, `/api/bougies`, `/api/symboles`, `/api/dashboard` |
 | `app/calculs.py` | Calculs à partir des données brutes MT5 (aucun accès MT5) : trades regroupés par position, courbe d'équité, drawdown, P&L du jour |

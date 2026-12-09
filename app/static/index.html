@@ -116,6 +116,8 @@ a.mini{text-decoration:none}
 .ext-etapes{margin:10px 0 0 18px;display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--t2)} .ext-etapes b{color:var(--tx)}
 .ext-l a.btn{text-decoration:none;white-space:nowrap}
 .pr-champs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.pr-ordres{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;color:var(--muted,#9aa4b8);cursor:pointer}
+.pr-ordres input{width:auto;margin:0}
 .pr-cpt{padding:14px 0;border-top:1px solid var(--ln)} .pr-cpt:first-child{border-top:0;padding-top:0}
 .pr-cpt-h{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;font-size:14px}
 .tr-form select{font:inherit;font-size:14px;font-weight:600;color:var(--tx);background:rgba(0,0,0,.25);border:1px solid var(--ln);border-radius:10px;padding:9px 10px;outline:none}
@@ -920,7 +922,7 @@ h2.grand{font-size:18px}
   </div>
   <div class="tr-bas">
     <div class="glass panel">
-      <div class="hd"><h2>Positions</h2><span class="info" id="tr-pos-info"></span><button class="mini rouge" id="tr-tout">Tout fermer</button></div>
+      <div class="hd"><h2>Positions</h2><span class="info" id="tr-pos-info"></span><button class="mini rouge" id="tr-tout" title="Bouton d'urgence : ferme toutes les positions et annule tous les ordres en attente">🚨 Tout fermer</button></div>
       <div class="tab" id="tr-pos"></div>
     </div>
     <div class="glass panel">
@@ -1226,7 +1228,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-09 13:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-09 16:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2111,14 +2113,15 @@ async function chargerTrading() {
   const s = d.statut; TR.ok = s.actif && s.algo_trading; DEV = s.devise || DEV;
   $("#tr-statut").innerHTML = (!s.autorise ? `<span class="tr-badge ko">Lecture seule</span><span>${esc(s.raison)}</span>`
       : !s.debloque ? `<span class="tr-badge wn">Lecture seule</span><button class="mini" onclick="$('#mode').click()">Activer les ordres (code PIN)</button>`
-      : `<span class="tr-badge ok">Compte démo · ordres actifs</span><button class="mini" onclick="$('#mode').click()">Repasser en lecture seule</button>`) +
+      : `<span class="tr-badge ok">${s.regles_propfirm ? "Prop firm" : "Compte démo"} · ordres actifs</span><button class="mini" onclick="$('#mode').click()">Repasser en lecture seule</button>`) +
+    (s.regles_propfirm ? `<span class="tr-badge wn" title="Stop obligatoire · risque max ${nb(s.risque_max_pct)} % par trade · perte du jour max ${nb(s.perte_jour_max_pct)} % spread compris (déjà perdu + tout jusqu'aux SL + le nouveau trade)">Prop firm : ${nb(s.risque_max_pct)} % max / trade${s.journee ? ` · jour au pire ${argent(-s.journee.total)} / ${argent(-s.journee.limite)}` : ""}</span>` : "") +
     (s.actif && !s.algo_trading ? `<span class="tr-badge wn">Algo Trading coupé dans MT5</span><span>Clique sur « Algo Trading » en haut de MetaTrader 5</span>` : "") +
     `<span class="dim">${esc(s.serveur || "")} · ${s.login || ""}</span>`;
   $("#tr-go").disabled = !TR.ok; $("#tr-go").title = TR.ok ? "" : "Lecture seule";
   if (TR.edit) return;                                   // ne pas effacer une modif SL/TP en cours de saisie
   const P = d.positions, tot = P.reduce((a, p) => a + p.pnl, 0);
   $("#tr-pos-info").textContent = P.length ? `${P.length} position${P.length > 1 ? "s" : ""} · ${argent(tot, true)}` : "";
-  $("#tr-tout").hidden = !P.length || !TR.ok;
+  $("#tr-tout").hidden = !(P.length || (d.en_attente || []).length) || !TR.ok;
   const act = p => TR.ok ? `<div class="tr-act"><button class="mini" data-a="edit" data-t="${p.ticket}">SL/TP</button><button class="mini" data-a="be" data-t="${p.ticket}">BE</button><button class="mini" data-a="moitie" data-t="${p.ticket}" data-l="${p.lots}">½</button><button class="mini rouge" data-a="fermer" data-t="${p.ticket}">Fermer</button></div>` : "";
   $("#tr-pos").innerHTML = P.length ? `<table><thead><tr><th>Symbole</th><th>Sens</th><th class="n">Lots</th><th class="n">Entrée</th><th class="n">SL</th><th class="n">TP</th><th class="n">Prix</th><th class="n">P&amp;L</th><th></th></tr></thead><tbody>${
     P.map(p => `<tr data-t="${p.ticket}"><td><b>${esc(p.symbole)}</b>${p.desk ? '<span class="desk-tag">desk</span>' : ""}</td><td><span class="side ${p.sens.toLowerCase()}">${p.sens}</span></td>
@@ -2272,8 +2275,8 @@ document.querySelector("#vue-trading .tr-bas").addEventListener("click", async e
   }
 });
 $("#tr-tout").onclick = async () => {
-  if (!confirm("Fermer TOUTES les positions ouvertes du compte démo ?")) return;
-  try { const r = await poster("/api/trading/fermer-tout"); trMsg(`✓ ${r.fermees} position(s) fermée(s)` + (r.erreurs.length ? " · " + r.erreurs.join(" · ") : ""), !r.erreurs.length); }
+  if (!confirm("URGENCE : fermer TOUTES les positions et annuler TOUS les ordres en attente de ce compte ?")) return;
+  try { const r = await poster("/api/trading/fermer-tout"); trMsg(`✓ ${r.fermees} position(s) fermée(s) · ${r.annules || 0} ordre(s) annulé(s)` + (r.erreurs.length ? " · " + r.erreurs.join(" · ") : ""), !r.erreurs.length); }
   catch (e) { trMsg("✕ " + e.message); }
   chargerTrading();
 };
@@ -3904,6 +3907,7 @@ async function chargerReglages() {
       ${champ("part_pct", "Ta part (%)", r, "data-fin")}
       <label data-fin>Début du cycle (vide = dernier payout)<input type="date" data-k="debut_cycle" value="${esc(r.debut_cycle || "")}"></label>
     </div>
+    <label class="pr-ordres" title="Prop firm seulement (accord de Tim et Baptiste, 09/12). Depuis le desk du PC, avec le code PIN : stop obligatoire, risque max 2,5 % par trade, perte du jour max 5 % (ou ta limite si plus basse) spread compris, bouton d'urgence."><input type="checkbox" data-k="ordres_propfirm"${r.ordres_propfirm ? " checked" : ""}> Autoriser les ordres sur ce compte (prop firm) · PIN, stop obligatoire, 2,5 % max par trade, 5 % max par jour</label>
     <div class="cpt-btns" style="margin-top:10px"><button class="btn" data-ok>Enregistrer</button></div></div>`; }).join("")
     : '<div class="vide">Aucun compte MT5 dans ton profil : ajoute-le avec le bouton au-dessus</div>';
   document.querySelectorAll("#pr-regl .pr-cpt").forEach(b => {
@@ -3916,7 +3920,7 @@ async function chargerReglages() {
 $("#pr-regl").onclick = async e => {
   const bt = e.target.closest("button[data-ok]"); if (!bt) return;
   const b = bt.closest(".pr-cpt"), c = PR.regl[+b.dataset.i], r = {}, m = b.querySelector("[data-m]");
-  b.querySelectorAll("[data-k]").forEach(x => { r[x.dataset.k] = x.dataset.k === "type" || x.dataset.k === "debut_cycle" ? x.value : num(x.value); });
+  b.querySelectorAll("[data-k]").forEach(x => { r[x.dataset.k] = x.type === "checkbox" ? x.checked : x.dataset.k === "type" || x.dataset.k === "debut_cycle" ? x.value : num(x.value); });
   try { await postJson("/api/reglages-comptes", {nom: c.nom, reglages: r}, "PUT"); m.textContent = "✓ Enregistré"; m.className = "tr-msg ok"; MC.data = null; }
   catch (er) { m.textContent = "✕ " + er.message; m.className = "tr-msg ko"; }
 };

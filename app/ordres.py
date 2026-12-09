@@ -1,13 +1,19 @@
 # -*- coding: utf-8 -*-
-"""Passage d'ordres MT5 — COMPTE DÉMO UNIQUEMENT.
+"""Passage d'ordres MT5 — compte DÉMO, et PROP FIRM cochée dans les réglages (accord de Tim ET Baptiste, 09/12/2026).
 
-Règles (décisions de Baptiste, 20/11/2026), vérifiées à CHAQUE ordre :
+Règles, vérifiées à CHAQUE ordre :
 1. Par défaut tout compte est en LECTURE SEULE. Les ordres s'activent appareil par appareil avec le
    code PIN (clic sur « Lecture seule » en bas à gauche) : voir acces.py (jeton « desk_ordres »).
-2. Seulement un compte démo (account_info().trade_mode == DEMO).
-3. JAMAIS une prop firm, même avec le PIN (les challenges FTMO sont des comptes « démo » pour MT5 :
-   on reconnaît la prop firm au serveur / à la société, ou à "propfirm": true dans config.json).
-Ouvrir les ordres aux comptes réels ou aux prop firms = phase 4, avec l'accord de Tim ET de Baptiste.
+2. Compte démo (account_info().trade_mode == DEMO), OU prop firm (reconnue au serveur / à la société, ou
+   "propfirm": true dans config.json) dont la case « Autoriser les ordres » est cochée dans Paramètres ›
+   Réglages des comptes (`ordres_propfirm`). Prop firm non cochée = lecture seule. Compte réel d'un broker
+   classique = JAMAIS.
+3. Garde-fous PROP FIRM (Tim + Baptiste 09/12) : stop loss obligatoire (à l'ouverture et à la modification),
+   risque max 2,5 % de la balance par trade, perte du jour max 5 % (ou moins si le réglage du compte est plus
+   bas) EN COMPTANT LE SPREAD : perte déjà faite depuis minuit (Paris) + ce que coûteraient toutes les
+   positions et ordres en attente s'ils touchaient leur SL + le nouveau trade (spread compris) ; bouton
+   d'urgence « Tout fermer » = positions fermées + ordres en attente annulés.
+Aucun ordre depuis le desk en ligne (_appel).
 
 mt5_source.py reste en lecture seule : les 4 fonctions d'ordre ne sont appelables que d'ici.
 Chaque ordre (accepté ou refusé) est noté dans la table « ordres » (desk.db).
@@ -56,7 +62,7 @@ PROPFIRMS = ("FTMO", "FUNDEDNEXT", "5ERS", "FIVEPERCENT", "E8MARKETS", "E8FUNDIN
 
 
 def propfirm(info, compte_cfg=None):
-    """Nom de la prop firm reconnue (ou None). "propfirm": true dans config.json force le blocage."""
+    """Nom de la prop firm reconnue (ou None). "propfirm": true dans config.json la déclare prop firm (garde-fous prop)."""
     if compte_cfg and compte_cfg.get("propfirm"):
         return compte_cfg.get("nom") or "prop firm (config.json)"
     texte = "".join(ch for ch in " ".join(str(info.get(k) or "") for k in ("server", "company", "name")).upper()
@@ -66,6 +72,19 @@ def propfirm(info, compte_cfg=None):
 
 class Refus(Exception):
     """Ordre refusé (règle du desk ou réponse du broker) : message lisible pour l'écran."""
+
+
+# garde-fous prop firm (accord de Tim ET Baptiste, 09/12/2026)
+RISQUE_MAX_PROP = 2.5            # % de la balance par trade
+PERTE_JOUR_PROP = 5.0            # % par jour, spread compris (plafond : le réglage du compte peut être plus bas)
+REGLAGES = None                  # main.py : compte_cfg -> réglages du compte (Paramètres), dont « ordres_propfirm »
+
+
+def _reglages(compte_cfg):
+    try:
+        return (REGLAGES(compte_cfg) if (REGLAGES and compte_cfg) else {}) or {}
+    except Exception:
+        return {}
 
 
 def _appel(nom, *a, **k):
@@ -145,9 +164,15 @@ def statut(compte_cfg=None, debloque=False):
            "trading_compte": bool(info.get("trade_allowed", True))}
     pf = propfirm(info, compte_cfg)
     out["propfirm"] = pf
-    if pf:
-        raison = f"Prop firm ({pf}) : lecture seule, les ordres n'y sont pas encore autorisés"
-    elif mode != DEMO:
+    regl = _reglages(compte_cfg)
+    out["regles_propfirm"] = bool(pf) and bool(regl.get("ordres_propfirm"))
+    if out["regles_propfirm"]:
+        out["risque_max_pct"] = RISQUE_MAX_PROP
+        out["perte_jour_max_pct"] = _pct_jour(regl)
+    if pf and not out["regles_propfirm"]:
+        raison = (f"Prop firm ({pf}) : lecture seule. Pour y passer des ordres, coche « Autoriser les ordres » "
+                  "dans Paramètres › Réglages des comptes")
+    elif not pf and mode != DEMO:
         raison = f"Compte {nom} : les ordres ne sont autorisés que sur un compte démo (règle du desk)"
     elif compte_cfg is not None and compte_cfg.get("ordres") is False:
         raison = "Ordres coupés pour ce compte dans config.json (\"ordres\": false)"
@@ -157,6 +182,114 @@ def statut(compte_cfg=None, debloque=False):
         raison = ""
     out.update(autorise=not raison, raison=raison, debloque=bool(debloque), actif=not raison and bool(debloque))
     return out
+
+
+def _pct_jour(regl):
+    try:
+        v = float(regl.get("perte_jour_pct") or PERTE_JOUR_PROP)
+    except (TypeError, ValueError):
+        v = PERTE_JOUR_PROP
+    return min(PERTE_JOUR_PROP, v) if v > 0 else PERTE_JOUR_PROP
+
+
+def _valeur(symbole, distance, lots):
+    """Argent perdu pour `distance` (en prix) sur `lots`."""
+    i = infos(symbole)
+    return abs(distance) / i["tick_taille"] * i["tick_valeur"] * lots if i["tick_taille"] else 0.0
+
+
+def _debut_jour_serveur():
+    """Minuit de Paris aujourd'hui, en secondes « heure serveur » (repère des deals MT5)."""
+    import time as _t
+    from datetime import timedelta, timezone
+    from . import marche
+    maintenant = _t.time()
+    p = marche.paris(maintenant)
+    minuit_utc = maintenant - (p - p.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds()
+    return minuit_utc + mt5_source.decalage_a(minuit_utc) * 3600, timedelta, timezone
+
+
+_CAPITAL = {}                    # login -> (lu à, premier dépôt)
+
+
+def _capital_depart():
+    """Premier dépôt du compte (deals BALANCE), gardé 1 h : base des limites FTMO (% du capital de départ)."""
+    import time as _t
+    from datetime import datetime as _dt, timedelta
+    from . import calculs
+    login = (_d(_appel("account_info")) or {}).get("login")
+    m = _CAPITAL.get(login)
+    if m and _t.time() - m[0] < 3600:
+        return m[1]
+    try:
+        deals = [_d(d) for d in (_appel("history_deals_get", _dt(2015, 1, 1), _dt.now() + timedelta(days=2)) or ())]
+        premier = calculs.depots(deals)[1]
+    except Exception:
+        premier = None
+    _CAPITAL[login] = (_t.time(), premier)
+    return premier
+
+
+def journee(compte_cfg, remplacer=None, nouveau=0.0):
+    """Perte du jour « au pire » d'un compte prop firm, spread compris :
+    perte déjà faite depuis minuit (Paris) = balance du début de journée − equity (flottant au prix de clôture)
+    + ce que coûteraient encore les positions et ordres en attente s'ils touchaient leur SL
+    + `nouveau` (le trade qu'on veut ouvrir). remplacer = {ticket: (sl, prix)} pour tester une modification."""
+    from datetime import datetime as _dt
+    info = _d(_appel("account_info")) or {}
+    balance, equity = float(info.get("balance") or 0), float(info.get("equity") or info.get("balance") or 0)
+    debut_srv, timedelta, timezone = _debut_jour_serveur()
+    deals = _appel("history_deals_get", _dt.fromtimestamp(debut_srv - 86400, timezone.utc),
+                   _dt.fromtimestamp(debut_srv + 3 * 86400, timezone.utc)) or ()
+    fait = 0.0
+    for d in deals:
+        d = _d(d)
+        if d.get("type") in (0, 1) and (d.get("time") or 0) >= debut_srv:
+            fait += sum(float(d.get(k) or 0) for k in ("profit", "commission", "swap", "fee"))
+    debut_bal = balance - fait
+    base = debut_bal                                   # FTMO : % du capital de départ → le plus petit des deux
+    cap = (compte_cfg or {}).get("capital_initial") or _capital_depart()
+    if cap:
+        base = min(base, float(cap))
+    pct = _pct_jour(_reglages(compte_cfg))
+    remplacer = remplacer or {}
+    ouvert, sans_sl = 0.0, []
+    for p in _appel("positions_get") or ():
+        p = _d(p)
+        sl, _ = remplacer.get(p["ticket"], (p.get("sl"), None))
+        if not sl:
+            sans_sl.append(f"{p['symbol']} #{p['ticket']}")
+            continue
+        achat = p["type"] == 0
+        reste = (p["price_current"] - sl) if achat else (sl - p["price_current"])   # prix de clôture : spread compris
+        if reste > 0:
+            ouvert += _valeur(p["symbol"], reste, p["volume"])
+    for o in _appel("orders_get") or ():
+        o = _d(o)
+        sl, px = remplacer.get(o["ticket"], (o.get("sl"), o.get("price_open")))
+        if not sl:
+            sans_sl.append(f"{o['symbol']} #{o['ticket']} (en attente)")
+            continue
+        i = infos(o["symbol"])
+        spread = (i["ask"] or 0) - (i["bid"] or 0)
+        lots = o.get("volume_current") or o.get("volume_initial") or 0
+        ouvert += _valeur(o["symbol"], abs((px or o["price_open"]) - sl) + max(spread, 0), lots)
+    deja = max(0.0, debut_bal - equity)
+    return {"limite": round(base * pct / 100, 2), "pct": pct, "base": round(base, 2), "deja": round(deja, 2),
+            "ouvert": round(ouvert, 2), "nouveau": round(nouveau, 2), "total": round(deja + ouvert + nouveau, 2),
+            "sans_sl": sans_sl, "devise": info.get("currency") or ""}
+
+
+def _controle_jour(compte_cfg, remplacer=None, nouveau=0.0):
+    j = journee(compte_cfg, remplacer, nouveau)
+    if j["sans_sl"]:
+        raise Refus("Prop firm : stop obligatoire. Sans SL, impossible de garantir la perte du jour : "
+                    + ", ".join(j["sans_sl"]) + " (mets un SL d'abord)")
+    if j["total"] > j["limite"] + 0.01:
+        raise Refus(f"Prop firm : perte du jour max {j['pct']:g} % dépassée si tout touchait le SL "
+                    f"({j['total']:.2f} {j['devise']} > {j['limite']:.2f}) : déjà perdu {j['deja']:.2f}, "
+                    f"en cours jusqu'aux SL {j['ouvert']:.2f}, ce trade {j['nouveau']:.2f} (spread compris)")
+    return j
 
 
 def _garde(compte_cfg, debloque):
@@ -383,10 +516,18 @@ def ouvrir(compte_cfg, debloque, symbole, sens, type_="marche", lots=None, risqu
         raise Refus("Type d'ordre inconnu")
     if type_ != "marche" and not prix:
         raise Refus("Un ordre limite / stop a besoin d'un prix")
+    if s.get("regles_propfirm") and not sl:
+        raise Refus("Prop firm : stop loss obligatoire")
     c = calcul(symbole, sens, sl, tp, prix, type_, risque_pct, risque, lots)
     if not c.get("lots"):
         raise Refus("Indique les lots ou un risque (avec un stop loss)")
     i = infos(symbole)
+    if s.get("regles_propfirm"):
+        if c.get("risque_pct") is None or c["risque_pct"] > RISQUE_MAX_PROP + 0.005:
+            raise Refus(f"Prop firm : risque max {RISQUE_MAX_PROP:g} % par trade "
+                        f"(ce trade : {c.get('risque_pct')} % = {c.get('risque')} {c.get('devise') or ''})")
+        spread = max((i["ask"] or 0) - (i["bid"] or 0), 0)
+        c["perte_jour"] = _controle_jour(compte_cfg, nouveau=(c.get("risque") or 0) + _valeur(symbole, spread, c["lots"]))
     if annul is not None and type_ != "stop":
         annul = None                                    # l'annulation auto ne concerne que les ordres stop
     if annul is not None:
@@ -409,7 +550,7 @@ def ouvrir(compte_cfg, debloque, symbole, sens, type_="marche", lots=None, risqu
 # « Si le prix touche le bas de l'OB avant de déclencher mon Buy Stop, l'ordre s'efface » (haut de l'OB en vente).
 # Le niveau est gardé dans la table « surveillances » ; surveillance.py le vérifie chaque seconde, même sans
 # navigateur ouvert, et même après un redémarrage du desk. Il ne fait QU'ANNULER (jamais ouvrir), et seulement
-# sur un compte où les ordres sont permis (démo, pas une prop firm) : pas besoin du PIN pour retirer un risque.
+# sur un compte où les ordres sont permis (démo, ou prop firm cochée) : pas besoin du PIN pour retirer un risque.
 def surveiller(compte_cfg, ticket, symbole, sens, niveau):
     db = stockage.connexion()
     with db:
@@ -469,6 +610,14 @@ def _position(ticket):
 def modifier(compte_cfg, debloque, ticket, sl=None, tp=None, prix=None):
     """SL / TP d'une position, ou prix / SL / TP d'un ordre en attente."""
     s = _garde(compte_cfg, debloque)
+    if s.get("regles_propfirm"):
+        if not sl:
+            raise Refus("Prop firm : stop loss obligatoire (on ne peut pas le retirer)")
+        avant = journee(compte_cfg)
+        apres = journee(compte_cfg, remplacer={int(ticket): (float(sl), float(prix) if prix else None)})
+        if apres["total"] > apres["limite"] + 0.01 and apres["total"] > avant["total"] + 0.01:   # resserrer reste permis
+            raise Refus(f"Prop firm : ce SL ferait dépasser la perte du jour max {apres['pct']:g} % si tout touchait le SL "
+                        f"({apres['total']:.2f} {apres['devise']} > {apres['limite']:.2f}, spread compris)")
     p = _appel("positions_get", ticket=int(ticket))
     if p:
         p = _d(p[0])
@@ -517,14 +666,20 @@ def annuler(compte_cfg, debloque, ticket):
 
 
 def fermer_tout(compte_cfg, debloque):
+    """Bouton d'urgence : ferme toutes les positions ET annule tous les ordres en attente du compte."""
     _garde(compte_cfg, debloque)
-    faits, erreurs = [], []
+    faits, annules, erreurs = [], [], []
+    for o in _appel("orders_get") or ():                # d'abord les ordres : qu'aucun ne se déclenche pendant ce temps
+        try:
+            annules.append(annuler(compte_cfg, debloque, _d(o)["ticket"]))
+        except Refus as e:
+            erreurs.append(f"{_d(o)['symbol']} #{_d(o)['ticket']} : {e}")
     for p in _appel("positions_get") or ():
         try:
             faits.append(fermer(compte_cfg, debloque, _d(p)["ticket"]))
         except Refus as e:
             erreurs.append(f"{_d(p)['symbol']} #{_d(p)['ticket']} : {e}")
-    return {"fermees": len(faits), "erreurs": erreurs}
+    return {"fermees": len(faits), "annules": len(annules), "erreurs": erreurs}
 
 
 # ------------------------------------------------------------------ écran Trading
@@ -552,4 +707,9 @@ def etat(compte_cfg, debloque=False, n_journal=30):
     journal = [dict(r) for r in db.execute(
         "SELECT le, action, symbole, demande, retcode, ticket, resultat FROM ordres ORDER BY id DESC LIMIT ?", (n_journal,))]
     db.close()
+    if s.get("regles_propfirm"):
+        try:
+            s["journee"] = journee(compte_cfg)
+        except Exception:
+            s["journee"] = None
     return {"statut": s, "positions": pos, "en_attente": att, "journal": journal}

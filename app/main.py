@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-09 13:00"
+VERSION = "2026-12-09 16:00"
 
 
 @app.on_event("startup")
@@ -39,6 +39,7 @@ def _au_demarrage():
         en_ligne.preparer()
         _reveil_auto()
     stockage.connexion().close()                 # crée les tables si besoin
+    ordres.REGLAGES = _reglages_compte           # case « Autoriser les ordres » des prop firms (Tim + Baptiste 09/12)
     if not stockage.EN_LIGNE:
         surveillance.demarrer(config)
         from . import coussin
@@ -2648,6 +2649,13 @@ class Modif(BaseModel):
 
 class Fermeture(BaseModel):
     lots: float | None = None
+
+
+def _reglages_compte(c):
+    """Réglages (Paramètres › Réglages des comptes) du compte, rangés dans le profil qui le possède."""
+    ps = profils()
+    pid = c.get("profil") or (ps[0]["id"] if ps else "")
+    return {**profil_prive.REGLAGES_DEFAUT, **(profil_prive.reglages(pid).get(c.get("nom")) or {})}
 
 
 def _debloque(request):
