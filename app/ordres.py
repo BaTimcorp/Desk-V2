@@ -166,6 +166,7 @@ def statut(compte_cfg=None, debloque=False):
     out["propfirm"] = pf
     regl = _reglages(compte_cfg)
     out["regles_propfirm"] = bool(pf) and bool(regl.get("ordres_propfirm"))
+    out["risque_defaut_pct"] = regl.get("risque_defaut_pct")
     if out["regles_propfirm"]:
         out["risque_max_pct"] = RISQUE_MAX_PROP
         out["perte_jour_max_pct"] = _pct_jour(regl)

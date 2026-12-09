@@ -156,7 +156,8 @@ def ecrire_coffre(pid, bloc):
 REGLAGES_DEFAUT = {"type": "challenge", "objectif_pct": 10, "perte_jour_pct": 5, "perte_max_pct": 10,
                    "cycle_jours": 14, "part_pct": 80, "debut_cycle": "",
                    "risque_r": 0,                    # montant de 1 R (0 = auto : 2,5 % jusqu'à 25 000, 2 % au-dessus)
-                   "ordres_propfirm": False}         # prop firm : ordres permis depuis le desk du PC (Tim + Baptiste 09/12)
+                   "ordres_propfirm": False,         # prop firm : ordres permis depuis le desk du PC (Tim + Baptiste 09/12)
+                   "risque_defaut_pct": 0.5}         # risque proposé dans l'onglet Trading pour ce compte (Baptiste 09/12)
 
 
 def reglages(pid):

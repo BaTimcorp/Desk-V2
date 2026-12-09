@@ -1228,7 +1228,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-09 16:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-09 17:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2111,6 +2111,11 @@ async function chargerTrading() {
     $("#tr-statut").innerHTML = `<span class="tr-badge ko">Trading indisponible</span><span>${esc(e.message)}</span>`; return;
   }
   const s = d.statut; TR.ok = s.actif && s.algo_trading; DEV = s.devise || DEV;
+  TR.risqueDefaut = s.risque_defaut_pct > 0 ? s.risque_defaut_pct : 0.5;          // réglage du compte (Baptiste 09/12)
+  if (TR.compteRisque !== s.login) {                    // autre compte : on remet SON risque par défaut
+    TR.compteRisque = s.login;
+    if (TR.taille === "risque") { $("#tr-val").value = String(TR.risqueDefaut).replace(".", ","); recalc(); }
+  }
   $("#tr-statut").innerHTML = (!s.autorise ? `<span class="tr-badge ko">Lecture seule</span><span>${esc(s.raison)}</span>`
       : !s.debloque ? `<span class="tr-badge wn">Lecture seule</span><button class="mini" onclick="$('#mode').click()">Activer les ordres (code PIN)</button>`
       : `<span class="tr-badge ok">${s.regles_propfirm ? "Prop firm" : "Compte démo"} · ordres actifs</span><button class="mini" onclick="$('#mode').click()">Repasser en lecture seule</button>`) +
@@ -2222,7 +2227,7 @@ $("#tr-type").onclick = e => { const b = e.target.closest("button"); if (!b) ret
 $("#tr-taille").onclick = e => { const b = e.target.closest("button"); if (!b) return; TR.taille = b.dataset.m;
   document.querySelectorAll("#tr-taille button").forEach(x => x.classList.toggle("on", x === b));
   $("#tr-val-l").firstChild.textContent = TR.taille === "risque" ? "Risque en % du solde" : "Lots";
-  $("#tr-val").value = TR.taille === "risque" ? "0.5" : (TR.calc && TR.calc.lots) || "0.1"; recalc(); };
+  $("#tr-val").value = TR.taille === "risque" ? String(TR.risqueDefaut || 0.5).replace(".", ",") : (TR.calc && TR.calc.lots) || "0.1"; recalc(); };
 
 $("#tr-go").onclick = async () => {
   const o = lireForm(), c = TR.calc;
@@ -3900,6 +3905,7 @@ async function chargerReglages() {
     <div class="pr-champs">
       <label>Type<select data-k="type"><option value="finance">Financé</option><option value="challenge">Challenge</option><option value="perso">Compte perso</option></select></label>
       ${champ("objectif_pct", "Objectif (%)", r, "data-ch")}
+      ${champ("risque_defaut_pct", "Risque par défaut (%)", r)}
       ${champ("risque_r", "1 R en argent (0 = auto)", r, "data-ch")}
       ${champ("perte_jour_pct", "Perte du jour max (%)", r)}
       ${champ("perte_max_pct", "Perte max (%)", r)}

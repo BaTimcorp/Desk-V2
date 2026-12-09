@@ -87,6 +87,7 @@ Liste vivante : Baptiste et Tim expliquent, Claude note ici et tient l'état à 
 | 4 | Accueil « Bonjour <prénom> » : réglage `prenom` dans config.json (Baptiste par défaut), pas encore testé pour Tim | Desk partagé à deux | 💡 |
 | 73 | Code du profil demandé une seule fois par appareil (180 j), plus à chaque ouverture ; « Verrouiller sur cet appareil » pour le refermer. Le PIN des ordres reste demandé pour activer les ordres | Demande de Baptiste 09/12 (« à chaque connexion on doit le rentrer c'est chiant ») | ✅ fait |
 | 74 | Ordres sur les prop firms depuis le desk du PC : case « Autoriser les ordres » par compte (Paramètres › Réglages des comptes), code PIN, stop obligatoire, risque max 2,5 % par trade, perte du jour max 5 % spread compris (déjà perdu + tout jusqu'aux SL + le nouveau trade), bouton d'urgence (tout fermer + annuler les ordres) | Accord de Tim ET Baptiste 09/12 | ⏳ à essayer sur le PC |
+| 75 | Risque par défaut par compte (Paramètres › Réglages des comptes › « Risque par défaut (%) », 0,5 % si vide) : pré-rempli dans l'onglet Trading quand on choisit le compte | Demande de Baptiste 09/12 | ✅ fait |
 
 ## Idées pour plus tard (après la phase 1)
 | Besoin | Phase |
