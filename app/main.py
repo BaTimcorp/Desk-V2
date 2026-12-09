@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-09 22:00"
+VERSION = "2026-12-09 22:30"
 
 
 @app.on_event("startup")
@@ -2195,18 +2195,22 @@ def _etapes(p, nv, nuit, now):
     # news
     if nv is not None:
         a_venir = [n for n in nv.get("news") or [] if n.get("t") and n["t"] >= now]
-        n = next((x for x in a_venir if x.get("verdict") == "fermer"), None)
-        sans = next((x for x in a_venir if x.get("verdict") == "?"), None)
-        if n:
-            et(heure(n["t"]), f"FERMER avant {n['title']} ({n['currency']}), {dans(n['t'])} : coussin {f(nv.get('cushion_pips') or 0, 1)} pips, "
-               f"il en faut {f(n['req_pips'] or 0, 1)}" + (f" · tenir seulement si le prix repasse {'au-dessus de' if achat else 'sous'} {n['pivot']}"
-                                                          if n.get("pivot") else ""), "dn")
-        elif sans:
-            et(heure(sans["t"]), f"{sans['title']} ({sans['currency']}) {dans(sans['t'])} : aucune mesure de mèche pour cette news", "wn")
-        elif a_venir:
-            n = min(a_venir, key=lambda x: x["t"])
-            et(heure(n["t"]), f"{n['title']} ({n['currency']}) {dans(n['t'])} : ton stop tient, rien à faire", "ok")
-        else:
+        # chaque news jusqu'à la sortie prévue, avec ce qu'il faut faire 10 min avant (Tim 09/12) ; après un FERMER, rien
+        cush = nv.get("cushion_pips")
+        for x in a_venir:
+            q = f"{heure(x['t'] - 600)}"
+            nom = f"{x['title']} ({x['currency']}) à {heure(x['t'])}"
+            req = f"coussin {f(cush or 0, 1)} pips, il en faut {f(x['req_pips'] or 0, 1)}" if x.get("req_pips") is not None else ""
+            if x["verdict"] == "fermer":
+                et(q, f"FERMER avant {nom}, {dans(x['t'] - 600)} : {req}"
+                      + (f" · tenir seulement si le prix repasse {'au-dessus de' if achat else 'sous'} {x['pivot']}" if x.get("pivot") else ""), "dn")
+                break
+            if x["verdict"] == "tenir":
+                et(q, f"{nom} : tu tiens ({req})"
+                      + (f" · FERMER quand même si à ce moment-là le prix est {'sous' if achat else 'au-dessus de'} {x['pivot']}" if x.get("pivot") else ""), "ok")
+            else:
+                et(q, f"{nom} : aucune mesure de mèche pour cette news, décide toi-même", "wn")
+        if not a_venir:
             et("News", "Aucune news avant la sortie prévue", "ok")
     # nuit
     h = 21 if paris.weekday() == 2 else 22
@@ -2259,7 +2263,13 @@ def management(compte: str = None):
              "sl": next((l["sl"] for l in legs if l.get("sl")), None), "tp": next((l["tp"] for l in legs if l.get("tp")), None)}
         cle = marche._pos_cle(legs[0])
         out[k] = _etapes(p, news.get(cle), nuit.get(cle), now)
-    return {"positions": out}
+    # mini résumé (Dashboard, Tim 09/12) : la 1re chose à faire (FERMER), sinon la prochaine news, sinon le TP
+    resume = {}
+    for k, l in out.items():
+        x = (next((e for e in l if e["niveau"] == "dn"), None)
+             or next((e for e in l if e["niveau"] in ("ok", "wn") and e["quand"] not in ("Stop",)), None) or (l[0] if l else None))
+        resume[k] = x
+    return {"positions": out, "resume": resume}
 
 
 @app.get("/api/danger/news")

@@ -1242,7 +1242,7 @@ html.modale{overflow:hidden}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-09 22:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-09 22:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2645,7 +2645,12 @@ async function idPositions() {
   const box = $("#id-positions"), bt = $("#id-demo");
   bt.textContent = ID.demo ? "Quitter la démo" : "Simuler (démo)"; bt.classList.toggle("on", ID.demo);
   let d;
-  try { d = await api("/api/idees/positions" + qs(ID.demo ? "demo=1" : "")); } catch (e) { box.innerHTML = `<div class="sv-empty">Indisponible : ${esc(e.message)}</div>`; return; }
+  let mg = {};
+  try {
+    const [a, b] = await Promise.all([api("/api/idees/positions" + qs(ID.demo ? "demo=1" : "")),
+                                      ID.demo ? Promise.resolve({}) : api("/api/management" + qs()).catch(() => ({}))]);
+    d = a; mg = b.positions || {};
+  } catch (e) { box.innerHTML = `<div class="sv-empty">Indisponible : ${esc(e.message)}</div>`; return; }
   if (!d.positions.length) { box.innerHTML = d.mt5 === false
       ? `<div class="sv-warn">MT5 ne répond pas : positions invisibles${d.compte ? " sur " + esc(d.compte) : ""} (${esc(d.mt5_raison || "agent MT5 éteint")}). Réessai dans 30 s.</div>`
       : `<div class="sv-empty">Aucune position ouverte${d.compte ? " sur " + esc(d.compte) : ""}</div>`; return; }
@@ -2655,7 +2660,8 @@ async function idPositions() {
       return itCarte({sym: p.symbole, dir: p.direction, badge: p.legs > 1 ? `${p.legs} positions` : "", entree: p.entry, stop: p.stop, tp: p.take_profit, digits: dg,
         lots: p.volume, perte: p.risk_amount, perteLab: "Risque", dev,
         tete: `<span class="it-info">prix ${prix(p.price, dg)} · ${p.r_now == null ? "" : (p.r_now >= 0 ? "+" : "") + nb(p.r_now) + " R · "}${idArgent(p.profit, dev)}</span>`,
-        bas: p.stop == null ? '<div class="sv-warn">Pas de stop sur MT5 : impossible de calculer les prix de bascule.</div>' : itHoraires(p, p.direction, p.price)}); }).join("");
+        bas: mgBloc(mg[p.symbole + "|" + (p.direction === "short" ? "SELL" : "BUY")])
+          + (p.stop == null ? '<div class="sv-warn">Pas de stop sur MT5 : impossible de calculer les prix de bascule.</div>' : itHoraires(p, p.direction, p.price))}); }).join("");
 }
 $("#id-demo").onclick = () => { ID.demo = !ID.demo; idPositions(); };
 
@@ -3709,22 +3715,24 @@ async function majAccueil(force) {
   majSept();
 }
 
-// management à suivre de chaque position (Dashboard) : /api/management, au plus toutes les 25 s
+const MG_COUL = {ok: "var(--up)", wn: "var(--wn)", dn: "var(--dn)", info: "var(--t2)"};
+const mgLigne = x => `<div class="mg-l"><span class="mg-q" style="color:${MG_COUL[x.niveau] || MG_COUL.info}">${esc(x.quand)}</span><span>${esc(x.quoi)}</span></div>`;
+// management complet d'une position (onglet Idée de trade, Tim 09/12) : TP, chaque news, nuit, spread
+const mgBloc = l => l && l.length ? `<div class="it-bloc"><div class="it-lab">Management à suivre</div>${l.map(mgLigne).join("")}</div>` : "";
+// mini résumé de chaque position (Dashboard) : /api/management, au plus toutes les 25 s
 let MG_T = 0;
 async function majManagement(force) {
   const z = $("#dmgmt"); if (!z) return;
   if (!LAST_D || !LAST_D.positions || !LAST_D.positions.length) { z.innerHTML = ""; return; }
   if (!force && Date.now() - MG_T < 25000) return;
   MG_T = Date.now();
-  let m; try { m = (await api("/api/management" + qs())).positions || {}; } catch (e) { z.innerHTML = `<div class="dim" style="margin-top:10px">Management indisponible : ${esc(e.message)}</div>`; return; }
-  const COUL = {ok: "var(--up)", wn: "var(--wn)", dn: "var(--dn)", info: "var(--t2)"};
-  const grp = {};                       // plusieurs positions d'un même trade = 1 carte (Tim 07/12)
-  LAST_D.positions.forEach(p => { const k = p.symbole + "|" + p.sens; (grp[k] = grp[k] || {k, symbole: p.symbole, sens: p.sens, n: 0, lots: 0}).n++; grp[k].lots += p.lots || 0; });
-  z.innerHTML = `<div style="margin-top:14px;font-weight:700;font-size:13.5px">Management à suivre</div><div class="mg-grille">${Object.values(grp).map(p => {
-    const l = m[p.k] || [];
-    return `<div class="mg-carte"><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><b>${esc(p.symbole)}</b><span class="side ${p.sens.toLowerCase()}">${p.sens}</span>${p.n > 1 ? `<span class="dim" style="font-size:12px">${p.n} positions · ${nb(p.lots)} lots</span>` : ""}</div>
-      ${l.map(x => `<div class="mg-l"><span class="mg-q" style="color:${COUL[x.niveau] || COUL.info}">${esc(x.quand)}</span><span>${esc(x.quoi)}</span></div>`).join("") || '<div class="dim">—</div>'}</div>`;
-  }).join("")}</div>`;
+  let m, r; try { const mg = await api("/api/management" + qs()); m = mg.positions || {}; r = mg.resume || {}; } catch (e) { z.innerHTML = `<div class="dim" style="margin-top:10px">Management indisponible : ${esc(e.message)}</div>`; return; }
+  const grp = {};                       // plusieurs positions d'un même trade = 1 ligne (Tim 07/12)
+  LAST_D.positions.forEach(p => { const k = p.symbole + "|" + p.sens; (grp[k] = grp[k] || {k, symbole: p.symbole, sens: p.sens}); });
+  z.innerHTML = `<div style="margin-top:12px">${Object.values(grp).map(p => { const x = r[p.k] || m[p.k] && m[p.k][0];
+    return `<div class="mg-l" style="grid-template-columns:auto auto 1fr;align-items:baseline"><b>${esc(p.symbole)}</b><span class="side ${p.sens.toLowerCase()}">${p.sens}</span>
+      <span>${x ? `<b style="color:${MG_COUL[x.niveau] || MG_COUL.info}">${esc(x.quand)}</b> ${esc(x.quoi)}` : '<span class="dim">—</span>'}</span></div>`; }).join("")}
+    <a class="mini" href="#idees" style="display:inline-block;margin-top:6px">Management complet : onglet Idée de trade</a></div>`;
 }
 function majLive() {
   const it = [], d = LAST_D, f = prochaineForte();
