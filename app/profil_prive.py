@@ -3,7 +3,7 @@
 
 - Chaque profil (Baptiste, Tim) peut avoir SON code (8 caractères au moins). Tant qu'un profil a un code,
   ses données (comptes, positions, backtests, coffre…) ne s'ouvrent qu'avec ce code, une fois par appareil
-  (cookie « desk_profil_<id> », 30 jours, bouton « Verrouiller » pour le refermer). Sur le PC aussi.
+  (cookie « desk_profil_<id> », 180 jours, bouton « Verrouiller » pour le refermer). Sur le PC aussi.
 - Le code est rangé HACHÉ (PBKDF2) dans la table meta (`profilcode:<id>`), partagée entre les PC et le desk
   en ligne par synchro.py : un seul code, valable partout.
 - Coffre à mots de passe (`coffre:<id>`) : chiffré DANS LE NAVIGATEUR avec le code du profil (AES-GCM, clé
@@ -21,7 +21,7 @@ import time
 from . import stockage
 
 COOKIE = "desk_profil_"
-DUREE = 30 * 86400
+DUREE = 180 * 86400               # code demandé une fois par appareil (Baptiste 09/12)
 TOURS = 200_000
 _echecs = {}                       # (ip, profil) -> [échecs, bloqué jusqu'à]
 

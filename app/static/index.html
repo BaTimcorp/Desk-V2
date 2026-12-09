@@ -1226,7 +1226,7 @@ h2.grand{font-size:18px}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-09 00:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-09 13:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -4252,9 +4252,8 @@ $("#bt-importer").onclick = async () => {
   let p_verrouille = false;
   let vient = null;
   try { vient = sessionStorage.getItem("deskVientDOuvrir"); sessionStorage.removeItem("deskVientDOuvrir"); } catch {}
-  if (!vient) {                                  // rechargement / changement de profil : le code est redemandé
-    try { await fetch("/api/profil/fermer", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({profil: "*"})}); } catch {}
-  }
+  // 09/12 (Baptiste) : le code du profil n'est plus redemandé à chaque ouverture : une fois par appareil (180 j),
+  // jusqu'à « Verrouiller sur cet appareil ». Avant (Tim 02/12) : profil refermé à chaque chargement de la page.
   try {
     const p = await api("/api/profil");
     $("#version").textContent = "Version " + VERSION_PAGE.slice(8, 10) + "/" + VERSION_PAGE.slice(5, 7) + " " + VERSION_PAGE.slice(11);

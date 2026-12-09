@@ -85,6 +85,7 @@ Liste vivante : Baptiste et Tim expliquent, Claude note ici et tient l'état à 
 | 72 | Coussin des news propre partout (en ligne compris) : calculé sur le PC pour toutes les news × 28 paires avec les bougies M1 bid/ask FTMO (`app/build_coussin.py` → `app/coussin_propre.json.gz`), sorties de jour polluées par une news plus forte (couleur du flux FF actuel) retirées, survie 85 % (comme news_hold.db, au lieu de 70 %) ; survol du coussin = mèche quand le chiffre tombe pile sur la prévision vs quand il surprend. Ex. ADP Weekly EURCHF 13,4 → 9 pips | Demande de Tim (08/12) | ⏳ à valider |
 | 3 | Ajouter les autres pages du menu une par une (Baptiste choisit l'ordre) | Le menu ne montre que le Dashboard pour l'instant | ✅ |
 | 4 | Accueil « Bonjour <prénom> » : réglage `prenom` dans config.json (Baptiste par défaut), pas encore testé pour Tim | Desk partagé à deux | 💡 |
+| 73 | Code du profil demandé une seule fois par appareil (180 j), plus à chaque ouverture ; « Verrouiller sur cet appareil » pour le refermer. Le PIN des ordres reste demandé pour activer les ordres | Demande de Baptiste 09/12 (« à chaque connexion on doit le rentrer c'est chiant ») | ✅ fait |
 
 ## Idées pour plus tard (après la phase 1)
 | Besoin | Phase |

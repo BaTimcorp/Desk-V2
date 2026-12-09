@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-09 00:30"
+VERSION = "2026-12-09 13:00"
 
 
 @app.on_event("startup")
@@ -376,7 +376,7 @@ def _pid(v):
 
 @app.post("/api/profil/ouvrir")
 def profil_ouvrir(f: CodeProfil, request: Request):
-    """Code du profil -> profil ouvert sur cet appareil (30 jours ou jusqu'à « Verrouiller »)."""
+    """Code du profil -> profil ouvert sur cet appareil (180 jours ou jusqu'à « Verrouiller »)."""
     pid = _pid(f.profil)
     try:
         profil_prive.verifier(request.client.host if request.client else "", pid, f.code)
@@ -403,8 +403,8 @@ def profil_code(f: CodeProfil, request: Request):
 
 @app.post("/api/profil/fermer")
 def profil_fermer(f: CodeProfil):
-    """Verrouille le profil sur cet appareil (le code sera redemandé). « * » = tous les profils : la page le fait à
-    chaque chargement et à chaque changement de profil (demande de Tim 02/12 : code redemandé à chaque fois)."""
+    """Verrouille le profil sur cet appareil (le code sera redemandé). « * » = tous les profils. Depuis le 09/12
+    (Baptiste) la page ne le fait plus à chaque chargement : seulement le bouton « Verrouiller sur cet appareil »."""
     r = JSONResponse({"ok": True})
     for pid in ([x["id"] for x in profils()] if f.profil == "*" else [_pid(f.profil)]):
         r.delete_cookie(profil_prive.COOKIE + pid, httponly=True, samesite="lax", secure=stockage.EN_LIGNE)
