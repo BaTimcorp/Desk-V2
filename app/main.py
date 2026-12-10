@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-10 22:30"
+VERSION = "2026-12-10 23:15"
 
 
 @app.on_event("startup")
@@ -1429,7 +1429,7 @@ def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source
     invalides = _bt_invalides()
     for b in lignes:
         if b["id"] in invalides:
-            b["invalide"] = True
+            b["invalide"], b["autres_pris"] = True, invalides[b["id"]]
     st = calculs.stats_backtests(lignes)
     for b in lignes:
         b.pop("mm", None)
@@ -1546,11 +1546,17 @@ def _appliquer_frais(lignes):
             "en_cours": _SPREAD_FIL["en_cours"], "commission": idees.COMMISSION_PIPS}
 
 
+def _autres_pris(pe):
+    """Niveaux déclenchés alors que ton OB a été annulé (ex. le 0,5) : nom + R sans coupe."""
+    return [{"nom": z.get("nom"), "cle": z["cle"], "r": z.get("brut")} for z in pe or []
+            if z.get("etat") == "oui" and z["cle"] != "mon_ob"]
+
+
 def _bt_invalides():
-    """Numéros des backtests V2 annulés (TP touché avant l'OB)."""
+    """Backtests V2 annulés (TP touché avant l'OB) : {numéro: autres niveaux déclenchés}."""
     db = stockage.connexion()
     try:
-        return {r[0] for r in db.execute("SELECT id FROM backtests WHERE source LIKE 'v2:%' AND r IS NULL "
+        return {r[0]: _autres_pris(json.loads(r[1]).get("pe")) for r in db.execute("SELECT id, brut FROM backtests WHERE source LIKE 'v2:%' AND r IS NULL "
                                          "AND brut LIKE '%\"invalide\": {%'")}
     finally:
         db.close()
@@ -1595,6 +1601,8 @@ def backtest_fiche(bid: int):
     extra = {k: brut.get(k) for k in ("session", "confidence", "emotion", "risk_pct", "timeframe", "setup")
              if brut.get(k) not in (None, "")}
     v2 = {k: brut.get(k) for k in ("niveaux", "fibo", "ob", "ut", "symbole_mt5", "session", "phases", "tendance", "notes", "labo", "invalide")} if (b["source"] or "").startswith("v2:") else {}
+    if v2.get("invalide"):
+        v2["invalide"] = {**v2["invalide"], "autres": _autres_pris(brut.get("pe"))}
     return {**v2, "id": b["id"], "v": _v(b["source"]), "symbole": b["symbole"], "sens": b["sens"], "mm": mm,
             "ouvert": b["ouvert"], "ferme": b["ferme"], "entree": b["entree"], "stop": b["stop"], "tp": b["tp"],
             "sortie": b["sortie"], "r": b["r"], "rr_tp": rr_tp, "propre": b["propre"],
@@ -2024,6 +2032,8 @@ def _calcul_bt(f, compte=None):
                              (f.fibo or {}).get("n50"), regle)
     ph = fiche_bt.phases({**(f.fibo or {}), "symbole": f.symbole}, bougies, f.niveaux, stop=f.stop, tp=f.tp if regle else None) if f.fibo else None
     invalide = fiche_bt.tp_avant(f.fibo, bougies, f.entree, f.tp) if regle else None
+    if invalide:
+        invalide["autres"] = _autres_pris(pe)
     if invalide:
         mgmt = {}
     rx = fiche_bt.reactions_bt({**(f.fibo or {}), "symbole": f.symbole}, bougies, f.niveaux, f.stop, f.ut, regle) if f.fibo else None

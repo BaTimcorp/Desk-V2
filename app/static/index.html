@@ -1242,7 +1242,7 @@ html.modale{overflow:hidden}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-10 22:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-10 23:15";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2730,7 +2730,7 @@ function bteMaj() {
         : '<span class="dn">TP du mauvais côté de l\'entrée</span>');
   }
   if (bteInvalide()) {
-    $("#bte-r").innerHTML = ""; $("#bte-res").innerHTML = '<span class="sv-dim">pas de trade</span>'; $("#bte-clo").textContent = "TP touché avant ton OB";
+    $("#bte-r").innerHTML = ""; $("#bte-res").innerHTML = '<span class="sv-dim">OB : pas de trade</span>'; { const x = BTE.calc ? BTE.calc.invalide : BTE.invalide; $("#bte-clo").innerHTML = autresPris(x.autres) || "TP touché avant ton OB"; }
     bteRenduNiveaux(); return;
   }
   const tpm = BTE.mmAll.TP_ON || BTE.mmAll.PERR_ON;
@@ -2821,9 +2821,10 @@ function bteTouches(t) {                 // les 5 compteurs d'un OB, en pastille
     return `<span class="ph-t" title="${esc((x.le || []).map(quandTxt).join(" · "))}"><b>${x.n}</b> à ${k.replace(".", ",")} R</span>`; }).join("")}</div>`;
 }
 // TP touché après le 0,5 mais avant ton OB : ordre annulé, aucun résultat compté (Tim 10/12)
+const autresPris = l => (l || []).map(z => `${esc(z.cle === "niveau_50" ? "0,5" : z.nom)} <b class="${z.r > 0 ? "up" : z.r < 0 ? "dn" : ""}">${z.r == null ? "pris" : (z.r > 0 ? "+" : "") + nb(z.r, 2) + " R"}</b>`).join(" · ");
 function bteInvalide() {
   const x = BTE.calc ? BTE.calc.invalide : BTE.invalide;
-  return x ? `<b>Pas de trade : TP touché avant ton OB.</b> 0,5 touché le ${quandTxt(x.demi_le)}, TP le ${quandTxt(x.tp_le)}, ${x.touche_le ? "OB seulement le " + quandTxt(x.touche_le) : "OB jamais touché"}. Ce backtest ne compte pas dans les stats.` : "";
+  return x ? `<b>Ton OB : pas de trade, TP touché avant.</b> 0,5 touché le ${quandTxt(x.demi_le)}, TP le ${quandTxt(x.tp_le)}, ${x.touche_le ? "OB seulement le " + quandTxt(x.touche_le) : "OB jamais touché"}. Ton OB ne compte pas dans les stats.${(x.autres || []).length ? `<br><b>Déclenché quand même :</b> ${autresPris(x.autres)} (compté dans le Labo, par niveau).` : ""}` : "";
 }
 function bteRenduPhases() {
   const box = $("#bte-phases"), P = (BTE.calc && BTE.calc.phases) || BTE.phases;
@@ -4241,7 +4242,7 @@ function tableBT(lst, avecSym) {
       return `<tr data-bt="${b.id}" data-v="${b.v || "v1"}"><td class="num muted">${dateCourte(b.ouvert)} ${(b.ouvert || "").slice(11, 16)}</td>${avecSym ? `<td><b>${esc(b.symbole)}</b></td>` : ""}
       <td><span class="side ${achat ? "buy" : "sell"}">${achat ? "LONG" : "SHORT"}</span></td>
       <td class="n num">${prix(b.entree, k)}</td><td class="n num muted">${prix(b.stop, k)}</td><td class="n num muted">${prix(b.tp, k)}</td>
-      <td class="n num ${cls(b.r)}">${b.invalide ? '<span class="tag" title="TP touché avant ton OB : ne compte pas dans les stats">Pas de trade</span>' : b.r == null ? '<span class="tag" style="color:var(--wn)">MM à calculer</span>' : rr(b.r)}</td>
+      <td class="n num ${cls(b.r)}">${b.invalide ? '<span class="tag" title="TP touché avant ton OB : ne compte pas dans les stats">OB : pas de trade</span>' + ((b.autres_pris || []).length ? `<div style="font-size:11.5px">${autresPris(b.autres_pris)}</div>` : "") : b.r == null ? '<span class="tag" style="color:var(--wn)">MM à calculer</span>' : rr(b.r)}</td>
       <td><span class="tag">${b.propre === 0 ? "Setup seul" : "Propre"}</span></td><td><span class="vtag ${b.v}">${b.v === "reel" ? "RÉEL" : (b.v || "v1").toUpperCase()}</span></td></tr>`; }).join("")}</tbody></table>`;
 }
 document.addEventListener("click", e => {
@@ -4261,7 +4262,7 @@ async function ouvrirFiche(id) {
   const EXTRA = {session: "Session", confidence: "Confiance", emotion: "Émotion", risk_pct: "Risque %", timeframe: "UT", setup: "Setup"};
   const raisons = (b.raisons || []).filter(Boolean);
   let h = `<div class="btf-grille">${case_("Entrée", prix(b.entree, k))}${case_("Stop", prix(b.stop, k), "dn")}${case_("TP", prix(b.tp, k), "up")}
-    ${case_("Sortie", prix(b.sortie, k))}${case_("Résultat", b.invalide ? "Pas de trade (TP avant l'OB)" : b.r == null ? "—" : rr(b.r), cls(b.r))}${case_("RR du TP", b.rr_tp == null ? "—" : "1 : " + nb(b.rr_tp))}
+    ${case_("Sortie", prix(b.sortie, k))}${case_("Résultat", b.invalide ? "OB : pas de trade (TP avant)" + ((b.invalide.autres || []).length ? `<div style="font-size:12px">${autresPris(b.invalide.autres)}</div>` : "") : b.r == null ? "—" : rr(b.r), cls(b.r))}${case_("RR du TP", b.rr_tp == null ? "—" : "1 : " + nb(b.rr_tp))}
     ${case_("Chart", b.propre === 0 ? "Setup seul" : "Propre")}${Object.entries(b.extra || {}).map(([c, v]) => case_(EXTRA[c] || c, esc(v))).join("")}</div>`;
   if (raisons.length) h += `<div class="btf-t">Raisons « setup seul »</div><div>${raisons.map(r => `<span class="tag" style="margin:0 6px 6px 0;display:inline-block">${esc(r)}</span>`).join("")}</div>`;
   if (b.modes.length) h += `<div class="btf-t">Money management</div><div class="tab"><table><thead><tr><th>Mode</th><th class="n">R</th><th class="n">Durée</th><th>Fin</th></tr></thead><tbody>${
