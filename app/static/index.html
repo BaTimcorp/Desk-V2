@@ -1242,7 +1242,7 @@ html.modale{overflow:hidden}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-10 21:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-10 22:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2823,7 +2823,7 @@ function bteTouches(t) {                 // les 5 compteurs d'un OB, en pastille
 // TP touché après le 0,5 mais avant ton OB : ordre annulé, aucun résultat compté (Tim 10/12)
 function bteInvalide() {
   const x = BTE.calc ? BTE.calc.invalide : BTE.invalide;
-  return x ? `<b>Pas de trade : TP touché avant ton OB.</b> 0,5 touché le ${quandTxt(x.demi_le)}, TP le ${quandTxt(x.tp_le)}, OB seulement le ${quandTxt(x.touche_le)}. Ce backtest ne compte pas dans les stats.` : "";
+  return x ? `<b>Pas de trade : TP touché avant ton OB.</b> 0,5 touché le ${quandTxt(x.demi_le)}, TP le ${quandTxt(x.tp_le)}, ${x.touche_le ? "OB seulement le " + quandTxt(x.touche_le) : "OB jamais touché"}. Ce backtest ne compte pas dans les stats.` : "";
 }
 function bteRenduPhases() {
   const box = $("#bte-phases"), P = (BTE.calc && BTE.calc.phases) || BTE.phases;
@@ -2909,7 +2909,9 @@ async function bteCollerTV(txt) {
   // entrée par défaut = celle de l'OB Fibo classique (haut du rectangle en achat, bas en vente), pas celle de l'outil Position
   const sensTV = d.dir === "short" || (!d.dir && d.fibo && d.fibo.sens === "vente") ? "short" : "long";
   const obc = BTE.niveaux.find(z => z.cle === "ob_fibo" && z.haut != null);
-  if (obc) $("#bte-entree").value = sensTV === "short" ? obc.bas : obc.haut;
+  const garde = !bteAncienPris();            // Tim (10/12) : son entrée = son outil Position (sinon le bord de son rectangle)
+  if (garde) { if (d.entry == null && (d.ob || obc)) $("#bte-entree").value = sensTV === "short" ? (d.ob || obc).bas : (d.ob || obc).haut; }
+  else if (obc) $("#bte-entree").value = sensTV === "short" ? obc.bas : obc.haut;
   if ((d.shots || []).length) BTE.caps = BTE.caps.filter(c => !(c.neuf && /^(TradingView|Capture TradingView)/.test(c.nom || "")));   // nouveau collage = remplace les captures TV pas encore enregistrées
   (d.shots || []).forEach(x => { const u = typeof x === "string" ? x : x && x.data, ut = x && x.ut ? " " + x.ut : "";
     if (typeof u === "string" && u.startsWith("data:image") && !BTE.caps.some(c => c.data === u)) BTE.caps.push({cle: "", nom: "TradingView" + ut, data: u, neuf: true}); });
@@ -2917,7 +2919,7 @@ async function bteCollerTV(txt) {
   bteMaj(); bteRenduCaps(); bteAutoRaisons(); bteRenduPhases();
   if (BTE.fibo && bteValide(true)) bteCalcul();             // phases + MM tout de suite (bougies du PC / MT5)
   const manque = [d.entry == null ? "pas d'outil Position (entrée / stop / TP)" : "", !d.fibo ? "pas de Fibo" : "", !d.ob ? "pas de rectangle d'OB" : ""].filter(Boolean);
-  bteMsg(`✓ TradingView : ${baseSym(sym)} · entrée ${$("#bte-entree").value || "—"}${obc ? " (OB Fibo classique)" : ""}${d.stop != null ? " · SL " + d.stop : ""}${d.tp != null ? " · TP " + d.tp : ""} · ${BTE.niveaux.length} niveaux${BTE.srcBougies ? " (bougies " + BTE.srcBougies + (BTE.srcBougies === "MT5" && d.fibo ? " : mets ton graphique en M15 et reclique l'extension pour utiliser celles de TradingView" : "") + ")" : ""} · ${(d.shots || []).length} capture(s)${manque.length ? " — " + manque.join(", ") : ""}`, !manque.length || d.entry != null);
+  bteMsg(`✓ TradingView : ${baseSym(sym)} · entrée ${$("#bte-entree").value || "—"}${garde ? (d.entry != null ? " (ton outil Position)" : " (bord de ton rectangle)") : obc ? " (OB Fibo classique)" : ""}${d.stop != null ? " · SL " + d.stop : ""}${d.tp != null ? " · TP " + d.tp : ""} · ${BTE.niveaux.length} niveaux${BTE.srcBougies ? " (bougies " + BTE.srcBougies + (BTE.srcBougies === "MT5" && d.fibo ? " : mets ton graphique en M15 et reclique l'extension pour utiliser celles de TradingView" : "") + ")" : ""} · ${(d.shots || []).length} capture(s)${manque.length ? " — " + manque.join(", ") : ""}`, !manque.length || d.entry != null);
 }
 $("#bte-tv").onclick = () => bteCollerTV().catch(e => bteMsg("✕ " + (e.message || e)));
 
@@ -3014,6 +3016,7 @@ async function bteCalcul(passe = 0) {
     return null;
   }
   BTE.calc = d; BTE.calcCle = cle; BTE.mmAll = d.management || {};
+  if (d.niveaux) { const pareil = cle === bteCleCalc(); BTE.niveaux = d.niveaux; if (pareil) BTE.calcCle = bteCleCalc(); }   // avec « Mon OB »
   if (passe < 1 && bteHeureMinute(d)) return bteCalcul(1);   // heure corrigée : on refait le MM depuis la bonne minute (1 fois)
   BTE.why = {}; Object.entries(BTE.mmAll).forEach(([k, v]) => { if (v && v.why) BTE.why[k] = {why: v.why, r: v.r}; });
   const nn = (d.diag && d.diag.news_used) || [], amb = (d.diag && d.diag.ambiguous) || [];
@@ -3108,9 +3111,9 @@ function bteRenduPE(auto) {
     : z.etat === "non" ? '<span class="bte-etat non">PAS DÉCLENCHÉ</span>' : z.etat === "invalide" ? `<span class="bte-etat inv">${esc(z.raison || "invalide")}</span>` : `<span class="sv-dim">${esc(z.detail || "pas calculé")}</span>`;
   const rcase = (v, why) => v == null ? '<td class="n muted">—</td>' : `<td class="n num ${cls(v)}" title="${esc(why || "")}">${rr(v)}</td>`;
   const dec = P.filter(z => z.etat === "oui");
-  box.innerHTML = `<div class="tab"><table class="bte-pe"><thead><tr><th>Niveau</th><th class="n">Entrée</th><th>État</th><th class="n">RR</th><th class="n">PE</th><th class="n">PE ON</th></tr></thead><tbody>${
+  box.innerHTML = `<div class="tab"><table class="bte-pe"><thead><tr><th>Niveau</th><th class="n">Entrée</th><th>État</th><th class="n">RR</th><th class="n">PE</th><th class="n">PE ON</th>${bteAncienPris() ? "" : '<th class="n" title="Tenu jusqu\'au SL ou au TP, sans coupe d\'heure, de nuit ou de news (7 jours max)">Sans coupe</th>'}</tr></thead><tbody>${
     P.map(z => `<tr><td><b>${esc(z.nom || z.cle)}</b><div class="zone">${z.haut == null ? "" : z.haut === z.bas ? prix(z.haut, k) : prix(z.bas, k) + " → " + prix(z.haut, k)}</div></td>
-      <td class="n num">${z.entree == null ? "—" : prix(z.entree, k)}</td><td>${etat(z)}</td><td class="n num">${z.rr == null ? "—" : "1 : " + nb(z.rr)}</td>${rcase(z.pe, z.why_pe)}${rcase(z.pe_on, z.why_on)}</tr>`).join("")}</tbody></table></div>
+      <td class="n num">${z.entree == null ? "—" : prix(z.entree, k)}</td><td>${etat(z)}</td><td class="n num">${z.rr == null ? "—" : "1 : " + nb(z.rr)}</td>${rcase(z.pe, z.why_pe)}${rcase(z.pe_on, z.why_on)}${bteAncienPris() ? "" : rcase(z.brut, {tp: "TP touché", sl: "Stop touché"}[z.brut_fin])}</tr>`).join("")}</tbody></table></div>
     <div class="sv-dim" style="font-size:12px;margin-top:8px">${dec.length} niveau${dec.length > 1 ? "x" : ""} déclenché${dec.length > 1 ? "s" : ""} sur ${P.length}.</div>`;
 }
 
@@ -3401,7 +3404,7 @@ async function chargerOB() {
 function dessinerOB() {
   const d = LO_DATA; if (!d) return;
   $("#lo-n").textContent = `${d.n} backtest${d.n > 1 ? "s" : ""} V2` + (d.a_calculer ? ` · ${d.a_calculer} en cours de calcul` : "");
-  $("#lo-info").textContent = {pe: "clôturé le soir", pe_on: "tenu la nuit si le rollover le permet", tp_on: "tenu jusqu'au TP ou au stop"}[LO_MODE] || "";
+  $("#lo-info").textContent = {pe: "clôturé le soir", pe_on: "tenu la nuit si le rollover le permet", tp_on: "tenu jusqu'au TP ou au stop", brut: "jusqu'au TP ou au stop, sans coupe d'heure ni de news"}[LO_MODE] || "";
   if (!d.ob.length) {
     $("#lo-tableau").innerHTML = `<div class="vide">${d.a_calculer ? "Calcul en cours sur tes backtests V2 : reviens dans quelques minutes." :
       "Aucun backtest V2 avec un Fibo pour l'instant : prends un backtest depuis TradingView dans la page Backtest."}</div>`;
@@ -3449,7 +3452,7 @@ async function chargerLV() {
 }
 function dessinerLV() {
   const d = LV_DATA, O = d && d.onglets[LV_ONGLET]; if (!O) return;
-  $("#lo-info").textContent = {pe: "clôturé le soir", pe_on: "tenu la nuit si le rollover le permet", tp_on: "tenu jusqu'au TP ou au stop"}[LO_MODE] || "";
+  $("#lo-info").textContent = {pe: "clôturé le soir", pe_on: "tenu la nuit si le rollover le permet", tp_on: "tenu jusqu'au TP ou au stop", brut: "jusqu'au TP ou au stop, sans coupe d'heure ni de news"}[LO_MODE] || "";
   const rc = v => v == null ? "" : v > 0 ? "up" : v < 0 ? "dn" : "";
   const R = v => v == null ? "—" : (v > 0 ? "+" : "") + nb(v, 2) + " R";
   const per = x => x && x.n ? `<span class="${rc(x.moyen)}">${R(x.moyen)}</span> <span class="lv-p">(${x.n})</span>` : '<span class="lv-p">—</span>';

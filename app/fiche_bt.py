@@ -323,7 +323,7 @@ def graphique(bt, bougies, mgmt, tf, niveaux, debut_min=None, fin_min=None):
 VERSION_REACTIONS = 1
 
 
-def reactions_bt(fibo, bougies, niveaux, stop, ut="15"):
+def reactions_bt(fibo, bougies, niveaux, stop, ut="15", apres_demi=False):
     """Même mesure que les setups de « Réaction aux niveaux » (reactions.mesurer : touchée, tenue, R max,
     pénétration, délai), sur les niveaux d'un backtest V2 — pour que le Labo puisse prendre les backtests V2 comme
     source. bougies : échelle Paris-as-UTC (comme le Fibo, ramené ici sur la même échelle), regroupées en M5."""
@@ -337,7 +337,8 @@ def reactions_bt(fibo, bougies, niveaux, stop, ut="15"):
     if not bars:
         return None
     pip = 0.01 if "JPY" in annonces.symbole_base(fibo.get("symbole") or "") else 0.0001
-    res, fini = reactions.mesurer({"fibo": f, "zones": niveaux or [], "stop": stop}, bars, pip)
+    res, fini = reactions.mesurer({"fibo": f, "zones": niveaux or [], "stop": stop}, bars, pip,
+                                    arme=fibo.get("n50") if apres_demi else None)
     return {"resultats": res, "fini": fini, "version": VERSION_REACTIONS}
 
 
@@ -432,7 +433,7 @@ def phases(fibo, bougies, niveaux=None, horizon_j=7, stop=None, tp=None):
     def pour(niveau):
         """correction + réaction quand l'OB s'arrête au prix `niveau` (bord d'entrée)."""
         annule = tp_avant(fibo, cands, niveau, tp)
-        if annule and annule["touche_le"]:
+        if annule:
             fin = calendar.timegm(datetime.fromisoformat(annule["tp_le"]).timetuple())
             return ({"debut": iso(t0), "fin": annule["tp_le"], "duree_min": round((fin - t0) / 60),
                      "fin_type": "TP touché avant l'OB : ordre annulé", "en_cours": True, "annule": True}, None)
@@ -497,9 +498,11 @@ def niveau_entree(z, sens):
     return z.get("haut") if sens == "long" else z.get("bas")
 
 
-def pe_niveaux(bt, bougies, news, niveaux, depuis=None):
+def pe_niveaux(bt, bougies, news, niveaux, depuis=None, demi=None, complet=False):
     """Pour chaque niveau : ordre limite à son entrée, même stop, cible = TP. Déclenché si le prix l'atteint
-    avant le TP (sinon le setup est parti sans toi). Résultat PE (jour) / PE ON / TP si déclenché."""
+    avant le TP (sinon le setup est parti sans toi). Résultat PE (jour) / PE ON / TP si déclenché.
+    complet (Tim 10/12) : le TP n'annule qu'une fois le 0,5 (`demi`) touché, et on récolte aussi le résultat SANS coupe
+    (ni heure, ni news, ni nuit : SL ou TP, 7 jours max) + les minutes avant la prochaine news, pour filtrer après."""
     sens, stop, tp = bt["sens"], bt["stop"], bt.get("tp")
     sign = 1 if sens == "long" else -1
     debut = depuis or calendar.timegm(datetime.fromisoformat(bt["ouvert"]).timetuple())
@@ -518,9 +521,11 @@ def pe_niveaux(bt, bougies, news, niveaux, depuis=None):
         if tp is not None and sign * (tp - px) <= 0:
             out.append({**ligne, "etat": "invalide", "raison": "au-delà du TP"})
             continue
-        touche = None
+        touche, arme = None, not complet or demi is None
         for c in cands:
-            if tp is not None and (c["h"] >= tp if sign > 0 else c["l"] <= tp):
+            if not arme:
+                arme = (c["l"] <= demi) if sign > 0 else (c["h"] >= demi)
+            elif tp is not None and (c["h"] >= tp if sign > 0 else c["l"] <= tp):
                 break                                        # TP atteint avant : ordre jamais déclenché
             if (c["l"] <= px) if sign > 0 else (c["h"] >= px):
                 touche = c
@@ -537,7 +542,20 @@ def pe_niveaux(bt, bougies, news, niveaux, depuis=None):
                     "tp_on": (m.get("TP_ON") or {}).get("r"),
                     "why_pe": (m.get("PERR") or {}).get("why"), "why_on": (m.get("PERR_ON") or {}).get("why"),
                     "rr": round(abs(tp - px) / abs(px - stop), 2) if tp is not None else None})
+        if complet:
+            out[-1].update(sans_coupe(cands, touche["t"], px, stop, tp, news))
+            if datetime.fromisoformat(ouvert).time() >= mm_compute._day_close():
+                out[-1].update(pe=None, why_pe="Entrée après la clôture du soir : pas de résultat jour")
     return out
+
+
+def sans_coupe(bougies, e_ts, entree, stop, tp, news):
+    """Résultat brut : tenu jusqu'au SL ou au TP (7 jours max), sans aucune règle d'heure, de nuit ou de news."""
+    from .labo_v2 import _excursions
+    mfe, mae, issue = _excursions(bougies, e_ts, entree, stop, tp, stop < entree)
+    prochaine = min((calendar.timegm(n.timetuple()) - e_ts for n in news or [] if calendar.timegm(n.timetuple()) >= e_ts), default=None)
+    return {"brut": -1.0 if issue == "sl" else round(abs(tp - entree) / abs(entree - stop), 2) if issue == "tp" else None,
+            "brut_fin": issue, "mfe": mfe, "mae": mae, "news_min": round(prochaine / 60) if prochaine is not None else None}
 
 
 def prix_22h(bt, bougies):

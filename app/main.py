@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-10 21:00"
+VERSION = "2026-12-10 22:30"
 
 
 @app.on_event("startup")
@@ -1640,7 +1640,7 @@ class BtForm(BaseModel):
     notes: dict | None = None       # notes à la main A→D (Tim 08/12) : {tendance, setup, confiance}
     labo: dict | None = None        # mesures du Labo V2 (labo_v2.mesures + note A→D calculée)
     invalide: dict | None = None    # TP touché avant l'OB (fiche_bt.tp_avant) : pas de trade, aucun résultat (Tim 10/12)
-    regle_tp: int | None = None     # 1 = la règle « TP avant l'OB » a été vérifiée
+    regle_tp: int | None = None     # version des règles de Tim déjà appliquées (REGLE_TP)
 
 
 def _bt_dict(f):
@@ -1744,7 +1744,8 @@ def _completer_bt(f, compte=None):
     if f.labo is not None:
         if ancien.get("note"):                            # la note A→D est calculée en fond (_rattrapage_bt) : save rapide
             f.labo["note"], f.labo["note_info"] = ancien["note"], ancien.get("note_info")
-    f.regle_tp, f.invalide = (1 if _regle_tp() else None), d.get("invalide")
+    f.niveaux = d.get("niveaux") or f.niveaux
+    f.regle_tp, f.invalide = (REGLE_TP if _regle_tp() else None), d.get("invalide")
     if f.invalide:                                        # ordre annulé : pas de trade, donc aucun R dans les stats
         if _r_du_mm(f.mm) is not None:
             f.invalide["mm_avant"] = f.mm                 # l'ancien résultat reste gardé, hors stats
@@ -1752,6 +1753,23 @@ def _completer_bt(f, compte=None):
     elif not f.mm or _r_du_mm(f.mm) is None:
         f.mm = d.get("management") or f.mm
     return True
+
+
+REGLE_TP = 2      # 1 = TP avant l'OB ; 2 = entrée de l'outil Position + résultat sans coupe (Tim 10/12)
+
+
+def _entree_tim(f):
+    """Avant le 10/12, le desk remplaçait l'entrée de l'outil Position par le 0,618 (règle de Baptiste). On remet le bord du
+    rectangle tracé par Tim, et l'heure de la 1re bougie qui touche cette entrée."""
+    n618, ob = (f.fibo or {}).get("n618"), f.ob or {}
+    bord = ob.get("haut") if f.stop < f.entree else ob.get("bas")
+    if n618 is None or bord is None or abs(f.entree - n618) > 1e-9 or (bord > f.stop) != (f.entree > f.stop):
+        return
+    f.entree, f.mm = bord, None
+    d = _calcul_bt(BtCalcul(**f.model_dump()))
+    x = next((o for o in (d.get("phases") or {}).get("par_ob") or [] if o["cle"] == "mon_ob"), None)
+    if x and not x["correction"].get("en_cours"):
+        f.ouvert = x["correction"]["fin"][:16]
 
 
 def _regle_tp():
@@ -1807,7 +1825,7 @@ def _rattrapage_bt():
             ph = brut.get("phases") or {}
             rx = brut.get("reactions") or {}
             if not brut.get("fibo") or (ph.get("version") == 7 and (r.get("r") is not None or brut.get("invalide"))
-                                        and (brut.get("regle_tp") or r["source"] != "v2:tim")
+                                        and ((brut.get("regle_tp") or 0) >= REGLE_TP or r["source"] != "v2:tim")
                                         and rx.get("version") == fiche_bt.VERSION_REACTIONS and rx.get("fini")
                                         and brut.get("pe") is not None and brut.get("day_range_pct") is not None
                                         and (brut.get("labo") or {}).get("version") == labo_v2.VERSION):
@@ -1831,6 +1849,8 @@ def _rattrapage_bt():
                            ut=brut.get("ut") or "", session=brut.get("session") or "", propre=r["propre"],
                            raisons=json.loads(r["raisons"] or "[]") if (r.get("raisons") or "").startswith("[") else [],
                            mm=json.loads(r["mm"] or "{}") if r.get("mm") else None)
+                if r["source"] == "v2:tim" and (brut.get("regle_tp") or 0) < 2:
+                    _entree_tim(f)
                 if _completer_bt(f):
                     _ecrire_bt(f, r["id"])
             except Exception as e:
@@ -1988,20 +2008,32 @@ def _calcul_bt(f, compte=None):
         raise HTTPException(400, res["error"])
     mgmt = res["management"]
     fiche_bt.nommer_coupes(mgmt, news_liste)
-    pe = fiche_bt.pe_niveaux(b, bougies, coupes, f.niveaux, calendar.timegm(depuis_pe.timetuple()))
-    regle = _regle_tp()
+    regle, apres_e = _regle_tp(), sorted((c for c in bougies if c["t"] >= e_ts), key=lambda c: c["t"])
+    if regle:                                       # ton entrée (outil Position) = un niveau comme les autres (Tim 10/12)
+        long = f.stop < f.entree
+        f.niveaux = [{"cle": "mon_ob", "nom": "Mon OB (ton entrée)", "detail": "outil Position : de ton entrée à ton stop",
+                      "haut": f.entree if long else f.stop, "bas": f.stop if long else f.entree}] \
+            + [z for z in f.niveaux or [] if z.get("cle") != "mon_ob"]
+        if o.time() >= fiche_bt.mm_compute._day_close():      # après la clôture : un résultat « jour » n'a pas de sens
+            for k in ("1RR", "2RR", "3RR", "4RR", "PERR"):
+                mgmt.pop(k, None)
+    coupes_pe = coupes
+    if regle and depuis_pe < o:                     # un niveau touché avant ton entrée : il faut aussi les news d'avant
+        coupes_pe = sorted(set(coupes) | set(fiche_bt.news_coupe(f.symbole, depuis_pe.isoformat(timespec="minutes"), pv1)))
+    pe = fiche_bt.pe_niveaux(b, bougies, coupes_pe, f.niveaux, calendar.timegm(depuis_pe.timetuple()),
+                             (f.fibo or {}).get("n50"), regle)
     ph = fiche_bt.phases({**(f.fibo or {}), "symbole": f.symbole}, bougies, f.niveaux, stop=f.stop, tp=f.tp if regle else None) if f.fibo else None
     invalide = fiche_bt.tp_avant(f.fibo, bougies, f.entree, f.tp) if regle else None
-    if invalide and not invalide["touche_le"]:
-        invalide = None                             # OB jamais touché : autre cas, pas changé
     if invalide:
         mgmt = {}
-    rx = fiche_bt.reactions_bt({**(f.fibo or {}), "symbole": f.symbole}, bougies, f.niveaux, f.stop, f.ut) if f.fibo else None
+    rx = fiche_bt.reactions_bt({**(f.fibo or {}), "symbole": f.symbole}, bougies, f.niveaux, f.stop, f.ut, regle) if f.fibo else None
     try:
         labo = labo_v2.mesures(f.fibo, bougies, f.entree, f.stop, f.tp, e_ts, news_liste)
     except Exception as e:
         print(f"[labo v2] mesures : {e}")
         labo = None
+    if regle and labo is not None and not invalide:
+        labo.update({k: v for k, v in fiche_bt.sans_coupe(apres_e, e_ts, f.entree, f.stop, f.tp, coupes).items() if k not in ("mfe", "mae")})
     a_ts = lambda iso: calendar.timegm(datetime.fromisoformat(iso).timetuple()) if iso else None
     # graphique : les phases de l'OB choisi comme entrée (sinon l'OB classique)
     sel = None
@@ -2015,7 +2047,8 @@ def _calcul_bt(f, compte=None):
         g["phases"] = [{"nom": k, "debut": a_ts(v["debut"]), "fin": a_ts(v["fin"])}
                        for k, v in (("impulsion", ph["impulsion"]), ("correction", sel["correction"]), ("reaction", sel["reaction"])) if v]
     return {"management": mgmt, "diag": res.get("diag"), "n_bougies": len(apres), "ut_bougies": ut_mm, "pe": pe, "amplitude_jour": amplitude,
-            "prix_22h": fiche_bt.prix_22h(b, apres), "phases": ph, "reactions": rx, "graphique": g, "labo": labo, "invalide": invalide}
+            "prix_22h": fiche_bt.prix_22h(b, apres), "phases": ph, "reactions": rx, "graphique": g, "labo": labo, "invalide": invalide,
+            "niveaux": f.niveaux if regle else None}
 
 
 class BtNiveaux(BaseModel):
@@ -2963,9 +2996,9 @@ def labo_ob(propres: str = "tous"):
     finally:
         db.close()
     alias = {"n618": "niveau_618", "n50": "niveau_50"}
-    ordre = ["ob_fibo", "niveau_618", "niveau_50", "ob_1_bougie", "ob_contre_dessus", "ob_contre_dessous",
+    ordre = ["mon_ob", "ob_fibo", "niveau_618", "niveau_50", "ob_1_bougie", "ob_contre_dessus", "ob_contre_dessous",
              "ob_base_dessus", "ob_base_dessous"]
-    modes = {"pe": "PE (jour)", "pe_on": "PE ON", "tp_on": "TP"}
+    modes = _modes_labo()
     par_ob, n_bt, a_calculer = {}, 0, 0
     for r in lignes:
         try:
@@ -3015,6 +3048,10 @@ def labo_ob(propres: str = "tous"):
     return {"modes": modes, "ob": out, "n": n_bt, "a_calculer": a_calculer}
 
 
+def _modes_labo():
+    return {"pe": "PE (jour)", "pe_on": "PE ON", "tp_on": "TP", **({"brut": "Sans coupe"} if _regle_tp() else {})}
+
+
 _MODES_LABO = {"pe": "PERR", "pe_on": "PERR_ON", "tp_on": "TP_ON"}
 
 
@@ -3036,7 +3073,7 @@ def labo_v2_onglets(mode: str = "pe"):
             continue
         if brut.get("invalide"):                             # ordre annulé : pas un trade
             continue
-        x = (mm.get(cle_mm) or {})
+        x = {"r": (brut.get("labo") or {}).get("brut")} if mode == "brut" else (mm.get(cle_mm) or {})
         if not isinstance(x.get("r"), (int, float)):
             sans_r += 1
             continue
@@ -3052,7 +3089,7 @@ def labo_v2_onglets(mode: str = "pe"):
                        "sens": r["sens"], "symbole": (r["symbole"] or "").upper(), "ouvert": r["ouvert"], "ouvert_ts": o_ts,
                        "fin_ts": o_ts + dur * 60 if dur else None, "tendance": brut.get("tendance"), "notes": brut.get("notes"),
                        "labo": brut.get("labo"), "propre": r["propre"]})
-    return {"modes": {"pe": "PE (jour)", "pe_on": "PE ON", "tp_on": "TP"}, "n": len(trades), "sans_r": sans_r,
+    return {"modes": _modes_labo(), "n": len(trades), "sans_r": sans_r,
             "a_calculer": a_calculer, "onglets": labo_v2.onglets(trades)}
 
 

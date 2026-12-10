@@ -27,7 +27,7 @@ def cle_zone(z):
     return z["cle"] + ("@" + z["ut"] if z.get("ut") else "")
 
 
-def mesurer_zone(z, bars, achat, objectif, stop_outil, pip, debut):
+def mesurer_zone(z, bars, achat, objectif, stop_outil, pip, debut, arme=None):
     proche = z["haut"] if achat else z["bas"]
     loin = z["bas"] if achat else z["haut"]
     ligne = proche == loin
@@ -40,9 +40,12 @@ def mesurer_zone(z, bars, achat, objectif, stop_outil, pip, debut):
     gain = lambda b: (b["h"] - proche) if achat else (proche - b["l"])
     touche = profond = None
     r_max, stoppe = 0.0, False
+    ok = arme is None                                        # arme = 0,5 du Fibo : avant lui, refaire le 0 n'annule pas (Tim 10/12)
     for i, b in enumerate(bars):
         if touche is None:
-            if (b["h"] > objectif) if achat else (b["l"] < objectif):
+            if not ok:
+                ok = (b["l"] <= arme) if achat else (b["h"] >= arme)
+            elif (b["h"] > objectif) if achat else (b["l"] < objectif):
                 return {"touchee": False, "fin": "nouveau plus haut avant le contact" if achat else "nouveau plus bas avant le contact"}
             if (b["l"] <= proche) if achat else (b["h"] >= proche):
                 touche, profond = b["t"], (b["l"] if achat else b["h"])
@@ -73,7 +76,7 @@ def _fin(touche, debut, profond, proche, loin, ligne, pip, tenue, r_max, stoppe)
             "minutes": round((touche - debut) / 60)}
 
 
-def mesurer(setup, bars, pip, maintenant=None):
+def mesurer(setup, bars, pip, maintenant=None, arme=None):
     """-> (résultats {clé: réaction}, terminé ?). bars = M5 UTC après la fin de l'impulsion."""
     now = maintenant or time.time()
     fibo = setup["fibo"]
@@ -83,7 +86,7 @@ def mesurer(setup, bars, pip, maintenant=None):
     for z in setup["zones"]:
         if z.get("haut") is None:
             continue
-        res[cle_zone(z)] = mesurer_zone(z, bars, achat, objectif, setup.get("stop"), pip, fibo["fin"])
+        res[cle_zone(z)] = mesurer_zone(z, bars, achat, objectif, setup.get("stop"), pip, fibo["fin"], arme)
     # terminé quand l'horizon de 7 jours est passé, ou quand chaque zone est conclue (tenue / cassée, ou le prix
     # est reparti au-delà du 0 du Fibo sans la toucher)
     conclue = lambda r: (r.get("tenue") is not None) if r["touchee"] else r.get("fin") != "pas touchée"
@@ -116,7 +119,7 @@ def tableau(setups, ut=None):
             if cle in res:
                 L["r"].append(res[cle])
     out = []
-    ordre = ["ob_fibo", "niveau_618", "niveau_50", "ob_1_bougie", "ob_contre_dessus", "ob_contre_dessous",
+    ordre = ["mon_ob", "ob_fibo", "niveau_618", "niveau_50", "ob_1_bougie", "ob_contre_dessus", "ob_contre_dessous",
              "ob_base_dessus", "ob_base_dessous"]
     for L in sorted(lignes.values(), key=lambda L: (ordre.index(L["cle"]) if L["cle"] in ordre else 99,
                                                      NOMS_UT.index(L["ut"]) if L["ut"] in NOMS_UT else -1)):
