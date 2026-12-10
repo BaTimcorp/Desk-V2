@@ -543,7 +543,7 @@ html.modale{overflow:hidden}
 #trades li[data-jt],.jt-l[data-i]{cursor:pointer} #trades li[data-jt]:hover,.jt-l[data-i]:hover{background:rgba(255,255,255,.04)}
 .jt{max-height:520px;overflow-y:auto}
 .jt-l{display:grid;grid-template-columns:118px 90px 60px 1fr 40px 26px;gap:10px;align-items:center;padding:9px 6px;border-bottom:1px solid var(--ln);font-size:13px;border-radius:8px}
-.jt-l .jf-note{width:24px;height:24px;font-size:12.5px;border-radius:7px}
+.jt-l .jf-note,tr[data-bt] .jf-note,#bte-note-desk .jf-note{width:24px;height:24px;font-size:12.5px;border-radius:7px}
 @media (max-width:620px){.jt-l{grid-template-columns:74px minmax(0,1fr) 46px auto 24px;gap:6px;font-size:12px;padding:9px 4px}.jt-l>span:nth-child(1){font-size:11px}.jt-l>span:nth-child(5){display:none}}
 .btf{width:min(980px,100%);padding:20px 22px;background:rgba(13,18,38,.96)}
 .btf-h{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
@@ -1170,6 +1170,7 @@ html.modale{overflow:hidden}
       <div class="bte-nl"><span>Setup M15</span><div class="bte-abcd" data-n="setup"><button data-v="A">A</button><button data-v="B">B</button><button data-v="C">C</button><button data-v="D">D</button></div></div>
       <div class="bte-nl"><span>Confiance</span><div class="bte-abcd" data-n="confiance"><button data-v="A">A</button><button data-v="B">B</button><button data-v="C">C</button><button data-v="D">D</button></div></div>
       <div class="sv-dim" id="bte-notes-info" style="font-size:11.5px;margin-top:8px"></div>
+      <div id="bte-note-desk" style="display:flex;align-items:center;gap:10px;margin-top:10px;font-size:12.5px"></div>
     </div>
     <div class="bte-pris" id="bte-pris">
       <div class="bte-l">Je l'aurais pris ? <span class="aide" title="Qualité du chart seulement (taille de l&#x27;OB, mouvement…), pas l&#x27;heure ni les news">i</span></div>
@@ -1242,7 +1243,7 @@ html.modale{overflow:hidden}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-10 23:15";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-10 23:45";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2767,6 +2768,10 @@ function bteRenduNotes() {
   const manque = NOTES_BT.filter(k => !(BTE.notes || {})[k]).length;
   const auto = !bteAncienPris() && BTE.propre === 0 && BTE.raisons.includes("RR < 1.2") ? " · RR < 1,2 : compté comme « juste le setup » (règle auto)" : "";
   $("#bte-notes-info").textContent = (manque ? `${manque} note${manque > 1 ? "s" : ""} à cocher` + (BTE.id ? "" : " avant de voir le résultat") : "✓ notes cochées") + auto;
+  const d = BTE.desk;       // note calculée par le desk (surextension 20 j × impulsion H1, comme le Terminal)
+  $("#bte-note-desk").innerHTML = !BTE.id ? '<span class="sv-dim">Note du desk : calculée juste après l\'enregistrement</span>'
+    : d && d.note_desk ? `${noteBadge(d.note_desk)}<span><b>Note du desk</b> · ${esc(d.note_detail || "")}</span>`
+    : `${noteBadge(null)}<span class="sv-dim">Note du desk : ${esc(d && d.note_err ? (/branché|éteint|ne répond/.test(d.note_err) ? "en attente de l'agent de ton PC" : d.note_err) : "calcul en cours")}</span>`;
 }
 $("#bte-notes").onclick = e => {
   const b = e.target.closest("button[data-v]"), g = b && b.closest("[data-n]"); if (!g) return;
@@ -3263,7 +3268,7 @@ async function ouvrirEditeur(id) {
     if (![...$("#bte-sym").options].some(o => o.value === sym)) $("#bte-sym").prepend(new Option(sym, sym));
     $("#bte-sym").value = sym; $("#bte-entree").value = b.entree ?? ""; $("#bte-stop").value = b.stop ?? ""; $("#bte-tp").value = b.tp ?? "";
     if (b.ouvert) { $("#bte-date").value = b.ouvert.slice(0, 10); $("#bte-heure").value = b.ouvert.slice(11, 16); }
-    Object.assign(BTE, {niveaux: b.niveaux || [], fibo: b.fibo || null, ob: b.ob || null, ut: b.ut || "", mmAll: b.mm || {}, propre: b.propre === 0 ? 0 : 1, phases: b.phases || null, invalide: b.invalide || null, tendance: b.tendance || null, notes: {...(b.notes || {})},
+    Object.assign(BTE, {niveaux: b.niveaux || [], fibo: b.fibo || null, ob: b.ob || null, ut: b.ut || "", mmAll: b.mm || {}, desk: b, propre: b.propre === 0 ? 0 : 1, phases: b.phases || null, invalide: b.invalide || null, tendance: b.tendance || null, notes: {...(b.notes || {})},
       raisons: (b.raisons || []).filter(Boolean),
       caps: (b.captures || []).map(c => ({...c, neuf: false})), capsChargees: false});
   } else $("#bte-sym").value = ACTIFS.find(n => baseSym(n) === "EURUSD") || ACTIFS[0] || "";
@@ -3284,7 +3289,12 @@ async function bteEnregistrer() {
   try {
     const r = BTE.id ? await api("/api/bt/" + BTE.id, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corps)})
       : await api("/api/bt", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corps)});
-    BTE.id = r.id;
+    BTE.id = r.id; BTE.desk = null;
+    [6000, 20000].forEach(ms => setTimeout(async () => {     // la note du desk se calcule en fond
+      if (BTE.id !== r.id || (BTE.desk && BTE.desk.note_desk)) return;
+      try { const b = await api("/api/backtests/" + r.id); if (BTE.id === r.id) { BTE.desk = b; bteRenduNotes(); } } catch (e) {}
+    }, ms));
+    bteRenduNotes();
     const neuves = BTE.caps.filter(c => c.neuf);
     for (const [i, c] of neuves.entries()) {
       bteMsg(`Envoi des captures ${i + 1}/${neuves.length}…`, true);
@@ -4237,13 +4247,13 @@ async function chargerActif(sym) {
 let BT_MONTRER = null;
 function tableBT(lst, avecSym) {
   if (!lst.length) return '<div class="vide">Aucun backtest</div>';
-  return `<table class="cliquable"><thead><tr><th>Date</th>${avecSym ? "<th>Paire</th>" : ""}<th>Sens</th><th class="n">Entrée</th><th class="n">Stop</th><th class="n">TP</th><th class="n">R</th><th>Chart</th><th></th></tr></thead><tbody>${
+  return `<table class="cliquable"><thead><tr><th>Date</th>${avecSym ? "<th>Paire</th>" : ""}<th>Sens</th><th class="n">Entrée</th><th class="n">Stop</th><th class="n">TP</th><th class="n">R</th><th>Chart</th><th title="Note du desk : surextension 20 jours × taille de l'impulsion">Note</th><th></th></tr></thead><tbody>${
     lst.map(b => { const k = Math.min(5, Math.max(deci(b.entree), deci(b.stop), deci(b.tp))), achat = b.sens !== "short";
       return `<tr data-bt="${b.id}" data-v="${b.v || "v1"}"><td class="num muted">${dateCourte(b.ouvert)} ${(b.ouvert || "").slice(11, 16)}</td>${avecSym ? `<td><b>${esc(b.symbole)}</b></td>` : ""}
       <td><span class="side ${achat ? "buy" : "sell"}">${achat ? "LONG" : "SHORT"}</span></td>
       <td class="n num">${prix(b.entree, k)}</td><td class="n num muted">${prix(b.stop, k)}</td><td class="n num muted">${prix(b.tp, k)}</td>
-      <td class="n num ${cls(b.r)}">${b.invalide ? '<span class="tag" title="TP touché avant ton OB : ne compte pas dans les stats">OB : pas de trade</span>' + ((b.autres_pris || []).length ? `<div style="font-size:11.5px">${autresPris(b.autres_pris)}</div>` : "") : b.r == null ? '<span class="tag" style="color:var(--wn)">MM à calculer</span>' : rr(b.r)}</td>
-      <td><span class="tag">${b.propre === 0 ? "Setup seul" : "Propre"}</span></td><td><span class="vtag ${b.v}">${b.v === "reel" ? "RÉEL" : (b.v || "v1").toUpperCase()}</span></td></tr>`; }).join("")}</tbody></table>`;
+      <td class="n num ${cls(b.r)}">${b.invalide ? '<span class="tag" title="TP touché avant ton OB : ne compte pas dans les stats">OB : pas de trade</span>' + ((b.autres_pris || []).length ? `<div style="font-size:11.5px;white-space:normal;max-width:190px;margin-left:auto">${autresPris(b.autres_pris)}</div>` : "") : b.r == null ? '<span class="tag" style="color:var(--wn)">MM à calculer</span>' : rr(b.r)}</td>
+      <td><span class="tag">${b.propre === 0 ? "Setup seul" : "Propre"}</span></td><td>${b.v === "v2" ? `<span title="${esc(b.note_detail || "")}">${noteBadge(b.note_desk)}</span>` : ""}</td><td><span class="vtag ${b.v}">${b.v === "reel" ? "RÉEL" : (b.v || "v1").toUpperCase()}</span></td></tr>`; }).join("")}</tbody></table>`;
 }
 document.addEventListener("click", e => {
   const tr = e.target.closest("tr[data-bt]");

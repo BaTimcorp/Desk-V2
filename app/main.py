@@ -6,6 +6,7 @@ Phase 1 : tout vient de MT5, en lecture seule (voir CLAUDE.md).
 import calendar
 import contextvars
 import json
+import threading
 from datetime import datetime, timedelta
 import time
 from pathlib import Path
@@ -27,7 +28,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-10 23:15"
+VERSION = "2026-12-10 23:45"
 
 
 @app.on_event("startup")
@@ -1433,7 +1434,9 @@ def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source
     st = calculs.stats_backtests(lignes)
     for b in lignes:
         b.pop("mm", None)
+    desk = _bt_notes()
     for b in lignes:
+        b.update(desk.get(b["id"]) or {})
         b["v"] = _v(b.pop("source"))                     # v1 | v2 | reel (pastille dans les listes)
     return {**st, "toutes_annees": toutes, "import": json.loads(meta[0]) if meta else None,
             "liste": list(reversed(lignes)), "frais": info_frais}
@@ -1603,6 +1606,9 @@ def backtest_fiche(bid: int):
     v2 = {k: brut.get(k) for k in ("niveaux", "fibo", "ob", "ut", "symbole_mt5", "session", "phases", "tendance", "notes", "labo", "invalide")} if (b["source"] or "").startswith("v2:") else {}
     if v2.get("invalide"):
         v2["invalide"] = {**v2["invalide"], "autres": _autres_pris(brut.get("pe"))}
+    if v2.get("labo"):
+        lab = v2["labo"]
+        v2.update(note_desk=lab.get("note"), note_detail=note_ad.explication(lab.get("note_info")), note_err=lab.get("note_err"))
     return {**v2, "id": b["id"], "v": _v(b["source"]), "symbole": b["symbole"], "sens": b["sens"], "mm": mm,
             "ouvert": b["ouvert"], "ferme": b["ferme"], "entree": b["entree"], "stop": b["stop"], "tp": b["tp"],
             "sortie": b["sortie"], "r": b["r"], "rr_tp": rr_tp, "propre": b["propre"],
@@ -1800,10 +1806,79 @@ def _note_bt(symbole, achat, ouvert, compte=None):
     return {"note": note, "note_info": info if note else None, "note_err": None if note else info.get("err")}
 
 
+def _note_manque(lab):
+    """Note A→D à calculer ? Agent débranché = pas un vrai essai, on réessaie ; sinon 3 essais au plus (Tim 10/12)."""
+    err = (lab or {}).get("note_err") or ""
+    return bool(lab) and not lab.get("note") and "hors des 28" not in err and (
+        (lab.get("note_essai") or 0) < 3 if not _sans_agent(err) else True)
+
+
+def _sans_agent(err):
+    return any(t in (err or "") for t in ("pas branché", "éteint", "ne répond pas"))
+
+
+def _noter_bt(bid):
+    """Calcule et garde la note A→D d'un backtest V2. False = l'agent MT5 n'a pas répondu (à retenter)."""
+    def lire():
+        db = stockage.connexion()
+        try:
+            r = db.execute("SELECT * FROM backtests WHERE id=?", (bid,)).fetchone()
+            return dict(r) if r else None
+        finally:
+            db.close()
+    r = lire()
+    if not r or not _note_manque(json.loads(r["brut"] or "{}").get("labo")):
+        return True
+    jeton = _PROFIL.set(r["source"][3:])
+    try:
+        n = _note_bt(r["symbole"], r["stop"] < r["entree"], r["ouvert"])
+    finally:
+        _PROFIL.reset(jeton)
+    r2 = lire()                                            # relu : la fiche a pu être modifiée pendant le calcul
+    if not r2 or any(r2[k] != r[k] for k in ("symbole", "ouvert", "entree", "stop")):
+        return True
+    brut = json.loads(r2["brut"] or "{}")
+    coupe = _sans_agent(n["note_err"])
+    brut["labo"] = {**(brut.get("labo") or {}), **n}
+    brut["labo"]["note_essai"] = (brut["labo"].get("note_essai") or 0) + (0 if coupe else 1)
+    db = stockage.connexion()
+    try:
+        with db:
+            db.execute("UPDATE backtests SET brut=? WHERE id=?", (json.dumps(brut, ensure_ascii=False), bid))
+    finally:
+        db.close()
+    return not coupe
+
+
+def _noter_en_fond(bid):
+    """Juste après l'enregistrement, sans faire attendre la page."""
+    def f():
+        try:
+            _noter_bt(bid)
+        except Exception as e:
+            print(f"[note backtest] #{bid} : {e}")
+    threading.Thread(target=f, daemon=True, name="note-backtest").start()
+
+
+def _bt_notes():
+    """Note A→D calculée de chaque backtest V2 : {numéro: {note, note_detail}}."""
+    db = stockage.connexion()
+    try:
+        out = {}
+        for i, b in db.execute("SELECT id, brut FROM backtests WHERE source LIKE 'v2:%'"):
+            lab = (json.loads(b or "{}") or {}).get("labo") or {}
+            out[i] = {"note_desk": lab.get("note"), "note_detail": note_ad.explication(lab.get("note_info")) or lab.get("note_err") or ""}
+        return out
+    finally:
+        db.close()
+
+
 @app.post("/api/bt")
 def bt_creer(f: BtForm, compte: str = None):
     calcule = _completer_bt(f, compte)
-    return {"ok": True, "id": _ecrire_bt(f), "calcule": calcule}
+    bid = _ecrire_bt(f)
+    _noter_en_fond(bid)
+    return {"ok": True, "id": bid, "calcule": calcule}
 
 
 @app.put("/api/bt/{bid:int}")
@@ -1811,6 +1886,7 @@ def bt_modifier(bid: int, f: BtForm, compte: str = None):
     _bt_v2(bid)
     calcule = _completer_bt(f, compte)
     _ecrire_bt(f, bid)
+    _noter_en_fond(bid)
     return {"ok": True, "id": bid, "calcule": calcule}
 
 
@@ -1825,6 +1901,7 @@ def _rattrapage_bt():
             rows = [dict(r) for r in db.execute("SELECT * FROM backtests WHERE source LIKE 'v2:%'")]
         finally:
             db.close()
+        coupe = False
         for r in rows:
             try:
                 brut = json.loads(r.get("brut") or "{}")
@@ -1838,16 +1915,8 @@ def _rattrapage_bt():
                                         and brut.get("pe") is not None and brut.get("day_range_pct") is not None
                                         and (brut.get("labo") or {}).get("version") == labo_v2.VERSION):
                 lab = brut.get("labo") or {}
-                if (brut.get("fibo") and lab and not lab.get("note") and mt5_source.disponible()
-                        and "hors des 28" not in (lab.get("note_err") or "") and not lab.get("note_essai")):
-                    lab.update(_note_bt(r["symbole"], r["stop"] < r["entree"], r["ouvert"]), note_essai=1)
-                    brut["labo"] = lab
-                    db = stockage.connexion()
-                    try:
-                        with db:
-                            db.execute("UPDATE backtests SET brut=? WHERE id=?", (json.dumps(brut, ensure_ascii=False), r["id"]))
-                    finally:
-                        db.close()
+                if brut.get("fibo") and _note_manque(lab) and mt5_source.disponible() and not coupe:
+                    coupe = not _noter_bt(r["id"])           # agent débranché : inutile d'insister sur les suivants
                 continue
             jeton = _PROFIL.set(r["source"][3:])
             try:
@@ -1865,15 +1934,17 @@ def _rattrapage_bt():
                 print(f"[rattrapage backtests] #{r['id']} : {e}")
             finally:
                 _PROFIL.reset(jeton)
+        return coupe
 
     def boucle():
         time.sleep(60)
         while True:
+            coupe = False
             try:
-                tour()
+                coupe = tour()
             except Exception as e:
                 print(f"[rattrapage backtests] {e}")
-            time.sleep(20 * 60)
+            time.sleep(3 * 60 if coupe else 20 * 60)
 
     threading.Thread(target=boucle, daemon=True, name="rattrapage-backtests").start()
 
