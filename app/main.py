@@ -28,7 +28,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-10 23:45"
+VERSION = "2026-12-11 00:30"
 
 
 @app.on_event("startup")
@@ -1603,7 +1603,7 @@ def backtest_fiche(bid: int):
              if (b.get("tp") and b.get("entree") and b.get("stop") and b["entree"] != b["stop"]) else None)
     extra = {k: brut.get(k) for k in ("session", "confidence", "emotion", "risk_pct", "timeframe", "setup")
              if brut.get(k) not in (None, "")}
-    v2 = {k: brut.get(k) for k in ("niveaux", "fibo", "ob", "ut", "symbole_mt5", "session", "phases", "tendance", "notes", "labo", "invalide")} if (b["source"] or "").startswith("v2:") else {}
+    v2 = {k: brut.get(k) for k in ("niveaux", "fibo", "ob", "ut", "symbole_mt5", "session", "phases", "tendance", "notes", "labo", "invalide", "limite")} if (b["source"] or "").startswith("v2:") else {}
     if v2.get("invalide"):
         v2["invalide"] = {**v2["invalide"], "autres": _autres_pris(brut.get("pe"))}
     if v2.get("labo"):
@@ -1654,6 +1654,7 @@ class BtForm(BaseModel):
     notes: dict | None = None       # notes à la main A→D (Tim 08/12) : {tendance, setup, confiance}
     labo: dict | None = None        # mesures du Labo V2 (labo_v2.mesures + note A→D calculée)
     invalide: dict | None = None    # TP touché avant l'OB (fiche_bt.tp_avant) : pas de trade, aucun résultat (Tim 10/12)
+    limite: float | None = None     # « OB non pris » (Tim 10/12) : prix jusqu'où il aurait pris ; niveaux au-delà = hors data
     regle_tp: int | None = None     # version des règles de Tim déjà appliquées (REGLE_TP)
 
 
@@ -1688,7 +1689,7 @@ def _ecrire_bt(f, bid=None):
     b = _bt_dict(f)
     brut = {"niveaux": f.niveaux or [], "fibo": f.fibo, "ob": f.ob, "ut": f.ut, "session": f.session, "phases": f.phases,
             "reactions": f.reactions, "pe": f.pe, "symbole_mt5": f.symbole, "pris_dans": "v2", "day_range_pct": f.amplitude,
-            "tendance": f.tendance, "notes": f.notes, "labo": f.labo, "invalide": f.invalide, "regle_tp": f.regle_tp}
+            "tendance": f.tendance, "notes": f.notes, "labo": f.labo, "invalide": f.invalide, "regle_tp": f.regle_tp, "limite": f.limite}
     for cle in ("tendance", "notes", "labo"):            # fiche recollée / modifiée sans ces infos : on garde les anciennes
         if brut[cle] is not None or bid is None:
             continue
@@ -1921,7 +1922,7 @@ def _rattrapage_bt():
             jeton = _PROFIL.set(r["source"][3:])
             try:
                 f = BtForm(symbole=brut.get("symbole_mt5") or r["symbole"], entree=r["entree"], stop=r["stop"], tp=r["tp"],
-                           tendance=brut.get("tendance"), notes=brut.get("notes"), labo=brut.get("labo"),
+                           limite=brut.get("limite"), tendance=brut.get("tendance"), notes=brut.get("notes"), labo=brut.get("labo"),
                            ouvert=r["ouvert"], niveaux=brut.get("niveaux") or [], fibo=brut.get("fibo"), ob=brut.get("ob"),
                            ut=brut.get("ut") or "", session=brut.get("session") or "", propre=r["propre"],
                            raisons=json.loads(r["raisons"] or "[]") if (r.get("raisons") or "").startswith("[") else [],
@@ -2103,11 +2104,17 @@ def _calcul_bt(f, compte=None):
                              (f.fibo or {}).get("n50"), regle)
     ph = fiche_bt.phases({**(f.fibo or {}), "symbole": f.symbole}, bougies, f.niveaux, stop=f.stop, tp=f.tp if regle else None) if f.fibo else None
     invalide = fiche_bt.tp_avant(f.fibo, bougies, f.entree, f.tp) if regle else None
+    if regle and f.limite is not None:               # « OB non pris » : les niveaux plus loin que ce prix sortent de la data
+        hors = fiche_bt.hors_limite(pe, (ph or {}).get("par_ob"), f.limite, f.stop < f.entree)
+        if "mon_ob" in hors and not invalide:
+            invalide = {"limite": f.limite, "mm_avant": mgmt}
     if invalide:
         invalide["autres"] = _autres_pris(pe)
     if invalide:
         mgmt = {}
     rx = fiche_bt.reactions_bt({**(f.fibo or {}), "symbole": f.symbole}, bougies, f.niveaux, f.stop, f.ut, regle) if f.fibo else None
+    if regle and f.limite is not None and rx and rx.get("resultats"):
+        rx["resultats"] = {k: v for k, v in rx["resultats"].items() if k.split("@")[0] not in hors}
     try:
         labo = labo_v2.mesures(f.fibo, bougies, f.entree, f.stop, f.tp, e_ts, news_liste)
     except Exception as e:
@@ -3097,7 +3104,7 @@ def labo_ob(propres: str = "tous"):
         exclus = set(reactions.CLES_OB_CALCULES) if reactions.ob_calcules_invalides(brut["fibo"], brut.get("niveaux")) else set()
         for o in ph["par_ob"]:
             cle = alias.get(o.get("cle"), o.get("cle"))
-            if cle in exclus:
+            if cle in exclus or o.get("hors"):               # hors = au-delà de « OB non pris jusqu'à »
                 continue
             L = par_ob.setdefault(cle, {"cle": cle, "nom": o.get("nom") or cle, "n": 0, "touche": 0, "reac": [], "dans": [],
                                         "decl": 0, "r": {k: [] for k in modes}})

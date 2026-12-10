@@ -408,6 +408,23 @@ def tp_avant(fibo, bougies, entree, tp):
     return {"demi_le": iso(demi_le), "tp_le": iso(tp_le), "touche_le": None} if tp_le else None
 
 
+def hors_limite(pe, par_ob, limite, achat):
+    """« OB non pris » (Tim 10/12) : le prix est revenu trop tard, il aurait pris seulement jusqu'à `limite`. Les niveaux
+    dont l'entrée est plus proche du stop que ce prix passent « hors » (résultat gardé à part). Renvoie leurs clés."""
+    loin = lambda e: e is not None and ((e < limite - 1e-9) if achat else (e > limite + 1e-9))
+    hors = set()
+    for z in pe or []:
+        if loin(z.get("entree")):
+            hors.add(z["cle"])
+            z["sans_limite"] = {k: z.pop(k) for k in ("le", "pe", "pe_on", "tp_on", "brut", "brut_fin", "mfe", "mae", "news_min") if k in z}
+            z["sans_limite"]["etat"], z["etat"] = z["etat"], "hors"
+    for o in par_ob or []:
+        if loin(o.get("entree")):
+            hors.add(o["cle"])
+            o["hors"] = True
+    return hors
+
+
 def phases(fibo, bougies, niveaux=None, horizon_j=7, stop=None, tp=None):
     """Les 3 phases du setup (règles de Baptiste 29/11), POUR CHAQUE OB :
       - impulsion = du 1 au 0 du Fibo (commune à tous) ;
