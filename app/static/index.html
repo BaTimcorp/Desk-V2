@@ -1242,7 +1242,7 @@ html.modale{overflow:hidden}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-10 10:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-10 21:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2729,6 +2729,10 @@ function bteMaj() {
       (tp == null ? "<span>pas de TP</span>" : tpOk ? `<span>TP <b>${nb(Math.abs(tp - e) / pip, 1)}</b> ${pip === 1 ? "points" : "pips"}</span><span>RR <b>1 : ${nb(Math.abs(tp - e) / Math.abs(e - s))}</b></span>`
         : '<span class="dn">TP du mauvais côté de l\'entrée</span>');
   }
+  if (bteInvalide()) {
+    $("#bte-r").innerHTML = ""; $("#bte-res").innerHTML = '<span class="sv-dim">pas de trade</span>'; $("#bte-clo").textContent = "TP touché avant ton OB";
+    bteRenduNiveaux(); return;
+  }
   const tpm = BTE.mmAll.TP_ON || BTE.mmAll.PERR_ON;
   if (!BTE.id && !bteNotesOk()) {                       // résultat caché tant que les 3 notes ne sont pas cochées (Tim 08/12)
     $("#bte-r").innerHTML = ""; $("#bte-res").innerHTML = '<span class="sv-dim">coche tes 3 notes pour le voir</span>'; $("#bte-clo").textContent = "—";
@@ -2816,6 +2820,11 @@ function bteTouches(t) {                 // les 5 compteurs d'un OB, en pastille
   return `<div class="ph-touches"><span class="sv-dim">Touches <span class="aide" title="Entre deux touches : clôture M15 à k R + 2 bougies M15 hors de l'OB">i</span> :</span>${SEUILS_T.map(k => { const x = t[k] || {n: 0, le: []};
     return `<span class="ph-t" title="${esc((x.le || []).map(quandTxt).join(" · "))}"><b>${x.n}</b> à ${k.replace(".", ",")} R</span>`; }).join("")}</div>`;
 }
+// TP touché après le 0,5 mais avant ton OB : ordre annulé, aucun résultat compté (Tim 10/12)
+function bteInvalide() {
+  const x = BTE.calc ? BTE.calc.invalide : BTE.invalide;
+  return x ? `<b>Pas de trade : TP touché avant ton OB.</b> 0,5 touché le ${quandTxt(x.demi_le)}, TP le ${quandTxt(x.tp_le)}, OB seulement le ${quandTxt(x.touche_le)}. Ce backtest ne compte pas dans les stats.` : "";
+}
 function bteRenduPhases() {
   const box = $("#bte-phases"), P = (BTE.calc && BTE.calc.phases) || BTE.phases;
   if (!BTE.fibo) { box.innerHTML = ""; return; }
@@ -2831,12 +2840,13 @@ function bteRenduPhases() {
   const k = bteDec();
   const ligne = x => { const c = x.correction, r = x.reaction, choisi = x === sel;
     return `<tr class="${choisi ? "ph-choisi" : ""}"><td><b>${esc(x.nom || x.cle)}</b>${choisi ? ' <span class="bte-etat oui">ENTRÉE</span>' : ""}<div class="sv-dim" style="font-size:11.5px">${prix(x.entree, k)}</div></td>
-      <td>${c && !c.en_cours ? `${dureeTxt(c.duree_min)}<div class="sv-dim" style="font-size:11.5px">touché le ${quandTxt(c.fin)}</div>` : '<span class="sv-dim">pas touché</span>'}</td>
+      <td>${c && !c.en_cours ? `${dureeTxt(c.duree_min)}<div class="sv-dim" style="font-size:11.5px">touché le ${quandTxt(c.fin)}</div>` : `<span class="sv-dim">${c && c.annule ? "annulé : TP touché avant" : "pas touché"}</span>`}</td>
       <td>${r ? `${dureeTxt(r.duree_min)}<div class="sv-dim" style="font-size:11.5px">${esc(r.fin_type)}</div>` : "—"}</td>
       <td class="n num">${r ? nb(r.dans_ob_pips, 1) + " pips" : "—"}<div class="sv-dim" style="font-size:11.5px">${r && r.dans_ob_pct != null ? nb(r.dans_ob_pct, 0) + " %" : ""}</div></td>
       <td class="n num">${r ? nb(r.pips, 1) + " pips" : "—"}</td>
       <td class="n num" title="nombre de touches si le prix est ressorti de 0,2 / 0,4 / 0,6 / 0,8 / 1 R entre deux touches">${touchesTxt(x.touches)}</td></tr>`; };
-  box.innerHTML = `<div class="bte-l" style="margin-bottom:2px">Phases du setup <span class="sv-dim" style="text-transform:none;letter-spacing:0;font-weight:400">— ${esc(sel.nom || "OB classique")} (ton entrée)</span></div>
+  const inv = bteInvalide();
+  box.innerHTML = `${inv ? `<div class="sv-warn" style="margin-bottom:10px">${inv}</div>` : ""}<div class="bte-l" style="margin-bottom:2px">Phases du setup <span class="sv-dim" style="text-transform:none;letter-spacing:0;font-weight:400">— ${esc(sel.nom || "OB classique")} (ton entrée)</span></div>
     <div class="ph-barre">${[["imp", I], ["cor", C], ["rea", R]].map(([c, x]) => x ? `<i class="${c}" style="width:${(x.duree_min || 0) / tot * 100}%" title="${dureeTxt(x.duree_min)}"></i>` : "").join("")}</div>
     <div class="ph-grille">${carte("imp", "Impulsion (OB)", I, I && I.pips != null ? nb(I.pips, 1) + " pips" : "")}
       ${carte("cor", "Correction", C, C && C.retracement != null ? `retracement ${nb(C.retracement, 1)} %` : "")}
@@ -2903,7 +2913,7 @@ async function bteCollerTV(txt) {
   if ((d.shots || []).length) BTE.caps = BTE.caps.filter(c => !(c.neuf && /^(TradingView|Capture TradingView)/.test(c.nom || "")));   // nouveau collage = remplace les captures TV pas encore enregistrées
   (d.shots || []).forEach(x => { const u = typeof x === "string" ? x : x && x.data, ut = x && x.ut ? " " + x.ut : "";
     if (typeof u === "string" && u.startsWith("data:image") && !BTE.caps.some(c => c.data === u)) BTE.caps.push({cle: "", nom: "TradingView" + ut, data: u, neuf: true}); });
-  BTE.calc = null; BTE.mmAll = {};
+  BTE.calc = null; BTE.mmAll = {}; BTE.invalide = null;
   bteMaj(); bteRenduCaps(); bteAutoRaisons(); bteRenduPhases();
   if (BTE.fibo && bteValide(true)) bteCalcul();             // phases + MM tout de suite (bougies du PC / MT5)
   const manque = [d.entry == null ? "pas d'outil Position (entrée / stop / TP)" : "", !d.fibo ? "pas de Fibo" : "", !d.ob ? "pas de rectangle d'OB" : ""].filter(Boolean);
@@ -3051,6 +3061,8 @@ async function bteRenduMM(ecraser) {
   M.forEach(([k]) => { const r = box.querySelector(`[data-mr="${k}"]`), d = box.querySelector(`[data-md="${k}"]`);
     if (r && !ecraser) vals[k] = {r: r.value, d: d.value, auto: r.classList.contains("auto")}; });
   const req = await bteReqRollover(), pair = baseSym($("#bte-sym").value || ""), sens = bteSens() || "long";
+  const inv = bteInvalide();
+  if (inv) { box.innerHTML = `<div class="sv-warn">${inv}</div>`; return; }
   const perr = all.PERR || {}, tpon = all.TP_ON || all.PERR_ON || {}, e = bteNum("#bte-entree"), s = bteNum("#bte-stop");
   let roll = "";
   if (perr.r != null && tpon.r != null && e != null && s != null) {
@@ -3067,6 +3079,7 @@ async function bteRenduMM(ecraser) {
   box.querySelectorAll("input").forEach(i => i.addEventListener("input", () => { i.classList.remove("auto"); const w = i.closest(".bte-mm-l").querySelector(".why"); if (i.dataset.mr) w.innerHTML = ""; }));
 }
 function bteCollecteMM() {
+  if (bteInvalide()) return {};
   const out = {...(BTE.mmAll || {})};
   mmModes().forEach(([k]) => {
     const r = $(`#bte-mm [data-mr="${k}"]`), d = $(`#bte-mm [data-md="${k}"]`);
@@ -3229,7 +3242,7 @@ $("#bte-tf").onclick = e => { const b = e.target.closest("button[data-tf]"); if 
 
 // --- ouvrir / enregistrer / supprimer ---
 async function ouvrirEditeur(id) {
-  Object.assign(BTE, {id: id || null, phases: null, niveaux: [], fibo: null, ob: null, ut: "", caps: [], capsChargees: true, calc: null, calcCle: "", mmAll: {}, why: {}, news: null, newsCle: "", propre: 1, raisons: [], autoSeul: false, heureFixe: !!id, heureAuto: "", tendance: null, notes: {}});
+  Object.assign(BTE, {id: id || null, phases: null, invalide: null, niveaux: [], fibo: null, ob: null, ut: "", caps: [], capsChargees: true, calc: null, calcCle: "", mmAll: {}, why: {}, news: null, newsCle: "", propre: 1, raisons: [], autoSeul: false, heureFixe: !!id, heureAuto: "", tendance: null, notes: {}});
   bteFermerGraph(); bteMsg("");
   await bteChargerRaisons();
   if (!ACTIFS_HTML) { try { remplirActifs(await api("/api/symboles" + qs())); } catch {} }
@@ -3246,7 +3259,7 @@ async function ouvrirEditeur(id) {
     if (![...$("#bte-sym").options].some(o => o.value === sym)) $("#bte-sym").prepend(new Option(sym, sym));
     $("#bte-sym").value = sym; $("#bte-entree").value = b.entree ?? ""; $("#bte-stop").value = b.stop ?? ""; $("#bte-tp").value = b.tp ?? "";
     if (b.ouvert) { $("#bte-date").value = b.ouvert.slice(0, 10); $("#bte-heure").value = b.ouvert.slice(11, 16); }
-    Object.assign(BTE, {niveaux: b.niveaux || [], fibo: b.fibo || null, ob: b.ob || null, ut: b.ut || "", mmAll: b.mm || {}, propre: b.propre === 0 ? 0 : 1, phases: b.phases || null, tendance: b.tendance || null, notes: {...(b.notes || {})},
+    Object.assign(BTE, {niveaux: b.niveaux || [], fibo: b.fibo || null, ob: b.ob || null, ut: b.ut || "", mmAll: b.mm || {}, propre: b.propre === 0 ? 0 : 1, phases: b.phases || null, invalide: b.invalide || null, tendance: b.tendance || null, notes: {...(b.notes || {})},
       raisons: (b.raisons || []).filter(Boolean),
       caps: (b.captures || []).map(c => ({...c, neuf: false})), capsChargees: false});
   } else $("#bte-sym").value = ACTIFS.find(n => baseSym(n) === "EURUSD") || ACTIFS[0] || "";
@@ -4194,7 +4207,7 @@ function afficherActifs() {
     <div class="actif-p">${dateCourte(a.debut)} → ${dateCourte(a.fin)} · ${moisEntre(a.debut, a.fin)} mois</div>
     <div class="actif-c">${mini(a.seq)}</div>
     <div class="actif-wr"><span>Réussite <b>${nb(a.reussite, 0)} %</b></span><i><b style="width:${a.reussite}%;background:${a.reussite >= 60 ? "var(--up)" : a.reussite < 45 ? "var(--dn)" : "var(--bleu)"}"></b></i></div>
-    <div class="actif-f"><span>${a.n + (a.sans_r || 0)} trades${a.sans_r ? ` <b style="color:var(--wn)" title="sans résultat : MM à calculer">(${a.sans_r} sans R)</b>` : ""}</span><span>moy <b class="${cls(a.r_moyen)}">${rr(a.r_moyen)}</b></span><span>DD <b>${rr(a.dd)}</b></span></div></a>`).join("");
+    <div class="actif-f"><span>${a.n + (a.sans_r || 0)} trades${a.sans_r ? ` <b style="color:var(--wn)" title="sans résultat : MM à calculer">(${a.sans_r} sans R)</b>` : ""}${a.annules ? ` <b class="muted" title="TP touché avant ton OB : pas de trade, pas compté">(+ ${a.annules} annulé${a.annules > 1 ? "s" : ""})</b>` : ""}</span><span>moy <b class="${cls(a.r_moyen)}">${rr(a.r_moyen)}</b></span><span>DD <b>${rr(a.dd)}</b></span></div></a>`).join("");
 }
 async function chargerActif(sym) {
   BT_ACTIF = sym;
@@ -4225,7 +4238,7 @@ function tableBT(lst, avecSym) {
       return `<tr data-bt="${b.id}" data-v="${b.v || "v1"}"><td class="num muted">${dateCourte(b.ouvert)} ${(b.ouvert || "").slice(11, 16)}</td>${avecSym ? `<td><b>${esc(b.symbole)}</b></td>` : ""}
       <td><span class="side ${achat ? "buy" : "sell"}">${achat ? "LONG" : "SHORT"}</span></td>
       <td class="n num">${prix(b.entree, k)}</td><td class="n num muted">${prix(b.stop, k)}</td><td class="n num muted">${prix(b.tp, k)}</td>
-      <td class="n num ${cls(b.r)}">${b.r == null ? '<span class="tag" style="color:var(--wn)">MM à calculer</span>' : rr(b.r)}</td>
+      <td class="n num ${cls(b.r)}">${b.invalide ? '<span class="tag" title="TP touché avant ton OB : ne compte pas dans les stats">Pas de trade</span>' : b.r == null ? '<span class="tag" style="color:var(--wn)">MM à calculer</span>' : rr(b.r)}</td>
       <td><span class="tag">${b.propre === 0 ? "Setup seul" : "Propre"}</span></td><td><span class="vtag ${b.v}">${b.v === "reel" ? "RÉEL" : (b.v || "v1").toUpperCase()}</span></td></tr>`; }).join("")}</tbody></table>`;
 }
 document.addEventListener("click", e => {
@@ -4245,7 +4258,7 @@ async function ouvrirFiche(id) {
   const EXTRA = {session: "Session", confidence: "Confiance", emotion: "Émotion", risk_pct: "Risque %", timeframe: "UT", setup: "Setup"};
   const raisons = (b.raisons || []).filter(Boolean);
   let h = `<div class="btf-grille">${case_("Entrée", prix(b.entree, k))}${case_("Stop", prix(b.stop, k), "dn")}${case_("TP", prix(b.tp, k), "up")}
-    ${case_("Sortie", prix(b.sortie, k))}${case_("Résultat", b.r == null ? "—" : rr(b.r), cls(b.r))}${case_("RR du TP", b.rr_tp == null ? "—" : "1 : " + nb(b.rr_tp))}
+    ${case_("Sortie", prix(b.sortie, k))}${case_("Résultat", b.invalide ? "Pas de trade (TP avant l'OB)" : b.r == null ? "—" : rr(b.r), cls(b.r))}${case_("RR du TP", b.rr_tp == null ? "—" : "1 : " + nb(b.rr_tp))}
     ${case_("Chart", b.propre === 0 ? "Setup seul" : "Propre")}${Object.entries(b.extra || {}).map(([c, v]) => case_(EXTRA[c] || c, esc(v))).join("")}</div>`;
   if (raisons.length) h += `<div class="btf-t">Raisons « setup seul »</div><div>${raisons.map(r => `<span class="tag" style="margin:0 6px 6px 0;display:inline-block">${esc(r)}</span>`).join("")}</div>`;
   if (b.modes.length) h += `<div class="btf-t">Money management</div><div class="tab"><table><thead><tr><th>Mode</th><th class="n">R</th><th class="n">Durée</th><th>Fin</th></tr></thead><tbody>${

@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-10 10:00"
+VERSION = "2026-12-10 21:00"
 
 
 @app.on_event("startup")
@@ -1426,6 +1426,10 @@ def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source
     choix = {a for a in annees.split(",") if a}
     if choix:
         lignes = [b for b in lignes if (b["ouvert"] or "")[:4] in choix]
+    invalides = _bt_invalides()
+    for b in lignes:
+        if b["id"] in invalides:
+            b["invalide"] = True
     st = calculs.stats_backtests(lignes)
     for b in lignes:
         b.pop("mm", None)
@@ -1542,6 +1546,16 @@ def _appliquer_frais(lignes):
             "en_cours": _SPREAD_FIL["en_cours"], "commission": idees.COMMISSION_PIPS}
 
 
+def _bt_invalides():
+    """Numéros des backtests V2 annulés (TP touché avant l'OB)."""
+    db = stockage.connexion()
+    try:
+        return {r[0] for r in db.execute("SELECT id FROM backtests WHERE source LIKE 'v2:%' AND r IS NULL "
+                                         "AND brut LIKE '%\"invalide\": {%'")}
+    finally:
+        db.close()
+
+
 def _backtest(bid):
     """Un backtest du profil actif (jamais celui de l'autre profil)."""
     db = stockage.connexion()
@@ -1580,7 +1594,7 @@ def backtest_fiche(bid: int):
              if (b.get("tp") and b.get("entree") and b.get("stop") and b["entree"] != b["stop"]) else None)
     extra = {k: brut.get(k) for k in ("session", "confidence", "emotion", "risk_pct", "timeframe", "setup")
              if brut.get(k) not in (None, "")}
-    v2 = {k: brut.get(k) for k in ("niveaux", "fibo", "ob", "ut", "symbole_mt5", "session", "phases", "tendance", "notes", "labo")} if (b["source"] or "").startswith("v2:") else {}
+    v2 = {k: brut.get(k) for k in ("niveaux", "fibo", "ob", "ut", "symbole_mt5", "session", "phases", "tendance", "notes", "labo", "invalide")} if (b["source"] or "").startswith("v2:") else {}
     return {**v2, "id": b["id"], "v": _v(b["source"]), "symbole": b["symbole"], "sens": b["sens"], "mm": mm,
             "ouvert": b["ouvert"], "ferme": b["ferme"], "entree": b["entree"], "stop": b["stop"], "tp": b["tp"],
             "sortie": b["sortie"], "r": b["r"], "rr_tp": rr_tp, "propre": b["propre"],
@@ -1625,6 +1639,8 @@ class BtForm(BaseModel):
     amplitude: float | None = None  # amplitude du jour à l'entrée en % (règle du Plan < 0,7 %), -1 = pas de bougie ce jour-là
     notes: dict | None = None       # notes à la main A→D (Tim 08/12) : {tendance, setup, confiance}
     labo: dict | None = None        # mesures du Labo V2 (labo_v2.mesures + note A→D calculée)
+    invalide: dict | None = None    # TP touché avant l'OB (fiche_bt.tp_avant) : pas de trade, aucun résultat (Tim 10/12)
+    regle_tp: int | None = None     # 1 = la règle « TP avant l'OB » a été vérifiée
 
 
 def _bt_dict(f):
@@ -1658,7 +1674,7 @@ def _ecrire_bt(f, bid=None):
     b = _bt_dict(f)
     brut = {"niveaux": f.niveaux or [], "fibo": f.fibo, "ob": f.ob, "ut": f.ut, "session": f.session, "phases": f.phases,
             "reactions": f.reactions, "pe": f.pe, "symbole_mt5": f.symbole, "pris_dans": "v2", "day_range_pct": f.amplitude,
-            "tendance": f.tendance, "notes": f.notes, "labo": f.labo}
+            "tendance": f.tendance, "notes": f.notes, "labo": f.labo, "invalide": f.invalide, "regle_tp": f.regle_tp}
     for cle in ("tendance", "notes", "labo"):            # fiche recollée / modifiée sans ces infos : on garde les anciennes
         if brut[cle] is not None or bid is None:
             continue
@@ -1728,9 +1744,19 @@ def _completer_bt(f, compte=None):
     if f.labo is not None:
         if ancien.get("note"):                            # la note A→D est calculée en fond (_rattrapage_bt) : save rapide
             f.labo["note"], f.labo["note_info"] = ancien["note"], ancien.get("note_info")
-    if not f.mm or _r_du_mm(f.mm) is None:
+    f.regle_tp, f.invalide = (1 if _regle_tp() else None), d.get("invalide")
+    if f.invalide:                                        # ordre annulé : pas de trade, donc aucun R dans les stats
+        if _r_du_mm(f.mm) is not None:
+            f.invalide["mm_avant"] = f.mm                 # l'ancien résultat reste gardé, hors stats
+        f.mm = {}
+    elif not f.mm or _r_du_mm(f.mm) is None:
         f.mm = d.get("management") or f.mm
     return True
+
+
+def _regle_tp():
+    """Règle « TP touché avant l'OB = pas de trade » : demandée par Tim (10/12), les backtests de Baptiste ne changent pas."""
+    return profil_actif()["id"] == "tim"
 
 
 def _note_bt(symbole, achat, ouvert, compte=None):
@@ -1780,7 +1806,8 @@ def _rattrapage_bt():
                 continue
             ph = brut.get("phases") or {}
             rx = brut.get("reactions") or {}
-            if not brut.get("fibo") or (ph.get("version") == 7 and r.get("r") is not None
+            if not brut.get("fibo") or (ph.get("version") == 7 and (r.get("r") is not None or brut.get("invalide"))
+                                        and (brut.get("regle_tp") or r["source"] != "v2:tim")
                                         and rx.get("version") == fiche_bt.VERSION_REACTIONS and rx.get("fini")
                                         and brut.get("pe") is not None and brut.get("day_range_pct") is not None
                                         and (brut.get("labo") or {}).get("version") == labo_v2.VERSION):
@@ -1962,7 +1989,13 @@ def _calcul_bt(f, compte=None):
     mgmt = res["management"]
     fiche_bt.nommer_coupes(mgmt, news_liste)
     pe = fiche_bt.pe_niveaux(b, bougies, coupes, f.niveaux, calendar.timegm(depuis_pe.timetuple()))
-    ph = fiche_bt.phases({**(f.fibo or {}), "symbole": f.symbole}, bougies, f.niveaux, stop=f.stop) if f.fibo else None
+    regle = _regle_tp()
+    ph = fiche_bt.phases({**(f.fibo or {}), "symbole": f.symbole}, bougies, f.niveaux, stop=f.stop, tp=f.tp if regle else None) if f.fibo else None
+    invalide = fiche_bt.tp_avant(f.fibo, bougies, f.entree, f.tp) if regle else None
+    if invalide and not invalide["touche_le"]:
+        invalide = None                             # OB jamais touché : autre cas, pas changé
+    if invalide:
+        mgmt = {}
     rx = fiche_bt.reactions_bt({**(f.fibo or {}), "symbole": f.symbole}, bougies, f.niveaux, f.stop, f.ut) if f.fibo else None
     try:
         labo = labo_v2.mesures(f.fibo, bougies, f.entree, f.stop, f.tp, e_ts, news_liste)
@@ -1982,7 +2015,7 @@ def _calcul_bt(f, compte=None):
         g["phases"] = [{"nom": k, "debut": a_ts(v["debut"]), "fin": a_ts(v["fin"])}
                        for k, v in (("impulsion", ph["impulsion"]), ("correction", sel["correction"]), ("reaction", sel["reaction"])) if v]
     return {"management": mgmt, "diag": res.get("diag"), "n_bougies": len(apres), "ut_bougies": ut_mm, "pe": pe, "amplitude_jour": amplitude,
-            "prix_22h": fiche_bt.prix_22h(b, apres), "phases": ph, "reactions": rx, "graphique": g, "labo": labo}
+            "prix_22h": fiche_bt.prix_22h(b, apres), "phases": ph, "reactions": rx, "graphique": g, "labo": labo, "invalide": invalide}
 
 
 class BtNiveaux(BaseModel):
@@ -3000,6 +3033,8 @@ def labo_v2_onglets(mode: str = "pe"):
         try:
             brut, mm = json.loads(r["brut"] or "{}"), json.loads(r["mm"] or "{}")
         except ValueError:
+            continue
+        if brut.get("invalide"):                             # ordre annulé : pas un trade
             continue
         x = (mm.get(cle_mm) or {})
         if not isinstance(x.get("r"), (int, float)):

@@ -135,7 +135,8 @@ def _copier_v2(c, pid):
     d = stockage.connexion()
     try:
         bts = [dict(r) for r in d.execute("SELECT id, symbole, sens, ouvert, entree, stop, tp, r, mm, propre, raisons "
-                                           "FROM backtests WHERE source=?", (f"v2:{pid}",))]
+                                           "FROM backtests WHERE source=? AND NOT (r IS NULL AND COALESCE(brut,'') LIKE '%\"invalide\": {%')",
+                                           (f"v2:{pid}",))]   # ordre annulé (TP avant l'OB) : pas un trade
     finally:
         d.close()
     # empreinte (paire, sens, entrée, stop, TP, heure) rangée dans mt5_position_ids, inutilisé pour un backtest

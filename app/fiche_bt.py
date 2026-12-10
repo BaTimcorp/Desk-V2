@@ -385,13 +385,36 @@ def touches(niveau, stop, cands, achat, un, debut, horizon_j=7, zero=None):
     return out
 
 
-def phases(fibo, bougies, niveaux=None, horizon_j=7, stop=None):
+def tp_avant(fibo, bougies, entree, tp):
+    """Règle de Tim (10/12) : une fois le 0,5 du Fibo touché, si le prix va au TP AVANT de toucher `entree`, l'ordre est
+    annulé ; un retour dans l'OB après ne compte pas. Le TP ne compte qu'après le 0,5 (sinon une mèche au ras du 0
+    annulerait de bons setups). Renvoie None (trade normal) ou {demi_le, tp_le, touche_le} ; touche_le = None si le prix
+    n'est jamais revenu. bougies : échelle Paris-as-UTC."""
+    if tp is None or not fibo or not fibo.get("debut") or not fibo.get("fin") or fibo.get("n50") is None:
+        return None
+    achat = fibo.get("sens") != "vente"
+    t0, demi = echelle(float(max(fibo["debut"], fibo["fin"]))), fibo["n50"]
+    iso = lambda t: datetime.utcfromtimestamp(t).isoformat(timespec="minutes")
+    demi_le = tp_le = None
+    for c in sorted((c for c in bougies if c["t"] > t0), key=lambda c: c["t"]):
+        if (c["l"] <= entree) if achat else (c["h"] >= entree):
+            return {"demi_le": iso(demi_le), "tp_le": iso(tp_le), "touche_le": iso(c["t"])} if tp_le else None
+        if demi_le is None:
+            if (c["l"] <= demi) if achat else (c["h"] >= demi):
+                demi_le = c["t"]
+        elif tp_le is None and ((c["h"] >= tp) if achat else (c["l"] <= tp)):
+            tp_le = c["t"]
+    return {"demi_le": iso(demi_le), "tp_le": iso(tp_le), "touche_le": None} if tp_le else None
+
+
+def phases(fibo, bougies, niveaux=None, horizon_j=7, stop=None, tp=None):
     """Les 3 phases du setup (règles de Baptiste 29/11), POUR CHAQUE OB :
       - impulsion = du 1 au 0 du Fibo (commune à tous) ;
       - correction = du 0 jusqu'à la 1re bougie qui touche CET OB (son bord d'entrée : haut en achat, bas en vente) ;
       - réaction = de cette bougie jusqu'au retour au 0, ou OB cassé (clôture au-delà du 1), ou rien en 7 jours.
     Renvoie {impulsion, par_ob: [{cle, nom, entree, correction, reaction}], correction, reaction} — correction /
-    réaction en haut = celles de l'OB classique (0,618), pour le graphique. bougies : échelle Paris-as-UTC."""
+    réaction en haut = celles de l'OB classique (0,618), pour le graphique. bougies : échelle Paris-as-UTC.
+    tp donné (Tim 10/12) : un OB touché seulement après le TP est compté comme pas touché (voir tp_avant)."""
     if not fibo or not fibo.get("debut") or not fibo.get("fin") or fibo.get("n618") is None:
         return None
     achat = fibo.get("sens") != "vente"
@@ -408,6 +431,11 @@ def phases(fibo, bougies, niveaux=None, horizon_j=7, stop=None):
 
     def pour(niveau):
         """correction + réaction quand l'OB s'arrête au prix `niveau` (bord d'entrée)."""
+        annule = tp_avant(fibo, cands, niveau, tp)
+        if annule and annule["touche_le"]:
+            fin = calendar.timegm(datetime.fromisoformat(annule["tp_le"]).timetuple())
+            return ({"debut": iso(t0), "fin": annule["tp_le"], "duree_min": round((fin - t0) / 60),
+                     "fin_type": "TP touché avant l'OB : ordre annulé", "en_cours": True, "annule": True}, None)
         touche = next((c for c in apres0 if (c["l"] <= niveau if achat else c["h"] >= niveau)), None)
         if not touche:
             fin = apres0[-1]["t"] if apres0 else t0
@@ -454,7 +482,8 @@ def phases(fibo, bougies, niveaux=None, horizon_j=7, stop=None):
             vus[px] = pour(px)
         corr, reac = vus[px]
         par_ob.append({"cle": z.get("cle"), "nom": z.get("nom"), "entree": px, "correction": corr, "reaction": reac,
-                       "touches": touches(px, stop, m15, achat, un, t0, horizon_j, zero)})
+                       "touches": {f"{k:g}": {"n": 0, "le": []} for k in SEUILS_TOUCHE} if corr.get("annule")
+                       else touches(px, stop, m15, achat, un, t0, horizon_j, zero)})
     classique = next((x for x in par_ob if x["cle"] == "ob_fibo"), par_ob[0] if par_ob else None)
     return {"impulsion": imp, "par_ob": par_ob, "correction": classique["correction"] if classique else None,
             "reaction": classique["reaction"] if classique else None, "version": 7, "ut_touches": "M15"}

@@ -263,8 +263,10 @@ def stats_backtests(lignes):
         par_mois.setdefault(o[:7], []).append(b["r"])
     for b in lignes:                                  # carte d'actif : AUSSI les backtests sans résultat (MM à calculer)
         o = b.get("ouvert") or ""
-        a = actifs.setdefault(b.get("symbole") or "?", {"seq": [], "debut": o, "fin": o, "sans_r": 0})
-        if b.get("r") is None:
+        a = actifs.setdefault(b.get("symbole") or "?", {"seq": [], "debut": o, "fin": o, "sans_r": 0, "annules": 0})
+        if b.get("invalide"):                         # TP touché avant l'OB (Tim 10/12) : visible mais pas compté
+            a["annules"] += 1
+        elif b.get("r") is None:
             a["sans_r"] += 1
         else:
             a["seq"].append(b["r"])
@@ -291,7 +293,7 @@ def stats_backtests(lignes):
     meilleur = max(modes.items(), key=lambda kv: kv[1]) if modes else None
     n = len(rs)
     return {
-        "n": len(lignes), "n_avec_r": n,
+        "n": sum(1 for b in lignes if not b.get("invalide")), "n_avec_r": n,
         "reussite": round(len(gagnants) / n * 100, 1) if n else None,
         "r_total": round(sum(rs), 2), "r_moyen": round(sum(rs) / n, 2) if n else None,
         "gain_moyen": round(sum(gagnants) / len(gagnants), 2) if gagnants else None,
@@ -303,7 +305,7 @@ def stats_backtests(lignes):
         "par_annee": [{"annee": an, **_bloc(par_an[an])} for an in annees],
         "mois": mois,
         "actifs": sorted(({"symbole": k, **_bloc(v["seq"]), "seq": [round(x, 2) for x in v["seq"]],
-                           "debut": v["debut"], "fin": v["fin"], "sans_r": v["sans_r"]} for k, v in actifs.items()),
+                           "debut": v["debut"], "fin": v["fin"], "sans_r": v["sans_r"], "annules": v["annules"]} for k, v in actifs.items()),
                          key=lambda a: a["r"], reverse=True),
     }
 
