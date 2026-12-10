@@ -143,7 +143,7 @@ ORDRE_NOTES = ["A", "B", "C", "D"]
 
 def onglets(trades):
     """trades = [{r, annee, heure, jour, session, sens, symbole, ouvert, fin_ts, ouvert_ts, tendance, notes, labo, propre}]"""
-    # rang du setup dans la tendance : même paire, même sens, même verticale de référence (rouge, sinon noire)
+    # rang du setup dans la tendance : même paire, même sens, même verticale de référence (nouveau départ, sinon fond)
     for t in trades:
         td = t.get("tendance") or {}
         ref = td.get("rouge") or td.get("noire")
@@ -170,8 +170,8 @@ def onglets(trades):
                    _groupes(avec_ref, lambda t: "1er setup" if t["rang"] == 1 else "2e setup" if t["rang"] == 2 else "3e setup" if t["rang"] == 3 else "4e et +",
                             ["1er setup", "2e setup", "3e setup", "4e et +"]),
                    "Parmi tes backtests de la même paire, même sens, depuis la même verticale"),
-            _table("Verticale utilisée", _groupes(avec_ref, lambda t: "Rouge (nouveau départ)" if t["ref_type"] == "rouge" else "Noire seule",
-                                                   ["Rouge (nouveau départ)", "Noire seule"])),
+            _table("Verticale utilisée", _groupes(avec_ref, lambda t: "Nouveau départ" if t["ref_type"] == "rouge" else "Fond seul",
+                                                   ["Nouveau départ", "Fond seul"])),
         ]}
     lab = lambda t, k: (t.get("labo") or {}).get(k)
     for t in trades:

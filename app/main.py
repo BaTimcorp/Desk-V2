@@ -27,7 +27,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-09 22:30"
+VERSION = "2026-12-10 10:00"
 
 
 @app.on_event("startup")

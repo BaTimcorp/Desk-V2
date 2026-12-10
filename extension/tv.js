@@ -21,7 +21,8 @@ function tvBookmarklet(basketIn) {
       return cv.toDataURL("image/png");
     } catch (e) { return null; }
   };
-  // Couleur d'un dessin : noire / rouge / blanche (tolérance sur la teinte), sinon null (Tim 06/12)
+  // Couleur d'un dessin : noire / blanche (blanc pur) / grise (le gris très clair juste à côté du blanc dans la palette
+  // TradingView, ex. #D1D4DC) / rouge, sinon null (Tim 06/12, Baptiste 10/12)
   const couleurDe = sh => { try { const p = sh.getProperties() || {}; return p.linecolor || p.lineColor || p.color || (p.line && p.line.color) || null; } catch (e) { return null; } };
   const rgbDe = c => {
     const x = String(c || "").trim().toLowerCase(); let m;
@@ -33,16 +34,18 @@ function tvBookmarklet(basketIn) {
   const couleur = c => {
     const v = rgbDe(c); if (!v) return null;
     const [R, G, B] = v, hi = Math.max(R, G, B), lo = Math.min(R, G, B);
-    if (hi - lo < 45) return hi < 110 ? "noire" : hi > 170 ? "blanche" : null;     // gris foncé = noir, gris clair = blanc
+    if (hi - lo < 45) return hi < 110 ? "noire" : lo >= 240 ? "blanche" : hi >= 150 ? "grise" : null;   // gris foncé = noir, blanc pur, gris clair
     if (R > 150 && R - Math.max(G, B) > 120) return "rouge";                         // l'orange n'est PAS du rouge
     return null;
   };
-  // Tendance du setup : ligne noire / rouge la plus proche AVANT l'entrée, gros CHoCH (blancs) entre la noire et l'entrée
+  // Tendance du setup (Baptiste 10/12) : verticale de FOND = noire OU blanche ; verticale de NOUVEAU DÉPART = gris clair
+  // (le blanc d'à côté) OU rouge ; gros CHoCH = lignes de tendance ROUGES entre le fond et l'entrée.
+  // Clés envoyées au desk inchangées : noire = fond, rouge = nouveau départ.
   const lireTendance = (L, lv) => {
     const te = lv && lv.time ? Number(lv.time) : L.fib ? Math.max(L.fib.p1.t, L.fib.p2.t) : null;
     const avant = t => te == null || (t <= te && t >= te - 180 * 86400);
-    const proche = c => (L.verts || []).filter(v => v.coul === c && avant(v.t)).sort((a, b) => b.t - a.t)[0] || null;
-    const n = proche("noire"), ro = proche("rouge");
+    const proche = cs => (L.verts || []).filter(v => cs.includes(v.coul) && avant(v.t)).sort((a, b) => b.t - a.t)[0] || null;
+    const n = proche(["noire", "blanche"]), ro = proche(["grise", "rouge"]);
     const chochs = (L.segs || []).filter(x => { const f = Math.max(x.t1, x.t2); return avant(f) && (!n || f >= n.t); })
       .sort((a, b) => Math.max(a.t1, a.t2) - Math.max(b.t1, b.t2));
     const inconnues = [...new Set((L.verts || []).filter(v => !v.coul).map(v => v.brut))];
@@ -90,16 +93,16 @@ function tvBookmarklet(basketIn) {
       for (const s of all) {
         const nom = String(s.name || "").toLowerCase();
         try {
-          if (/vertical/.test(nom)) {                     // ligne verticale : noire = tendance de fond, rouge = nouveau départ
+          if (/vertical/.test(nom)) {                     // ligne verticale : noire / blanche = fond, gris clair / rouge = nouveau départ
             const sh = ch.getShapeById(s.id), pts = sh.getPoints() || [];
             if (!pts.length) continue;
             const c = couleurDe(sh);
             verts.push({ t: Number(pts[0].time) || 0, coul: couleur(c), brut: String(c || "?") });
             continue;
           }
-          if (/trend_line/.test(nom)) {                    // ligne de tendance BLANCHE = gros CHoCH (jamais un niveau d'OB)
+          if (/trend_line/.test(nom)) {                    // ligne de tendance ROUGE = gros CHoCH (jamais un niveau d'OB) — Baptiste 10/12
             const sh = ch.getShapeById(s.id), pts = sh.getPoints() || [];
-            if (pts.length >= 2 && couleur(couleurDe(sh)) === "blanche") {
+            if (pts.length >= 2 && couleur(couleurDe(sh)) === "rouge") {
               segs.push({ t1: Number(pts[0].time) || 0, p1: r(pts[0].price), t2: Number(pts[1].time) || 0, p2: r(pts[1].price) });
               continue;
             }
@@ -386,7 +389,7 @@ function tvBookmarklet(basketIn) {
     const sens = basket.lv ? (basket.lv.dir === "long" ? "achat" : "vente") : "";
     const quoi = [sens, basket.fibo ? "Fibo ✓" : "pas de Fibo", basket.fibo ? (basket.bougies.length ? "bougies M15 ✓" : "bougies MT5") : ""].filter(Boolean).join(" · ");
     const T = basket.tendance, jours = t => T.entree ? Math.round((T.entree - t) / 86400) : "?";
-    const tend = (T.noire ? `Tendance ${jours(T.noire)} j` : "⚠ pas de ligne noire") + (T.rouge ? ` · départ ${jours(T.rouge)} j` : "")
+    const tend = (T.noire ? `Tendance ${jours(T.noire)} j` : "⚠ pas de verticale de fond (noire ou blanche)") + (T.rouge ? ` · départ ${jours(T.rouge)} j` : "")
       + ` · ${T.chochs.length} gros CHoCH` + (T.inconnues.length ? ` · couleur non reconnue : ${T.inconnues.join(", ")}` : "");
     if (!ok) say("Copie refusée : clique dans le graphique puis réessaie.", true);
     else say(`📋 ${basket.symbol} · ${quoi} · ${n} capture${n > 1 ? "s" : ""}${img ? " (" + multi.shots.map(x => x.ut).join(" ") + ")" : " (capture impossible)"}
