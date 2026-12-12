@@ -28,7 +28,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-11 00:30"
+VERSION = "2026-12-12 12:00"
 
 
 @app.on_event("startup")
@@ -708,7 +708,7 @@ def mes_comptes(mois: str = None):
             if info is None:
                 raise HTTPException(502, "MT5 ne renvoie pas les infos du compte")
             capital = float(c.get("capital_initial") or premier or 10000)
-            res = {"nom": nom, "propfirm": bool(c.get("propfirm")), "reglages": r,
+            res = {"nom": nom, "propfirm": bool(c.get("propfirm")), "reglages": r, "un_r": _un_r(r, capital),
                    **calculs.resume_compte(info, pos, deals, dec or 0, capital, mois, r, marche.paris)}
         except HTTPException as e:
             res = {"nom": nom, "reglages": r, "erreur": str(e.detail)}
@@ -732,6 +732,11 @@ def _noms_comptes():
     return [x.get("nom") for x in comptes_du_profil(profil_actif()["id"]) if x.get("nom")]
 
 
+def _un_r(r, cap):
+    """Montant de 1 R d'un compte : réglage « risque_r », sinon 2,5 % du capital jusqu'à 25 000, 2 % au-dessus."""
+    return round(float(r.get("risque_r") or 0) or cap * (0.025 if cap <= 25000 else 0.02), 2)
+
+
 def _objectif(nom, d):
     """Challenge : combien de R il manque pour passer à la phase suivante (demande de Tim 05/12).
     1 R = réglage « risque_r » du compte, sinon 2,5 % du capital jusqu'à 25 000, 2 % au-dessus (règles de Tim)."""
@@ -739,7 +744,7 @@ def _objectif(nom, d):
     if r.get("type") != "challenge" or not d.get("capital"):
         return None
     cap = d["capital"]
-    un_r = float(r.get("risque_r") or 0) or cap * (0.025 if cap <= 25000 else 0.02)
+    un_r = _un_r(r, cap)
     cible = cap * float(r.get("objectif_pct") or 10) / 100
     reste = max(0.0, cible - (d.get("gain_total") or 0))
     return {"nom": nom, "objectif_pct": r.get("objectif_pct"), "un_r": round(un_r, 2), "reste": round(reste, 2),

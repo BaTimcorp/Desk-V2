@@ -1244,7 +1244,7 @@ html.modale{overflow:hidden}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-11 00:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-12 12:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -3625,6 +3625,9 @@ const dansTxt = t => { const m = Math.max(0, Math.round((t - Date.now() / 1000) 
   return m < 60 ? `dans ${m} min` : m < 1440 ? `dans ${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}` : `dans ${Math.round(m / 1440)} j`; };
 const TYPES = {finance: ["Financé", "fin"], challenge: ["Challenge", "ch"], perso: ["Perso", "pe"]};
 const couleurLim = r => r >= .7 ? "var(--dn)" : r >= .5 ? "var(--wn)" : "var(--up)";
+// R à côté des montants (Tim 12/12) : 1 R = réglage du compte (Paramètres), sinon 2,5 % du capital (2 % au-dessus de 25 000)
+const enR = (v, u) => v == null || !u ? "" : rr(v / u);
+const avecR = (txt, v, u) => u ? `${txt} <span class="dim" style="font-weight:600">· ${enR(v, u)}</span>` : txt;
 const lim = (l, v, p, col) => `<span class="mc-lim"><span class="t">${l}<b>${v}</b></span><span class="barre"><b style="width:${Math.max(0, Math.min(100, p || 0)).toFixed(1)}%;background:${col}"></b></span></span>`;
 function spark(seq, W = 200, H = 38) {
   if (!seq || seq.length < 2) seq = [0, 0];
@@ -3801,7 +3804,7 @@ function ligneMini(c) {
   if (c.erreur) return `<div class="mcm"><span style="font-size:13px;font-weight:600">${esc(c.nom)}</span><span class="dim">—</span><span class="dim" style="grid-column:1/-1;font-size:11.5px">${esc(c.erreur)}</span></div>`;
   const [tl, tc] = TYPES[c.reglages.type] || TYPES.finance, a = avancement(c);
   return `<div class="mcm"><span style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.nom)}<span class="st ${tc}">${tl}</span></span>
-    <span class="num ${cls(c.mois.pnl)}" style="font-weight:700;font-size:13px">${c.mois.n ? pct(c.mois.pct) : "—"}</span>
+    <span class="num ${cls(c.mois.pnl)}" style="font-weight:700;font-size:13px">${c.mois.n ? pct(c.mois.pct) + (c.un_r ? " · " + enR(c.mois.pnl, c.un_r) : "") : "—"}</span>
     <span class="barre"><b style="width:${Math.max(0, Math.min(100, a.p)).toFixed(1)}%;background:${a.col}"></b></span>
     <span class="dim" style="grid-column:1/-1;font-size:11.5px">${esc(a.sous)}</span></div>`;
 }
@@ -3833,13 +3836,14 @@ function carteCompte(c) {
     col = c.solde >= c.capital ? "#34D399" : "#FB7185", sp = spark(m.courbe), a = avancement(c);
   const pj = Math.max(0, -c.perte_jour_pct), pm = Math.max(0, -c.perte_max_pct);
   return `<button class="mc-carte ${on}" data-n="${esc(c.nom)}" aria-pressed="${on ? "true" : "false"}">
-    <span class="mc-h"><span>${esc(c.nom)}<span class="st ${tc}">${tl}</span></span><span class="pastille ${m.n ? (up ? "pos" : "neg") : ""}">${m.n ? pct(m.pct) : "pas de trade"}</span></span>
+    <span class="mc-h"><span>${esc(c.nom)}<span class="st ${tc}">${tl}</span></span><span class="pastille ${m.n ? (up ? "pos" : "neg") : ""}">${m.n ? pct(m.pct) + " · " + enR(m.pnl, c.un_r) : "pas de trade"}</span></span>
     <span style="display:flex;align-items:baseline;justify-content:space-between;gap:8px"><span class="mc-big num">${mon(c.solde, c.devise)}</span><span class="dim">équité ${mon(c.equite, c.devise)}</span></span>
+    <span class="dim" style="font-size:12px">depuis le départ ${pct(c.gain_total_pct)} · <b class="${cls(c.gain_total)}">${enR(c.gain_total, c.un_r)}</b> · 1 R = ${mon(c.un_r, c.devise)}</span>
     <svg viewBox="0 0 200 38" preserveAspectRatio="none" aria-hidden="true"><path d="${sp.area}" fill="${col}" fill-opacity=".12"/><path d="${sp.line}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
     ${r.type !== "perso" ? lim(a.l, a.v, a.p, a.col) : ""}
     ${r.type === "finance" ? `<span class="dim">${esc(a.sous.split(" · ")[0])}</span>` : ""}
-    ${lim("Perte du jour", `${nb(pj)} % / ${nb(r.perte_jour_pct, 0)} %`, pj / r.perte_jour_pct * 100, couleurLim(pj / r.perte_jour_pct))}
-    ${lim("Perte max", `${nb(pm)} % / ${nb(r.perte_max_pct, 0)} %`, pm / r.perte_max_pct * 100, couleurLim(pm / r.perte_max_pct))}
+    ${lim("Perte du jour", `${nb(pj)} % (${nb(pj * c.capital / 100 / c.un_r)} R) / ${nb(r.perte_jour_pct, 0)} %`, pj / r.perte_jour_pct * 100, couleurLim(pj / r.perte_jour_pct))}
+    ${lim("Perte max", `${nb(pm)} % (${nb(pm * c.capital / 100 / c.un_r)} R) / ${nb(r.perte_max_pct, 0)} % (${nb(r.perte_max_pct * c.capital / 100 / c.un_r, 1)} R)`, pm / r.perte_max_pct * 100, couleurLim(pm / r.perte_max_pct))}
   </button>`;
 }
 function dessinerComptes() {
@@ -3857,6 +3861,7 @@ function dessinerComptes() {
   const somme = f => L.reduce((s, c) => s + (f(c) || 0), 0);
   // « Tous les comptes » : trades rassemblés par le serveur (un trade copié sur 3 comptes = 1 trade)
   const E = MC.sel === "tous" && L.length > 1 && D.ensemble ? D.ensemble : null;
+  const uR = somme(c => c.un_r) || null;
   const cap = somme(c => c.capital), pnl = somme(c => c.mois.pnl), n = E ? E.n : somme(c => c.mois.n), g = E ? E.gagnants : somme(c => c.mois.gagnants);
   const pays = L.flatMap(c => c.payouts.map(p => ({...p, compte: c.nom, devise: c.devise}))).sort((a, b) => b.jour.localeCompare(a.jour));
   const paysMois = pays.filter(p => p.jour.slice(0, 7) === MC.mois);
@@ -3864,7 +3869,7 @@ function dessinerComptes() {
   const pr = fins[0], nbFin = L.filter(c => c.reglages.type === "finance").length, nbCh = L.filter(c => c.reglages.type === "challenge").length;
   const k = (l, v, s, c = "", hero = "") => `<div class="glass kpi ${hero}"><div class="l">${l}</div><div class="big num ${c}">${v}</div><div class="s">${s}</div></div>`;
   $("#mc-kpis").innerHTML = L.length ? [
-    k("Résultat du mois", mon(pnl, dev, true), `${pct(cap ? pnl / cap * 100 : 0)} sur ${mon(cap, dev)}`, cls(pnl), "hero"),
+    k("Résultat du mois", mon(pnl, dev, true) + (uR ? ` <span style="font-size:.62em">${enR(pnl, uR)}</span>` : ""), `${pct(cap ? pnl / cap * 100 : 0)} sur ${mon(cap, dev)}${uR ? " · 1 R = " + mon(uR, dev) : ""}`, cls(pnl), "hero"),
     k("Trades du mois", String(n), `${n ? nb(g / n * 100, 0) : 0} % de réussite${L.length > 1 ? " · tous comptes" : ""}`),
     k("Payouts du mois", mon(paysMois.reduce((s, p) => s + p.part, 0), dev), `${paysMois.length} payout${paysMois.length > 1 ? "s" : ""} · total ${mon(pays.reduce((s, p) => s + p.part, 0), dev)}`, "up"),
     k("Prochain payout", pr ? (pr.cycle.dans_jours <= 0 ? "Maintenant" : dCourte(pr.cycle.prochain)) : "—",
@@ -3884,12 +3889,12 @@ function dessinerComptes() {
   $("#mc-det-titre").textContent = `${nomMois(MC.mois)} · ${MC.sel === "tous" ? "tous les comptes" : MC.sel}`;
   $("#mc-det-sous").textContent = MC.sel === "tous" ? `${L.length} compte${L.length > 1 ? "s" : ""} rassemblé${L.length > 1 ? "s" : ""}` : (TYPES[(L[0] || {reglages: {}}).reglages.type] || [""])[0];
   const lignes = [
-    ["Résultat", mon(pnl, dev, true), cls(pnl)], ["En %", pct(cap ? pnl / cap * 100 : 0), cls(pnl)],
+    ["Résultat", mon(pnl, dev, true), cls(pnl)], ["En R", uR ? enR(pnl, uR) : "—", cls(pnl)], ["En %", pct(cap ? pnl / cap * 100 : 0), cls(pnl)],
     ["Trades", String(n), ""], ["Réussite", n ? nb(g / n * 100, 1) + " %" : "—", ""],
-    ["Gain moyen", ng ? mon(gm, dev, true) : "—", "up"], ["Perte moyenne", np ? mon(pmo, dev, true) : "—", "dn"],
-    ["Meilleur trade", best ? `${esc(best.symbole)} ${mon(best.pnl, best.dev, true)}` : "—", "up"],
-    ["Pire trade", worst ? `${esc(worst.symbole)} ${mon(worst.pnl, worst.dev, true)}` : "—", "dn"],
-    ["Baisse max du mois", mon(somme(c => c.mois.baisse_max), dev, true), "wn"],
+    ["Gain moyen", ng ? avecR(mon(gm, dev, true), gm, uR) : "—", "up"], ["Perte moyenne", np ? avecR(mon(pmo, dev, true), pmo, uR) : "—", "dn"],
+    ["Meilleur trade", best ? avecR(`${esc(best.symbole)} ${mon(best.pnl, best.dev, true)}`, best.pnl, uR) : "—", "up"],
+    ["Pire trade", worst ? avecR(`${esc(worst.symbole)} ${mon(worst.pnl, worst.dev, true)}`, worst.pnl, uR) : "—", "dn"],
+    ["Baisse max du mois", avecR(mon(somme(c => c.mois.baisse_max), dev, true), somme(c => c.mois.baisse_max), uR), "wn"],
     ["Payouts reçus ce mois", mon(paysMois.reduce((s, p) => s + p.part, 0), dev), "up"],
     ["Prochain payout possible", pr ? `${dCourte(pr.cycle.prochain)} (${esc(pr.nom)})` : "—", ""],
   ];
@@ -3908,8 +3913,8 @@ function dessinerComptes() {
     const al = Math.min(.42, Math.abs(v) / (cap || 10000) * 100 * .14).toFixed(2);
     const fond = !a ? "" : v > 0 ? `background:rgba(52,211,153,${al})` : v < 0 ? `background:rgba(251,113,133,${al})` : "";
     const classes = [iso === D.aujourdhui ? "auj" : "", py.length ? "payout" : "", dispo.length ? "dispo" : "", iso > D.aujourdhui ? "hors" : ""].join(" ");
-    h += `<div class="mc-j ${classes}" style="${fond}" title="${a ? esc(dCourte(iso) + " : " + mon(v, dev, true)) : ""}"><span class="d">${j}</span>
-      <span class="v num ${cls(v)}">${a ? mon(v, dev, true) : ""}</span>
+    h += `<div class="mc-j ${classes}" style="${fond}" title="${a ? esc(dCourte(iso) + " : " + mon(v, dev, true) + (uR ? " · " + enR(v, uR) : "")) : ""}"><span class="d">${j}</span>
+      <span class="v num ${cls(v)}">${a ? mon(v, dev, true) : ""}</span>${a && uR ? `<span class="v num ${cls(v)}" style="opacity:.75">${enR(v, uR)}</span>` : ""}
       ${py.length ? `<span class="p">Payout ${mon(py.reduce((s, p) => s + p.part, 0), dev)}</span>` : ""}${dispo.length ? '<span class="q">Payout possible</span>' : ""}</div>`;
   }
   $("#mc-cal").innerHTML = h;
