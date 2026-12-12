@@ -28,7 +28,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-12 12:00"
+VERSION = "2026-12-12 14:00"
 
 
 @app.on_event("startup")
@@ -702,21 +702,24 @@ def mes_comptes(mois: str = None):
 
         def lire():
             return (mt5_source.compte(), mt5_source.positions(), mt5_source.historique(min(jours, 3650)),
-                    mt5_source.decalage_serveur(), _depots(nom))
+                    mt5_source.decalage_serveur(), _depots(nom), mt5_source.ordres_historique(min(jours, 3650)))
         try:
-            info, pos, deals, dec, (_, premier) = _mt5(lire, nom)
+            info, pos, deals, dec, (_, premier), ordres = _mt5(lire, nom)
+            stops = {o.get("ticket"): o.get("sl") for o in ordres or [] if o.get("sl")}
             if info is None:
                 raise HTTPException(502, "MT5 ne renvoie pas les infos du compte")
             capital = float(c.get("capital_initial") or premier or 10000)
-            res = {"nom": nom, "propfirm": bool(c.get("propfirm")), "reglages": r, "un_r": _un_r(r, capital),
-                   **calculs.resume_compte(info, pos, deals, dec or 0, capital, mois, r, marche.paris)}
+            res = {"nom": nom, "propfirm": bool(c.get("propfirm")), "reglages": r,
+                   **calculs.resume_compte(info, pos, deals, dec or 0, capital, mois, r, marche.paris, stops=stops, nom=nom)}
         except HTTPException as e:
             res = {"nom": nom, "reglages": r, "erreur": str(e.detail)}
         _cache_mes_comptes[cle] = (time.time(), res)
         out.append(res)
     # « Tous les comptes » : un trade copié sur plusieurs comptes (ou complété en 2 ordres) ne compte qu'une fois
     toutes = [{**t, "compte": c["nom"]} for c in out if not c.get("erreur") for t in c["mois"].get("_positions", [])]
-    ensemble = calculs.stats_trades(calculs.regrouper(toutes))
+    groupes = [t for t in calculs.regrouper(toutes, {c["nom"]: c.get("un_r") for c in out if not c.get("erreur")})]
+    ensemble = calculs.stats_trades(groupes)
+    ensemble["par_jour_r"], ensemble["baisse_max_r"] = calculs.jours_r(groupes, lambda t: marche.paris(t).date().isoformat())
     propres = []
     for c in out:
         if c.get("mois"):

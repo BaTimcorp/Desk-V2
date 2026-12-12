@@ -37,7 +37,7 @@ def _moyen(deals):
 IGNORES = lambda: set()   # positions à ne pas compter (trade d'activation…, Tim 08/12) : branché par main.py
 
 
-def trades_fermes(deals, dec_h):
+def trades_fermes(deals, dec_h, stops=None):
     """Regroupe les deals par position (entrée + sorties partielles) : 1 ligne par position fermée.
     Les positions « ignorées » (IGNORES) n'apparaissent nulle part dans les stats ; la balance, elle, reste la vraie."""
     par_pos = {}
@@ -48,6 +48,7 @@ def trades_fermes(deals, dec_h):
         p = par_pos.setdefault(d.get("position_id"), {"entrees": [], "sorties": []})
         (p["sorties"] if d.get("entry") in (SORTIE, SORTIE_PAR, INOUT) else p["entrees"]).append(d)
     out = []
+    stops = stops or {}
     for pid, p in par_pos.items():
         if not p["sorties"] or str(pid) in ign:
             continue                                  # position encore ouverte, ou ignorée
@@ -57,8 +58,16 @@ def trades_fermes(deals, dec_h):
         sens = ref.get("type") if p["entrees"] else (VENTE if ref.get("type") == ACHAT else ACHAT)
         fin = max(p["sorties"], key=lambda d: d.get("time_msc") or d.get("time") or 0)
         debut = min(p["entrees"] or p["sorties"], key=lambda d: d.get("time_msc") or d.get("time") or 0)
+        # risque en argent (Tim 12/12) : stop posé avec l'ordre d'ouverture → R réel = résultat ÷ risque
+        risque = None
+        sl, pe, ps = stops.get(debut.get("order")), _moyen(p["entrees"]), _moyen(p["sorties"])
+        if sl and pe and ps and abs(pe - sl) > 0:
+            r_prix = (1 if sens == ACHAT else -1) * (ps - pe) / abs(pe - sl)
+            brut = sum(d.get("profit") or 0 for d in tous)
+            if abs(r_prix) >= 0.1 and brut and (brut > 0) == (r_prix > 0):
+                risque = round(brut / r_prix, 2)
         out.append({
-            "position": pid, "symbole": ref.get("symbol"), "sens": "BUY" if sens == ACHAT else "SELL",
+            "position": pid, "symbole": ref.get("symbol"), "sens": "BUY" if sens == ACHAT else "SELL", "risque": risque,
             "lots": round(sum(d.get("volume") or 0 for d in p["sorties"]), 2),
             "pnl": round(sum(_net(d) for d in tous), 2),
             "ferme_utc": _utc(fin.get("time") or 0, dec_h),
@@ -77,7 +86,31 @@ def _sym(s):
     return s[:6] if len(s) > 6 and s[:6].isalpha() else s
 
 
-def regrouper(trades):
+def un_r_compte(reglages, capital, positions):
+    """1 R d'un compte : réglage « 1 R en argent », sinon le risque médian de tes derniers trades (stop réel),
+    sinon 2,5 % du capital (2 % au-dessus de 25 000). Renvoie (montant, d'où il vient)."""
+    fixe = float((reglages or {}).get("risque_r") or 0)
+    if fixe:
+        return round(fixe, 2), "réglage"
+    rs = sorted(t["risque"] for t in sorted(positions, key=lambda t: t["ferme_utc"])[-20:] if t.get("risque"))
+    if rs:
+        return round(rs[len(rs) // 2], 2), "trades"
+    return round(capital * (0.025 if capital <= 25000 else 0.02), 2), "auto"
+
+
+def _r_groupe(g, un_r):
+    """R d'un trade : sur chaque compte, résultat ÷ risque réel (sinon ÷ 1 R du compte), puis moyenne des comptes
+    concernés (le même trade copié sur 2 comptes qui touche son stop = −1 R, pas −2)."""
+    vals = []
+    for k, pnl in g["_pnl_c"].items():
+        risque = g["_risque_c"].get(k)
+        u = risque if risque else (un_r.get(k) if isinstance(un_r, dict) else un_r)
+        if u:
+            vals.append(pnl / u)
+    return round(sum(vals) / len(vals), 2) if vals else None
+
+
+def regrouper(trades, un_r=None):
     """UN trade = une idée de trade (demande de Tim 05/12) : les positions sur la même paire, dans le même sens,
     ouvertes en même temps (la suivante s'ouvre avant que la précédente soit fermée) sont rassemblées : ordre
     complété en 2 fois pour avoir le bon nombre de lots, ou le même trade copié sur plusieurs comptes.
@@ -91,7 +124,7 @@ def regrouper(trades):
         g = next((g for g in groupes if g["_cle"] == cle and debut < g["ferme_utc"]), None)
         if g is None:
             g = {**t, "_cle": cle, "symbole": cle[0] or t.get("symbole"), "positions": [], "comptes": [],
-                 "pnl_par_compte": {}, "lots": 0.0, "pnl": 0.0, "ouvert_utc": debut}
+                 "pnl_par_compte": {}, "lots": 0.0, "pnl": 0.0, "ouvert_utc": debut, "_pnl_c": {}, "_risque_c": {}, "_sans": set()}
             groupes.append(g)
         g["positions"].append(t.get("position"))
         if g["positions"][:-1]:                     # prix moyens pondérés par les lots
@@ -100,6 +133,12 @@ def regrouper(trades):
                     g[k] = round((g[k] * g["lots"] + t[k] * (t.get("lots") or 0)) / (g["lots"] + (t.get("lots") or 0)), 6)
             if t.get("raison") != g.get("raison"):
                 g["raison"] = g.get("raison") or t.get("raison")
+        kc = t.get("compte")
+        g["_pnl_c"][kc] = g["_pnl_c"].get(kc, 0) + (t.get("pnl") or 0)
+        if t.get("risque") and kc not in g["_sans"]:
+            g["_risque_c"][kc] = g["_risque_c"].get(kc, 0) + t["risque"]
+        else:                                       # une position sans stop connu : 1 R du compte pour ce compte
+            g["_sans"].add(kc); g["_risque_c"].pop(kc, None)
         g["lots"] = round(g["lots"] + (t.get("lots") or 0), 2)
         g["pnl"] = round(g["pnl"] + (t.get("pnl") or 0), 2)
         g["ferme_utc"] = max(g["ferme_utc"], t["ferme_utc"])
@@ -109,11 +148,32 @@ def regrouper(trades):
                 g["comptes"].append(t["compte"])
             g["pnl_par_compte"][t["compte"]] = round(g["pnl_par_compte"].get(t["compte"], 0) + (t.get("pnl") or 0), 2)
     for g in groupes:
+        g["r"] = _r_groupe(g, un_r)
+        g["r_estime"] = bool(g["_sans"])
+        for k in ("_pnl_c", "_risque_c", "_sans"):
+            g.pop(k, None)
         g.pop("_cle", None)
         g["n_positions"] = len(g["positions"])
         g["position"] = g["positions"][0]
     groupes.sort(key=lambda t: t["ferme_utc"], reverse=True)
     return groupes
+
+
+def _moy_r(L):
+    v = [t["r"] for t in L if t.get("r") is not None]
+    return round(sum(v) / len(v), 2) if v else None
+
+
+def jours_r(trades, jour):
+    """R par jour (heure de Paris) + baisse max en R, trades dans l'ordre de clôture."""
+    par, cumul, pic, dd = {}, 0.0, 0.0, 0.0
+    for t in sorted(trades, key=lambda t: t["ferme_utc"]):
+        if t.get("r") is None:
+            continue
+        k = jour(t["ferme_utc"])
+        par[k] = round(par.get(k, 0) + t["r"], 2)
+        cumul += t["r"]; pic = max(pic, cumul); dd = min(dd, cumul - pic)
+    return par, round(dd, 2)
 
 
 def stats_trades(trades):
@@ -124,6 +184,7 @@ def stats_trades(trades):
             "reussite": round(len(gagnants) / len(trades) * 100, 1) if trades else 0,
             "gain_moyen": round(sum(t["pnl"] for t in gagnants) / len(gagnants), 2) if gagnants else 0,
             "perte_moyenne": round(sum(t["pnl"] for t in perdants) / len(perdants), 2) if perdants else 0,
+            "gain_moyen_r": _moy_r(gagnants), "perte_moyenne_r": _moy_r(perdants), "r": round(sum(t.get("r") or 0 for t in trades), 2),
             "meilleur": max(trades, key=lambda t: t["pnl"], default=None),
             "pire": min(trades, key=lambda t: t["pnl"], default=None)}
 
@@ -311,7 +372,7 @@ def stats_backtests(lignes):
 
 
 # ------------------------------------------------------------------ onglet Comptes (demande de Tim 02/12/2026)
-def resume_compte(compte, positions, deals, dec_h, capital, mois, reglages, paris, maintenant=None):
+def resume_compte(compte, positions, deals, dec_h, capital, mois, reglages, paris, maintenant=None, stops=None, nom=None):
     """Où en est un compte : solde, mois choisi (gain, trades, jours), payouts (retraits lus dans MT5),
     prochain payout possible (réglages : rythme en jours, part du trader), limites perte du jour / perte max.
     `paris(t_utc)` -> datetime naïf de Paris ; `mois` = 'AAAA-MM'."""
@@ -323,8 +384,9 @@ def resume_compte(compte, positions, deals, dec_h, capital, mois, reglages, pari
     j = lambda t: paris(t).date().isoformat()
     aujourdhui = paris(now).date()
 
-    positions_fermees = sorted(trades_fermes(deals, dec_h), key=lambda t: t["ferme_utc"])
-    trades = sorted(regrouper(positions_fermees), key=lambda t: t["ferme_utc"])   # 1 trade = 1 idée
+    positions_fermees = sorted(({**t, "compte": nom} for t in trades_fermes(deals, dec_h, stops)), key=lambda t: t["ferme_utc"])
+    un_r, un_r_src = un_r_compte(reglages, capital or 10000, positions_fermees)
+    trades = sorted(regrouper(positions_fermees, un_r), key=lambda t: t["ferme_utc"])   # 1 trade = 1 idée
     du_mois = [t for t in trades if j(t["ferme_utc"])[:7] == mois]
     par_jour, cumul, pic, dd, seq = {}, 0.0, 0.0, 0.0, [0.0]
     for t in du_mois:
@@ -335,6 +397,7 @@ def resume_compte(compte, positions, deals, dec_h, capital, mois, reglages, pari
         pic = max(pic, cumul)
         dd = min(dd, cumul - pic)
     st = stats_trades(du_mois)
+    par_jour_r, dd_r = jours_r(du_mois, j)
 
     mouvements = sorted((d for d in deals if d.get("type") == BALANCE), key=lambda d: d.get("time") or 0)
     retraits = [{"jour": j(_utc(d.get("time") or 0, dec_h)), "montant": round(-_net(d), 2)} for d in mouvements if _net(d) < 0]
@@ -367,7 +430,9 @@ def resume_compte(compte, positions, deals, dec_h, capital, mois, reglages, pari
                  "positions_mois": sum(1 for t in positions_fermees if j(t["ferme_utc"])[:7] == mois),
                  # positions fermées du mois (avant regroupement) : rassemblées entre comptes par /api/mes-comptes
                  "_positions": [t for t in positions_fermees if j(t["ferme_utc"])[:7] == mois],
-                 "baisse_max": round(dd, 2), "par_jour": par_jour, "courbe": seq},
+                 "baisse_max": round(dd, 2), "par_jour": par_jour, "courbe": seq,
+                 "par_jour_r": par_jour_r, "baisse_max_r": dd_r, "r_estimes": sum(1 for t in du_mois if t.get("r_estime"))},
+        "un_r": un_r, "un_r_src": un_r_src,
         "payouts": retraits,
         "payouts_mois": [p for p in retraits if p["jour"][:7] == mois],
         "cycle": {"debut": debut or None, "jours": cycle, "prochain": prochain,

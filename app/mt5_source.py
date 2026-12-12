@@ -141,6 +141,14 @@ def historique(jours=30):
         return [_dict(d) for d in (_appel("history_deals_get", debut, fin) or ())]
 
 
+def ordres_historique(jours=30):
+    """Ordres passés des `jours` derniers jours (le stop posé à l'ouverture sert à calculer le R, Tim 12/12)."""
+    with _verrou:
+        fin = datetime.now() + timedelta(days=1)
+        debut = fin - timedelta(days=jours + 1)
+        return [_dict(o) for o in (_appel("history_orders_get", debut, fin) or ())]
+
+
 def bougies(symbole, tf="M5", n=500):
     with _verrou:
         _appel("symbol_select", symbole, True)
