@@ -149,6 +149,8 @@ def regrouper(trades, un_r=None):
             g["pnl_par_compte"][t["compte"]] = round(g["pnl_par_compte"].get(t["compte"], 0) + (t.get("pnl") or 0), 2)
     for g in groupes:
         g["r"] = _r_groupe(g, un_r)
+        # risque du trade (un seul compte, stop connu partout) : sert si le trade est regroupé à nouveau (« Tous »)
+        g["risque"] = round(sum(g["_risque_c"].values()), 2) if len(g["_pnl_c"]) == 1 and not g["_sans"] and g["_risque_c"] else None
         g["r_estime"] = bool(g["_sans"])
         for k in ("_pnl_c", "_risque_c", "_sans"):
             g.pop(k, None)
@@ -234,13 +236,13 @@ def drawdown(courbe, capital):
     return (round((actuel - pic) / base * 100, 2) if base else 0.0), pic
 
 
-def dashboard(compte, positions, deals, dec_h, jours, capital, total_depots, limite_dd_pct=10.0, maintenant=None):
+def dashboard(compte, positions, deals, dec_h, jours, capital, total_depots, limite_dd_pct=10.0, maintenant=None, stops=None, un_r=None):
     now = maintenant if maintenant is not None else time.time()
     balance, equite = compte.get("balance") or 0, compte.get("equity") or 0
     flottant = compte.get("profit") or 0
     debut = debut_jour_serveur(dec_h, now)
 
-    trades = regrouper(trades_fermes(deals, dec_h))       # 1 trade = 1 idée (ordres complétés rassemblés)
+    trades = regrouper(trades_fermes(deals, dec_h, stops), un_r)   # 1 trade = 1 idée (ordres complétés rassemblés)
     ferme_jour = sum(t["pnl"] for t in trades if t["ferme_utc"] >= debut)
     # balance au début du jour = balance actuelle − tout ce qui a été réalisé depuis minuit serveur
     realise_jour = sum(_net(d) for d in deals if _utc(d.get("time") or 0, dec_h) >= debut)

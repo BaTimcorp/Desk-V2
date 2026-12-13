@@ -28,7 +28,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-12 14:00"
+VERSION = "2026-12-13 12:00"
 
 
 @app.on_event("startup")
@@ -666,6 +666,45 @@ def symboles(compte: str = None):
 
 _cache_depots = {}   # nom du compte -> (heure, total des dépôts, premier dépôt)
 
+# Lecture MT5 d'un compte gardée 20 s (Tim 13/12 : Journal lent). Avant, chaque changement de période / de compte
+# relisait tout l'historique sur le PC 4 à 5 fois (dashboard, courbe, calendrier, « Tous mes trades ») ; maintenant
+# une seule lecture (10 ans de deals + ordres pour le stop), et chaque vue filtre sa période dedans.
+_cache_lect = {}
+_verrous_lect = {}
+LECT_TTL = 20
+
+
+def _lecture(compte=None):
+    c = _compte(compte)
+    nom = c.get("nom")
+    cle = (profil_actif()["id"], nom)
+    with _verrous_lect.setdefault(cle, threading.Lock()):
+        x = _cache_lect.get(cle)
+        if x and time.time() - x[0] < LECT_TTL:
+            return x[1]
+
+        def lire():
+            return (mt5_source.compte(), mt5_source.positions(), mt5_source.historique(3650),
+                    mt5_source.decalage_serveur(), mt5_source.ordres_historique(3650))
+        info, pos, deals, dec, ordres = _mt5(lire, compte)
+        total, premier = calculs.depots(deals)
+        _cache_depots[nom] = (time.time(), total, premier)
+        v = {"c": c, "info": info, "pos": pos, "deals": deals, "dec": dec or 0, "depots": (total, premier),
+             "stops": {o.get("ticket"): o.get("sl") for o in ordres or [] if o.get("sl")}}
+        if info is not None:
+            _cache_lect[cle] = (time.time(), v)
+        return v
+
+
+def _deals_depuis(deals, jours):
+    lim = time.time() - jours * 86400
+    return [d for d in deals if (d.get("time") or 0) >= lim]
+
+
+def _un_r_de(nom, capital, positions_fermees):
+    r = {**profil_prive.REGLAGES_DEFAUT, **(profil_prive.reglages(profil_actif()["id"]).get(nom) or {})}
+    return calculs.un_r_compte(r, capital, positions_fermees)[0]
+
 
 def _depots(nom):
     """Dépôts / retraits sur tout l'historique (lu au plus toutes les 10 min : c'est lourd et ça bouge peu)."""
@@ -813,20 +852,17 @@ def dashboard(compte: str = None, jours: int = 30):
     jours = max(1, min(jours, 3650))
     if compte == TOUS:
         return _dashboard_tous(jours)
-    c = _compte(compte)
-
-    def lire():
-        return (mt5_source.compte(), mt5_source.positions(), mt5_source.historique(jours),
-                mt5_source.decalage_serveur(), _depots(c.get("nom")))
-
-    info, pos, deals, dec, (total_depots, premier_depot) = _mt5(lire, compte)
+    L = _lecture(compte)
+    c, info, pos, dec, (total_depots, premier_depot) = L["c"], L["info"], L["pos"], L["dec"], L["depots"]
+    deals = _deals_depuis(L["deals"], jours)
     if info is None:
         mt5_source.oublier()
         raise HTTPException(502, "MT5 ne renvoie pas les infos du compte (terminal déconnecté ?) : nouvel essai dans 5 s")
     limite = c.get("drawdown_max_pct") or config().get("drawdown_max_pct") or 10
     # capital de départ (le « 0 » de la courbe) : config.json, sinon le 1er dépôt lu dans MT5, sinon 10 000
     capital = float(c.get("capital_initial") or premier_depot or 10000)
-    out = calculs.dashboard(info, pos, deals, dec or 0, jours, capital, total_depots, float(limite))
+    un_r = _un_r_de(c.get("nom"), capital, calculs.trades_fermes(deals, dec, L["stops"]))
+    out = calculs.dashboard(info, pos, deals, dec or 0, jours, capital, total_depots, float(limite), stops=L["stops"], un_r=un_r)
     o = _objectif(c.get("nom"), out)
     out["objectifs"] = [o] if o else []
     return out
@@ -939,7 +975,7 @@ def journal_trades(compte: str = None, jours: int = 45):
     """Trades fermés (1 ligne par position) des `jours` derniers jours : sert au calendrier du Journal."""
     jours = max(1, min(jours, 3650))
     if compte == TOUS:
-        tout, devise, capital = [], "", 0.0
+        tout, devise, capital, uns = [], "", 0.0, {}
         for nom in _noms_comptes():
             try:
                 d = journal_trades(nom, jours)
@@ -947,16 +983,14 @@ def journal_trades(compte: str = None, jours: int = 45):
                 continue
             devise, capital = devise or d["devise"], capital + d["capital"]
             tout += [{**t, "compte": nom} for t in d["trades"]]
-        return {"devise": devise, "capital": capital, "trades": calculs.regrouper(tout)}
+            uns[nom] = d.get("un_r")
+        return {"devise": devise, "capital": capital, "trades": calculs.regrouper(tout, uns)}
     c = _compte(compte)
-
-    def lire():
-        return (mt5_source.compte(), mt5_source.historique(jours), mt5_source.decalage_serveur(),
-                _depots(c.get("nom")))
-
     cle = f"trades_mt5:{profil_actif()['id']}:{c.get('nom')}"
     try:
-        info, deals, dec, (_, premier) = _mt5(lire, compte)
+        L = _lecture(compte)
+        info, dec, (_, premier) = L["info"], L["dec"], L["depots"]
+        deals = _deals_depuis(L["deals"], jours)
     except HTTPException as e:
         # MT5 ne répond pas (agent éteint, téléphone) : les trades gardés de la dernière lecture (Tim 08/12)
         g = _meta_json(cle)
@@ -966,8 +1000,10 @@ def journal_trades(compte: str = None, jours: int = 45):
         return {"devise": g.get("devise", ""), "capital": g.get("capital", 10000), "memo": g.get("le"), "mt5_raison": str(e.detail),
                 "trades": _sans_ignores([t for t in g["trades"] if t["ferme_utc"] >= debut])}
     capital = float(c.get("capital_initial") or premier or 10000)
-    out = {"devise": (info or {}).get("currency") or "", "capital": capital,
-           "trades": calculs.regrouper(calculs.trades_fermes(deals, dec or 0))}   # 1 trade = 1 idée
+    pf = calculs.trades_fermes(deals, dec or 0, L["stops"])
+    un_r = _un_r_de(c.get("nom"), capital, pf)
+    out = {"devise": (info or {}).get("currency") or "", "capital": capital, "un_r": un_r,
+           "trades": calculs.regrouper(pf, un_r)}   # 1 trade = 1 idée ; r = résultat ÷ risque réel du stop
     try:                                # copie gardée (et sauvegardée) : fusion avec ce qui était déjà gardé
         g = _meta_json(cle)
         tous = {str(t.get("position")): t for t in g.get("trades") or []}

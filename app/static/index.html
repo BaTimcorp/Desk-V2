@@ -1244,7 +1244,7 @@ html.modale{overflow:hidden}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-12 14:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-13 12:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -1416,7 +1416,7 @@ function afficher(d) {
   DERNIERS = d.derniers_trades;
   $("#trades").innerHTML = d.derniers_trades.length ? d.derniers_trades.map((t, i) =>
     `<li data-jt="${i}" title="Ouvrir la fiche du trade"><span class="t num">${memeJour(t.ferme_utc, now) ? hm(t.ferme_utc) : jour(t.ferme_utc)}</span><b>${esc(t.symbole)}</b>
-     <span class="side ${t.sens.toLowerCase()}">${t.sens}</span><span class="num ${cls(t.pnl)}">${argent(t.pnl, true)}</span></li>`).join("")
+     <span class="side ${t.sens.toLowerCase()}">${t.sens}</span><span class="num ${cls(t.pnl)}">${argent(t.pnl, true)}${t.r != null ? ` <span class="dim">· ${rr(t.r)}</span>` : ""}</span></li>`).join("")
     : '<li class="vide" style="display:grid;border:0">Aucun trade fermé sur 30 jours</li>';
 
   // positions ouvertes
@@ -1943,7 +1943,7 @@ async function tousMesTrades() {
   catch (e) { $("#jt").innerHTML = `<div class="dim">${esc(e.message)}</div>`; return; }
   const vus = new Set(m.trades.flatMap(t => (t.positions || [t.position]).map(String)));
   const iso = ts => new Date(ts * 1000).toLocaleString("sv-SE", {timeZone: PARIS}).replace(" ", "T");
-  const L = m.trades.map(t => ({t, quand: iso(t.ouvert_utc || t.ferme_utc), sym: baseSym(t.symbole), sens: t.sens, res: argent(t.pnl, true), c: cls(t.pnl), src: "MT5"}))
+  const L = m.trades.map(t => ({t, quand: iso(t.ouvert_utc || t.ferme_utc), sym: baseSym(t.symbole), sens: t.sens, res: argent(t.pnl, true) + (t.r != null ? ` <span class="dim">· ${rr(t.r)}</span>` : ""), c: cls(t.pnl), src: "MT5"}))
     .concat(v.trades.filter(x => !x.positions.some(p => vus.has(p))).map(x => ({t: {v1_id: x.v1_id, symbole: x.symbole}, quand: x.ouvert, sym: x.symbole,
       sens: x.sens === "short" ? "SELL" : "BUY", res: x.r == null ? "—" : (x.r >= 0 ? "+" : "") + nb(x.r) + " R", c: cls(x.r || 0), note: x.note, src: "V1"})))
     .sort((a, b) => (b.quand || "").localeCompare(a.quand || ""));
@@ -4396,7 +4396,7 @@ $("#bt-importer").onclick = async () => {
     $("#bonjour").textContent = p.prenom ? `Bonjour ${p.prenom}` : "Bonjour";
     $("#profil-nom").textContent = p.prenom || "—";
     $("#compte").innerHTML = p.comptes.map(c => `<option>${esc(c)}</option>`).join("");
-    $("#compte").onchange = () => { rafraichir(); courbe(); if (VUE === "journal") { calendrier(); tousMesTrades(); } majJComptes(); };
+    $("#compte").onchange = () => { rafraichir(); if (PERIODE !== 30) courbe(); if (VUE === "journal") { calendrier(); tousMesTrades(); } majJComptes(); };
     majJComptes();
   } catch (err) { alerte(err.message); }
   if (!p_verrouille) montrerVue();
