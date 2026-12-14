@@ -28,7 +28,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-14 18:00"
+VERSION = "2026-12-14 19:00"
 
 
 @app.on_event("startup")
@@ -1816,7 +1816,7 @@ def _completer_bt(f, compte=None):
     return True
 
 
-REGLE_TP = 2      # 1 = TP avant l'OB ; 2 = entrée de l'outil Position + résultat sans coupe (Tim 10/12)
+REGLE_TP = 3      # 1 = TP avant l'OB ; 2 = entrée de l'outil Position + résultat sans coupe (Tim 10/12) ; 3 = pas d'entrée pendant le rollover (Tim 14/12)
 
 
 def _entree_tim(f):
