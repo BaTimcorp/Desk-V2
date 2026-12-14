@@ -20,6 +20,7 @@ Chaque ordre (accepté ou refusé) est noté dans la table « ordres » (desk.db
 """
 import json
 import math
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -365,10 +366,23 @@ ALIAS_TV = {"NAS100": ["NAS100", "US100", "USTEC", "NDX100", "NQ100", "USTECH"],
             "BCO": ["UKOIL", "BRENT", "XBRUSD"], "BTCUSD": ["BTCUSD", "BITCOIN"]}
 
 
-def trouver_symbole(tv):
+_NOMS = {}    # compte -> (heure, noms des symboles) : la liste complète du broker relue au plus 1 fois par heure (Tim 14/12)
+
+
+def _noms_symboles(frais=False):
+    k = (mt5_source._compte_actif or {}).get("nom")
+    x = _NOMS.get(k)
+    if frais or not x or time.time() - x[0] > 3600:
+        x = (time.time(), [s.name for s in (_appel("symbols_get") or ())])
+        if x[1]:
+            _NOMS[k] = x
+    return x[1]
+
+
+def trouver_symbole(tv, _frais=False):
     """Nom du symbole chez ce broker pour un symbole TradingView (EURUSD -> EURUSD.r, NAS100USD -> US100…)."""
     tv = "".join(ch for ch in (tv or "").upper() if ch.isalnum())
-    noms = [s.name for s in (_appel("symbols_get") or ())]
+    noms = _noms_symboles(_frais)
     if tv in noms:
         return tv
     nu = lambda n: annonces.symbole_base(n)                          # sans suffixe / préfixe du broker
@@ -384,6 +398,8 @@ def trouver_symbole(tv):
                 break
     if not cands:
         cands = [n for n in noms if len(nu(n)) >= 4 and (tv.startswith(nu(n)) or nu(n).startswith(tv))]
+    if not cands and not _frais:
+        return trouver_symbole(tv, True)                             # liste gardée trop vieille : on la relit
     return min(cands, key=len) if cands else None
 
 

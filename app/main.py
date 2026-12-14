@@ -28,7 +28,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-14 10:00"
+VERSION = "2026-12-14 14:30"
 
 
 @app.on_event("startup")
@@ -2632,7 +2632,7 @@ def _devise():
 
 # Note A→D d'une idée (Tim 08/12) : comme si on entrait maintenant. Bougies MT5 (agent) : D1 gardées pour la journée,
 # note gardée 15 min par paire + sens (comme le Suivi de la V1).
-_NOTE_IDEE, _D1_JOUR = {}, {}
+_NOTE_IDEE, _D1_JOUR, _NOTE_ECHEC = {}, {}, {}
 
 
 def _note_idee(symbole, achat, compte=None):
@@ -2641,6 +2641,9 @@ def _note_idee(symbole, achat, compte=None):
     cle = (base, achat, int(now // 900))
     if cle in _NOTE_IDEE:
         return _NOTE_IDEE[cle]
+    rate = _NOTE_ECHEC.get((base, achat))
+    if rate and now - rate[0] < 60:                # échec récent (agent débranché…) : pas de nouvel essai avant 1 min
+        return None, rate[1]
     if not mt5_source.disponible():
         return None, {"err": "agent MT5 éteint : la note se calcule avec ses bougies"}
 
@@ -2660,6 +2663,9 @@ def _note_idee(symbole, achat, compte=None):
         if len(_NOTE_IDEE) > 300:
             _NOTE_IDEE.clear()
         _NOTE_IDEE[cle] = (note, info)
+        _NOTE_ECHEC.pop((base, achat), None)
+    else:
+        _NOTE_ECHEC[(base, achat)] = (now, info)
     return note, info
 
 
