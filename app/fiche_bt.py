@@ -18,6 +18,11 @@ import calendar
 import sqlite3
 import time as _time
 from datetime import datetime, timedelta
+try:
+    from zoneinfo import ZoneInfo
+    _NY, _PA = ZoneInfo("America/New_York"), ZoneInfo("Europe/Paris")
+except Exception:                       # pas de base des fuseaux : approximation Paris − 6 h
+    _NY = _PA = None
 
 from . import annonces, marche, mm_compute, stockage
 
@@ -45,6 +50,19 @@ def utc_de_paris(dt):
         if marche.paris(t) == dt.replace(second=0, microsecond=0) or marche.paris(t) == dt:
             return t
     return calendar.timegm((dt - timedelta(hours=1)).timetuple())
+
+
+def en_rollover(t):
+    """Bougie (échelle Paris-as-UTC) dans le rollover FTMO : 17 h New York, spread ×10 de 16h55 à 18h10 NY
+    (≈ 22h55 → 00h10 à Paris ; mesuré sur GBPCHF le 11/08/25). Règle de Tim (14/12) : un ordre ne se déclenche pas
+    là-dedans (le bid plonge, l'ask ne vient pas) ; il est pris à la 1re touche après. Un SL pendant le rollover, lui, compte."""
+    d = datetime.utcfromtimestamp(t)
+    try:
+        ny = d.replace(tzinfo=_PA).astimezone(_NY) if _NY else d - timedelta(hours=6)
+    except Exception:
+        ny = d - timedelta(hours=6)
+    m = ny.hour * 60 + ny.minute
+    return 16 * 60 + 55 <= m < 18 * 60 + 10
 
 
 def echelle(t_utc):
@@ -398,7 +416,7 @@ def tp_avant(fibo, bougies, entree, tp):
     iso = lambda t: datetime.utcfromtimestamp(t).isoformat(timespec="minutes")
     demi_le = tp_le = None
     for c in sorted((c for c in bougies if c["t"] > t0), key=lambda c: c["t"]):
-        if (c["l"] <= entree) if achat else (c["h"] >= entree):
+        if not en_rollover(c["t"]) and ((c["l"] <= entree) if achat else (c["h"] >= entree)):
             return {"demi_le": iso(demi_le), "tp_le": iso(tp_le), "touche_le": iso(c["t"])} if tp_le else None
         if demi_le is None:
             if (c["l"] <= demi) if achat else (c["h"] >= demi):
@@ -454,7 +472,7 @@ def phases(fibo, bougies, niveaux=None, horizon_j=7, stop=None, tp=None):
             fin = calendar.timegm(datetime.fromisoformat(annule["tp_le"]).timetuple())
             return ({"debut": iso(t0), "fin": annule["tp_le"], "duree_min": round((fin - t0) / 60),
                      "fin_type": "TP touché avant l'OB : ordre annulé", "en_cours": True, "annule": True}, None)
-        touche = next((c for c in apres0 if (c["l"] <= niveau if achat else c["h"] >= niveau)), None)
+        touche = next((c for c in apres0 if not en_rollover(c["t"]) and (c["l"] <= niveau if achat else c["h"] >= niveau)), None)
         if not touche:
             fin = apres0[-1]["t"] if apres0 else t0
             return ({"debut": iso(t0), "fin": iso(fin), "duree_min": round((fin - t0) / 60),
@@ -544,7 +562,7 @@ def pe_niveaux(bt, bougies, news, niveaux, depuis=None, demi=None, complet=False
                 arme = (c["l"] <= demi) if sign > 0 else (c["h"] >= demi)
             elif tp is not None and (c["h"] >= tp if sign > 0 else c["l"] <= tp):
                 break                                        # TP atteint avant : ordre jamais déclenché
-            if (c["l"] <= px) if sign > 0 else (c["h"] >= px):
+            if not en_rollover(c["t"]) and ((c["l"] <= px) if sign > 0 else (c["h"] >= px)):
                 touche = c
                 break
         if not touche:

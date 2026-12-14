@@ -28,7 +28,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-14 16:00"
+VERSION = "2026-12-14 18:00"
 
 
 @app.on_event("startup")
@@ -1804,6 +1804,8 @@ def _completer_bt(f, compte=None):
         if ancien.get("note"):                            # la note A→D est calculée en fond (_rattrapage_bt) : save rapide
             f.labo["note"], f.labo["note_info"] = ancien["note"], ancien.get("note_info")
     f.niveaux = d.get("niveaux") or f.niveaux
+    if d.get("entree_rollover"):                          # entrée pendant le rollover : décalée à la 1re touche après (Tim 14/12)
+        f.ouvert, f.mm = d["ouvert"], d.get("management") or f.mm
     f.regle_tp, f.invalide = (REGLE_TP if _regle_tp() else None), d.get("invalide")
     if f.invalide:                                        # ordre annulé : pas de trade, donc aucun R dans les stats
         if _r_du_mm(f.mm) is not None:
@@ -2119,9 +2121,19 @@ def _calcul_bt(f, compte=None):
     if len(bougies) < 5 or bougies[0]["t"] > calendar.timegm(o.timetuple()) + 900:
         raise HTTPException(404, f"MT5 n'a pas les bougies de {f.symbole} à cette date ({o:%d/%m/%Y}), ni en M1, ni en M5, ni en M15 : "
                                  "ouvre ce graphique dans MT5 et fais défiler jusqu'à cette date pour qu'il télécharge l'historique, puis réessaie")
+    e_ts = calendar.timegm(o.timetuple())
+    decale = None
+    if fiche_bt.en_rollover(e_ts):                  # entrée pendant le rollover (Tim 14/12) : prise à la 1re touche après
+        long = f.stop < f.entree
+        x = next((c for c in sorted(bougies, key=lambda c: c["t"]) if c["t"] >= e_ts and not fiche_bt.en_rollover(c["t"])
+                  and ((c["l"] <= f.entree) if long else (c["h"] >= f.entree))), None)
+        if x:
+            decale = b["ouvert"]
+            o = datetime.utcfromtimestamp(x["t"])
+            b["ouvert"] = f.ouvert = o.isoformat(timespec="minutes")
+            e_ts = x["t"]
     news_liste = fiche_bt.news_onglet(f.symbole, b["ouvert"], pv1)["list"]
     coupes = sorted(datetime.fromisoformat(n["dt"]) for n in news_liste if n["delta_min"] >= 0 and n.get("cut"))
-    e_ts = calendar.timegm(o.timetuple())
     apres = [c for c in bougies if c["t"] >= e_ts - 120]
     # amplitude du jour à l'entrée (règle du Plan, même calcul que la V1 `_amp_backfill_once`) : (plus haut − plus bas)
     # de minuit à l'entrée / ouverture de minuit, en %. Pas 2 bougies ce jour-là avant l'entrée : -1 (= mesuré, gardé).
@@ -2179,6 +2191,7 @@ def _calcul_bt(f, compte=None):
         g["phases"] = [{"nom": k, "debut": a_ts(v["debut"]), "fin": a_ts(v["fin"])}
                        for k, v in (("impulsion", ph["impulsion"]), ("correction", sel["correction"]), ("reaction", sel["reaction"])) if v]
     return {"management": mgmt, "diag": res.get("diag"), "n_bougies": len(apres), "ut_bougies": ut_mm, "pe": pe, "amplitude_jour": amplitude,
+            "ouvert": b["ouvert"], "entree_rollover": decale,
             "prix_22h": fiche_bt.prix_22h(b, apres), "phases": ph, "reactions": rx, "graphique": g, "labo": labo, "invalide": invalide,
             "niveaux": f.niveaux if regle else None}
 
