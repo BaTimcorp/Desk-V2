@@ -1244,7 +1244,7 @@ html.modale{overflow:hidden}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-13 12:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-14 10:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2091,7 +2091,7 @@ function remplirActifs(liste) {
       `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</optgroup>`).join("")
     : '<option value="">Aucun actif visible dans MT5 (fenêtre « Observation du marché »)</option>';
   ACTIFS_HTML = sel.innerHTML; ACTIFS = liste;
-  if ($("#id-sym") && !ID.syms) idRemplirActifs();
+  if ($("#id-sym")) idRemplirActifs();                  // Idée de trade : même liste (mise à jour quand la vraie liste MT5 arrive)
   const defaut = liste.find(n => baseSym(n) === "EURUSD") || liste[0] || "";
   sel.value = liste.includes(avant) ? avant : defaut;
   if (VUE === "trading") recalc();
@@ -2121,9 +2121,18 @@ const ACTIFS_SECOURS = ["EURUSD","GBPUSD","USDJPY","USDCHF","USDCAD","AUDUSD","N
 function actifsSecours() {
   if (!ACTIFS.length) remplirActifs(ACTIFS_SECOURS);    // la vraie liste MT5 la remplacera dès qu'elle répond
 }
+// Liste des actifs pour Trading ET Idée de trade (14/12 : sur téléphone, Idée de trade restait sur « Chargement… »
+// quand MT5 / l'agent ne répondait pas, ou si on n'était pas passé par Trading) : liste de secours tout de suite,
+// remplacée par la liste MT5 dès qu'elle répond.
+function chargerActifs() {
+  if (!ACTIFS.length) actifsSecours();
+  if (TR.syms) return;
+  TR.syms = true;
+  api("/api/symboles" + qs()).then(l => { if (l && l.length) remplirActifs(l); else TR.syms = false; })
+    .catch(() => { TR.syms = false; });
+}
 async function chargerTrading() {
-  if (!TR.syms) { TR.syms = true; api("/api/symboles" + qs()).then(l => l && l.length ? remplirActifs(l) : (TR.syms = false, actifsSecours()))
-    .catch(() => { TR.syms = false; actifsSecours(); }); }
+  chargerActifs();
   let d;
   try { d = await api("/api/trading" + qs()); } catch (e) {
     $("#tr-statut").innerHTML = `<span class="tr-badge ko">Trading indisponible</span><span>${esc(e.message)}</span>`; return;
@@ -2501,9 +2510,10 @@ function idMsg(t, ok) { const m = $("#id-msg"); m.textContent = t || ""; m.class
 // --- Préparer un trade ---
 function idRemplirActifs() {
   if (!ACTIFS_HTML) return;
-  const sel = $("#id-sym"), last = idStore("ideeSym");
+  const sel = $("#id-sym"), avant = ID.syms ? sel.value : "", last = idStore("ideeSym");
   sel.innerHTML = ACTIFS_HTML; ID.syms = true;
-  sel.value = ACTIFS.includes(last) ? last : (ACTIFS.find(n => baseSym(n) === "EURUSD") || ACTIFS[0] || "");
+  const meme = n => ACTIFS.find(x => x === n) || (n && ACTIFS.find(x => baseSym(x) === baseSym(n)));   // EURUSD ↔ EURUSD.r
+  sel.value = meme(avant) || meme(last) || ACTIFS.find(n => baseSym(n) === "EURUSD") || ACTIFS[0] || "";
 }
 function idChoisirActif(nom) {
   const sel = $("#id-sym");
@@ -2668,7 +2678,7 @@ async function idPositions() {
 $("#id-demo").onclick = () => { ID.demo = !ID.demo; idPositions(); };
 
 async function chargerIdees() {
-  if (!ID.syms) { if (ACTIFS_HTML) idRemplirActifs(); else { TR.syms = true; api("/api/symboles" + qs()).then(remplirActifs).catch(() => TR.syms = false); } }
+  chargerActifs(); if (!ID.syms) idRemplirActifs();
   const r = idStore("ideeRisque"); if (r && !$("#id-risque").dataset.lu) { $("#id-risque").value = r; $("#id-risque").dataset.lu = "1"; }
   idPrep(); idAttente(); idPositions();
   clearInterval(ID.timer);
