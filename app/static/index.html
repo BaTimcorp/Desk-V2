@@ -205,6 +205,8 @@ tbody tr:hover td{background:rgba(255,255,255,.025)}
 .vue[hidden]{display:none}
 .barre{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .barre .info{font-size:12.5px;color:var(--t3);margin-left:auto}
+#ba-teste{margin-left:0;display:flex;align-items:center;gap:6px}
+#ba-teste input{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:var(--t1,#e6e9f2);padding:4px 8px;font:inherit;color-scheme:dark}
 .btn{all:unset;cursor:pointer;padding:9px 16px;border-radius:12px;font-size:13px;font-weight:600;color:#fff;
   background:linear-gradient(135deg,var(--bleu),var(--violet));box-shadow:0 6px 18px rgba(99,102,241,.35)}
 .btn:hover{filter:brightness(1.1)} .btn[disabled]{opacity:.5;cursor:wait}
@@ -1083,7 +1085,7 @@ html.modale{overflow:hidden}
   </div>
   <!-- page d'un actif -->
   <div id="bt-actif" class="vue" hidden>
-    <div class="barre"><a class="retour" href="#backtest">← Toutes les paires</a><h2 class="titre-actif" id="ba-titre"></h2><span class="info" id="ba-periode"></span><button class="btn bt-nouveau droite">+ Nouveau backtest</button></div>
+    <div class="barre"><a class="retour" href="#backtest">← Toutes les paires</a><h2 class="titre-actif" id="ba-titre"></h2><span class="info" id="ba-periode"></span><span class="info" id="ba-teste" title="Jusqu'où tu as backtesté cette paire, même sans trade à la fin : enregistré tout seul">Backtestée du <input type="date" id="ba-t-debut"> au <input type="date" id="ba-t-fin"></span><button class="btn bt-nouveau droite">+ Nouveau backtest</button></div>
     <div class="row6" id="ba-kpis"></div>
     <div class="glass panel">
       <div class="hd"><h2>Courbe d'équité</h2></div>
@@ -1244,7 +1246,7 @@ html.modale{overflow:hidden}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-14 14:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-14 16:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -4231,7 +4233,7 @@ function qsBT(extra = {}) {
 
 async function chargerBacktests() {
   try {
-    const d = BT_DATA = await api(qsBT());
+    const [d] = await Promise.all([api(qsBT()), chargerPeriodes()]); BT_DATA = d;
     btFraisInfo(d);
     const imp = d.import;
     barreAnnees(d.toutes_annees);
@@ -4255,11 +4257,25 @@ async function chargerBacktests() {
     afficherActifs();
   } catch (err) { alerte(err.message); }
 }
+// période backtestée saisie par Tim, par paire (Tim 14/12)
+let BT_PER = {};
+async function chargerPeriodes() {
+  try { BT_PER = await api("/api/bt/periodes") || {}; } catch { BT_PER = {}; }
+}
+const perTexte = s => { const p = BT_PER[s]; return p ? `backtestée ${p.debut ? dateCourte(p.debut) : "?"} → ${p.fin ? dateCourte(p.fin) : "?"}` : ""; };
+async function ecrirePeriode() {
+  if (!BT_ACTIF) return;
+  try { BT_PER = await api("/api/bt/periodes", {method: "PUT", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({symbole: BT_ACTIF, debut: $("#ba-t-debut").value || null, fin: $("#ba-t-fin").value || null})}); }
+  catch (e) { alerte(e.message); }
+}
+$("#ba-t-debut").onchange = ecrirePeriode; $("#ba-t-fin").onchange = ecrirePeriode;
 function afficherActifs() {
   const lst = BT_DATA.actifs.slice().sort((a, b) => BT_TRI === "nom" ? a.symbole.localeCompare(b.symbole) : BT_TRI === "n" ? b.n - a.n : b.r - a.r);
   $("#bt-actifs").innerHTML = lst.map(a => `<a class="actif" href="#backtest/${encodeURIComponent(a.symbole)}">
     <div class="actif-h"><b>${esc(a.symbole)}</b><span class="pastille ${a.r >= 0 ? "pos" : "neg"}">${rr(a.r)}</span></div>
     <div class="actif-p">${dateCourte(a.debut)} → ${dateCourte(a.fin)} · ${moisEntre(a.debut, a.fin)} mois</div>
+    ${BT_PER[a.symbole] ? `<div class="actif-p" style="color:var(--bleu)">${perTexte(a.symbole)}</div>` : ""}
     <div class="actif-c">${mini(a.seq)}</div>
     <div class="actif-wr"><span>Réussite <b>${nb(a.reussite, 0)} %</b></span><i><b style="width:${a.reussite}%;background:${a.reussite >= 60 ? "var(--up)" : a.reussite < 45 ? "var(--dn)" : "var(--bleu)"}"></b></i></div>
     <div class="actif-f"><span>${a.n + (a.sans_r || 0)} trades${a.sans_r ? ` <b style="color:var(--wn)" title="sans résultat : MM à calculer">(${a.sans_r} sans R)</b>` : ""}${a.annules ? ` <b class="muted" title="TP touché avant ton OB, ou OB non pris : pas compté">(+ ${a.annules} annulé${a.annules > 1 ? "s" : ""})</b>` : ""}</span><span>moy <b class="${cls(a.r_moyen)}">${rr(a.r_moyen)}</b></span><span>DD <b>${rr(a.dd)}</b></span></div></a>`).join("");
@@ -4267,8 +4283,9 @@ function afficherActifs() {
 async function chargerActif(sym) {
   BT_ACTIF = sym;
   try {
-    const d = await api(qsBT({symbole: sym}));
+    const [d] = await Promise.all([api(qsBT({symbole: sym})), chargerPeriodes()]);
     $("#ba-titre").textContent = sym;
+    $("#ba-t-debut").value = (BT_PER[sym] || {}).debut || ""; $("#ba-t-fin").value = (BT_PER[sym] || {}).fin || "";
     $("#ba-periode").textContent = d.debut ? `${dateCourte(d.debut)} → ${dateCourte(d.fin)} · ${moisEntre(d.debut, d.fin)} mois` : "";
     $("#ba-kpis").innerHTML =
       kpi("R total", rr(d.r_total), `${rr(d.r_moyen)} en moyenne`, cls(d.r_total), true) +

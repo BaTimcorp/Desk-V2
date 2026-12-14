@@ -28,7 +28,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-14 14:30"
+VERSION = "2026-12-14 16:00"
 
 
 @app.on_event("startup")
@@ -2301,6 +2301,39 @@ def _raisons_profil():
 
 class Raisons(BaseModel):
     raisons: list
+
+
+# Période backtestée de chaque paire, saisie par Tim (14/12) : « de telle date à telle date la paire a été backtestée »,
+# même sans trade à la fin. Gardée par profil dans meta (sauvegardée avec le reste).
+class PeriodeBT(BaseModel):
+    symbole: str
+    debut: str | None = None
+    fin: str | None = None
+
+
+def _cle_periodes():
+    return f"bt_periodes:{profil_actif()['id']}"
+
+
+@app.get("/api/bt/periodes")
+def bt_periodes():
+    return _meta_json(_cle_periodes())
+
+
+@app.put("/api/bt/periodes")
+def bt_periode_ecrire(p: PeriodeBT):
+    sym = annonces.symbole_base(p.symbole) or p.symbole.upper()
+    ok = lambda d: d if d and len(d) == 10 and d[4] == "-" and d[7] == "-" else None
+    debut, fin = ok(p.debut), ok(p.fin)
+    if debut and fin and fin < debut:
+        raise HTTPException(400, "La date de fin est avant la date de début")
+    tout = _meta_json(_cle_periodes())
+    if debut or fin:
+        tout[sym] = {"debut": debut, "fin": fin}
+    else:
+        tout.pop(sym, None)
+    _meta_ecrire(_cle_periodes(), tout)
+    return tout
 
 
 @app.get("/api/bt/raisons")
