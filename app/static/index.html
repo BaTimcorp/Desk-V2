@@ -1246,7 +1246,7 @@ html.modale{overflow:hidden}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-14 19:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-16 10:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -3952,17 +3952,19 @@ const PR = {a_code: false, regl: []};
 const prMsg = (sel, t, ok) => { const m = $(sel); if (m) { m.textContent = t || ""; m.className = "tr-msg " + (ok ? "ok" : "ko"); } };
 const postJson = (u, corps, methode = "POST") => api(u, {method: methode, headers: {"Content-Type": "application/json"}, body: JSON.stringify(corps)});
 async function chargerParametres() {
-  try { const p = await api("/api/profil"); PR.a_code = p.a_code; } catch (e) { alerte(e.message); }
+  try { const p = await api("/api/profil"); PR.a_code = p.a_code; PR.demande = p.demande_code !== false; } catch (e) { alerte(e.message); }
   dessinerCode(); dessinerCoffre(); chargerReglages();
   api("/api/extension").then(e => { $("#ext-version").textContent = "version " + e.version; }).catch(() => {});
 }
 function dessinerCode() {
-  $("#pr-etat").innerHTML = PR.a_code ? '<span class="up">✓ profil protégé</span>' : '<span class="wn">pas de code</span>';
+  $("#pr-etat").innerHTML = !PR.a_code ? '<span class="wn">pas de code</span>' : PR.demande ? '<span class="up">✓ profil protégé</span>' : '<span class="wn">ouvert sans code</span>';
   $("#pr-code").innerHTML = PR.a_code ? `
     
     <label>Code actuel<input type="password" inputmode="numeric" id="pr-ancien" autocomplete="current-password"></label>
     <div class="tr-2"><label>Nouveau code (4 chiffres)<input type="password" inputmode="numeric" maxlength="4" id="pr-n1" autocomplete="new-password"></label><label>Retape le nouveau code<input type="password" inputmode="numeric" maxlength="4" id="pr-n2" autocomplete="new-password"></label></div>
-    <div class="cpt-btns"><button class="btn btn-sec" id="pr-fermer">Verrouiller sur cet appareil</button><button class="btn" id="pr-changer">Changer de code</button></div>
+    <div class="cpt-btns"><button class="btn btn-sec" id="pr-fermer"${PR.demande ? "" : " hidden"}>Verrouiller sur cet appareil</button><button class="btn" id="pr-changer">Changer de code</button></div>
+    <label class="pr-ordres"><input type="checkbox" id="pr-demander"${PR.demande ? " checked" : ""}> Demander mon code quand on ouvre le desk (une fois par appareil)</label>
+    <p class="dim" style="font-size:12px;margin-top:4px">Décoché : ton profil s'ouvre sans code, sur tous les appareils, pour toute personne qui a le lien du desk (elle voit tes comptes et tes trades, sans pouvoir trader). Les ordres demandent toujours le code PIN, et ton coffre reste fermé par son mot de passe. Pour changer ce choix, tape ton code actuel au-dessus.</p>
     <div class="tr-msg" id="pr-msg"></div>` : `
     <p class="dim">Crée ton code à 4 chiffres : il sera demandé une fois par appareil pour ouvrir ton profil. Il n'y a pas de récupération : note-le bien.</p>
     <div class="tr-2"><label>Mon code (4 chiffres)<input type="password" inputmode="numeric" maxlength="4" id="pr-n1" autocomplete="new-password"></label><label>Retape le code<input type="password" inputmode="numeric" maxlength="4" id="pr-n2" autocomplete="new-password"></label></div>
@@ -3988,6 +3990,14 @@ function dessinerCode() {
   if ($("#pr-fermer")) $("#pr-fermer").onclick = async () => {
     try { await postJson("/api/profil/fermer", {profil: PROFIL || (PROFILS[0] || {}).id}); location.reload(); }
     catch (e) { prMsg("#pr-msg", "✕ " + e.message); }
+  };
+  if ($("#pr-demander")) $("#pr-demander").onchange = async e => {
+    const demander = e.target.checked, code = $("#pr-ancien").value;
+    if (!code) { e.target.checked = !demander; prMsg("#pr-msg", "✕ Tape ton code actuel (au-dessus) pour changer ce choix"); $("#pr-ancien").focus(); return; }
+    try { await postJson("/api/profil/connexion", {profil: PROFIL || (PROFILS[0] || {}).id, code, demander});
+      PR.demande = demander; dessinerCode();
+      prMsg("#pr-msg", demander ? "✓ Ton code sera demandé à l'ouverture (une fois par appareil)" : "✓ Ton profil s'ouvre maintenant sans code. Les ordres demandent toujours le PIN.", true); }
+    catch (er) { e.target.checked = !demander; prMsg("#pr-msg", "✕ " + er.message); }
   };
 }
 async function chargerReglages() {

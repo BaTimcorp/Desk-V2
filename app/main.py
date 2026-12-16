@@ -28,7 +28,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-14 19:00"
+VERSION = "2026-12-16 10:00"
 
 
 @app.on_event("startup")
@@ -255,7 +255,7 @@ def _ouvert(pid, request):
     """Profil accessible depuis cet appareil ? Avec un code : code déjà donné (cookie). Sans code : libre sur le PC ;
     en ligne seulement pour un appareil qui a l'ancien code d'accès (sinon n'importe qui pourrait l'ouvrir)."""
     if profil_prive.a_un_code(pid):
-        return profil_prive.jeton_ok(pid, request.cookies.get(profil_prive.COOKIE + pid))
+        return profil_prive.sans_connexion(pid) or profil_prive.jeton_ok(pid, request.cookies.get(profil_prive.COOKIE + pid))
     return not stockage.EN_LIGNE or acces.cookie_ok(request.cookies.get(acces.COOKIE))
 
 
@@ -351,7 +351,25 @@ def profil(request: Request):
     a = profil_actif(c)
     moi = next(x for x in ps if x["id"] == a["id"])
     return {"profils": ps, "profil": a["id"], "prenom": a["prenom"], "comptes": moi["comptes"],
-            "a_code": moi["a_code"], "verrouille": moi["verrouille"], "version": VERSION}
+            "a_code": moi["a_code"], "verrouille": moi["verrouille"], "version": VERSION,
+            "demande_code": moi["a_code"] and not profil_prive.sans_connexion(a["id"])}
+
+
+class ChoixConnexion(BaseModel):
+    profil: str
+    code: str | None = None
+    demander: bool = True
+
+
+@app.post("/api/profil/connexion")
+def profil_connexion(f: ChoixConnexion, request: Request):
+    """Demander (ou non) le code du profil à l'ouverture du desk (Baptiste 16/12). Code du profil exigé."""
+    pid = _pid(f.profil)
+    try:
+        profil_prive.regler_connexion(request.client.host if request.client else "", pid, f.code, f.demander)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True, "demande_code": f.demander}
 
 
 class CodeProfil(BaseModel):

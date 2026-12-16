@@ -59,6 +59,23 @@ def a_un_code(pid):
     return bool(d and d.get("hache"))
 
 
+def sans_connexion(pid):
+    """Baptiste 16/12 : « le code uniquement pour prendre des trades, pas quand on se connecte ». Choix PAR PROFIL
+    (Paramètres › Mon profil) : True = profil ouvert sans code, sur tous les appareils et pour qui a le lien.
+    Les ordres restent derrière le code PIN (acces.py), le coffre derrière son mot de passe."""
+    d = _lire(f"profilcode:{pid}")
+    return bool(d and d.get("hache") and d.get("sans_connexion"))
+
+
+def regler_connexion(ip, pid, code, demander):
+    """Active / coupe la demande du code à la connexion (code du profil exigé pour changer)."""
+    verifier(ip, pid, code)
+    d = _lire(f"profilcode:{pid}")
+    d["sans_connexion"] = not demander
+    d["le"] = int(time.time())
+    _ecrire(f"profilcode:{pid}", d)
+
+
 def _verifier_force(code):
     # 4 chiffres (demande de Tim 02/12 : rapide à taper). Le coffre a SON mot de passe (long), à part.
     if not (len(code) == 4 and code.isdigit()):
@@ -104,10 +121,12 @@ def definir(ip, pid, nouveau, ancien=None, coffre=None):
     """Crée le code (profil sans code) ou le change (ancien code exigé). `coffre` = coffre rechiffré par la page."""
     nouveau = nouveau or ""
     _verifier_force(nouveau)
+    garde = sans_connexion(pid)                     # changer de code garde le choix « demander à la connexion »
     if a_un_code(pid):
         verifier(ip, pid, ancien)
     sel = secrets.token_hex(16)
-    _ecrire(f"profilcode:{pid}", {"sel": sel, "hache": _hache(nouveau, sel), "le": int(time.time())})
+    _ecrire(f"profilcode:{pid}", {"sel": sel, "hache": _hache(nouveau, sel), "le": int(time.time()),
+                                  **({"sans_connexion": True} if garde else {})})
     if coffre is not None:
         ecrire_coffre(pid, coffre)
     return jeton(pid)
@@ -133,7 +152,7 @@ def jeton_ok(pid, valeur):
 
 def ouvert(pid, cookies):
     """Le profil est-il accessible pour cette requête ? (pas de code = ouvert)"""
-    return not a_un_code(pid) or jeton_ok(pid, cookies.get(COOKIE + pid))
+    return not a_un_code(pid) or sans_connexion(pid) or jeton_ok(pid, cookies.get(COOKIE + pid))
 
 
 # ------------------------------------------------------------------ coffre (bloc chiffré par la page)
