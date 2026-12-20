@@ -26,6 +26,7 @@ def _ecrire(e):
 def initialize(path=None, **k):
     global _ici
     _ici = (path or "").lower(); e = _lire()
+    if _ici and _ici == e.get("coupe"): time.sleep(5 if k.get("timeout", 60000) <= 15000 else 60); return False
     if e.get("pause"): time.sleep(e["pause"])
     return _ici in e["comptes"]
 def shutdown(): return True
@@ -250,6 +251,11 @@ try:
         req("GET", "/api/compte", compte="Prop"); regler(pause=11); n = len(envois()); c, d, _ = req("POST", "/api/trading/ouvrir", LIM)
         verifie("PC trop lent (11 s) : rien n'est envoyé", c in (400, 504) and len(envois()) == n, d); regler(pause=0)
         ecrire_conf(actif=False); n = len(envois()); c, d, _ = req("POST", "/api/trading/ouvrir", LIM); verifie("coupure sur le PC : refus immédiat", c == 400 and len(envois()) == n, d); ecrire_conf()
+    if "pannes" in PARTIES:
+        regler(coupe=term["demo"].lower()); req("GET", "/api/compte", compte="Demo"); d = []
+        for _ in range(3):
+            t0 = time.time(); c1 = req("GET", "/api/compte", compte="Demo")[0]; c2, x, _r = req("GET", "/api/compte", compte="Prop"); d.append(time.time() - t0)
+        verifie("un MT5 déconnecté ne fige pas les autres comptes", c1 != 200 and c2 == 200 and x["login"] == PROP and max(d) < 3, (c1, c2, d)); regler(coupe=None)
     if "bot" in PARTIES:
         print("Bot")
         S = {"symbole": "EURUSD", "sens": "BUY", "type": "limite", "prix": 1.09, "sl": 1.085, "tp": 1.11, "risque_pct": 1}

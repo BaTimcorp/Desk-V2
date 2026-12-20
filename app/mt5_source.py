@@ -34,6 +34,7 @@ TIMEFRAMES = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1":
 
 _verrou = threading.RLock()
 _compte_actif = None
+ATTENTE_MT5 = 15000       # ms : un MT5 déconnecté (compte expiré, broker coupé) bloquait tout le desk 60 s (20/12)
 # Desk EN LIGNE : l'agent (distant.py) retient le terminal de CHAQUE fil (dernier initialize de ce fil). Un fil qui
 # n'a pas lui-même branché ce compte doit donc refaire initialize, sinon il lit le terminal d'un autre compte
 # (bug du 05/12 : le 10K affichait les trades du 100K, −20 %). `_fil.nom` = compte branché par CE fil.
@@ -91,7 +92,7 @@ def utiliser_compte(compte):
                 essais.append({})        # chemin différent sur le PC de l'agent : on prend le MT5 déjà ouvert (08/12)
         erreur = None
         for kw in essais:
-            if not _appel("initialize", **kw):
+            if not _appel("initialize", timeout=ATTENTE_MT5, **kw):
                 conseil = ("" if kw else " — ouvre MetaTrader 5 puis réessaie (ou mets le bon chemin de "
                            "terminal64.exe dans config.json)")
                 erreur = f"MT5 ne répond pas pour « {compte.get('nom')} » : {_appel('last_error')}{conseil}"

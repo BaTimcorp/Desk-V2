@@ -30,6 +30,9 @@ ICI = Path(__file__).resolve().parent
 CONFIG = ICI / "ordres_distance.json"
 
 
+REPOS = 60                           # s avant de réessayer un MT5 qui ne répond pas
+
+
 class Lien:
     """Sur quel terminal la librairie MetaTrader5 est-elle branchée ?"""
 
@@ -37,6 +40,7 @@ class Lien:
         self.verrou = threading.RLock()
         self.serveur = None          # dernier initialize demandé par le serveur : (args, kwargs)
         self.deplace = False         # un ordre a rebranché la librairie ailleurs depuis
+        self.rates = {}              # terminal -> heure du dernier branchement raté
         self.local = None            # login branché par les ordres (None = le serveur s'en est servi depuis)
 
     def lecture(self, mt5, fn, args, kwargs):
@@ -45,8 +49,12 @@ class Lien:
             self.local = None
             if fn == "initialize":
                 self.serveur, self.deplace = (args, kwargs), True
+                t = str(kwargs.get("path") or "").lower()
+                if t and time.monotonic() - self.rates.get(t, -1e9) < REPOS:
+                    return False     # MT5 déconnecté : chaque essai bloque tous les autres comptes, 1 par minute suffit
                 ok = mt5.initialize(*args, **kwargs)
                 self.deplace = not ok
+                self.rates[t] = -1e9 if ok else time.monotonic()
                 return ok
             if self.deplace and self.serveur is not None and fn != "last_error":
                 if not mt5.initialize(*self.serveur[0], **self.serveur[1]):
@@ -83,6 +91,7 @@ class Ordres:
         sys.path.insert(0, str(racine))
         from app import acces, annonces, bot, marche, mt5_source, ordres, stockage, surveillance
         self.bot, self.annonces, self.marche = bot, annonces, marche
+        self.repos = {}                # login -> pas de nouvel essai du bot avant (MT5 déconnecté)
         self.vu = {}                   # login -> (dernier passage du bot, erreur)
         self._bases_le = 0
         self.acces, self.src, self.o, self.stockage, self.surv = acces, mt5_source, ordres, stockage, surveillance
@@ -345,7 +354,7 @@ class Ordres:
 
     def passer_bot(self):
         comptes = [{**c, "login": int(c["login"])} for c in lire_config()]
-        comptes = [c for c in comptes if self.bot.plans(c["login"])]
+        comptes = [c for c in comptes if self.bot.plans(c["login"]) and time.monotonic() >= self.repos.get(c["login"], 0)]
         if not comptes:
             return
         self._bases()
@@ -354,11 +363,15 @@ class Ordres:
             err = None
             with LIEN.verrou:
                 self._login, self._expire = c["login"], None
+                branche = False
                 try:
                     self._brancher(c)
+                    branche = True
                     self.bot.passer(c, self.log)
                 except Exception as e:
                     err = str(e)
+                    if not branche:
+                        self.repos[c["login"]] = time.monotonic() + REPOS
                 finally:
                     self._login = None
             if err and err != self.vu.get(c["login"], (0, None))[1]:
