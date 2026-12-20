@@ -48,9 +48,10 @@ class Lien:
         with self.verrou:
             self.local = None
             if fn == "initialize":
+                kwargs = {"timeout": 15000, **kwargs}
                 self.serveur, self.deplace = (args, kwargs), True
                 t = str(kwargs.get("path") or "").lower()
-                if t and time.monotonic() - self.rates.get(t, -1e9) < REPOS:
+                if time.monotonic() - self.rates.get(t, -1e9) < REPOS:
                     return False     # MT5 déconnecté : chaque essai bloque tous les autres comptes, 1 par minute suffit
                 ok = mt5.initialize(*args, **kwargs)
                 self.deplace = not ok
