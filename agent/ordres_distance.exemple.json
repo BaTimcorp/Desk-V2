@@ -1,0 +1,6 @@
+{
+  "actif": false,
+  "comptes": [
+    {"nom": "Démo", "login": 12345678, "terminal": "C:\\chemin\\du\\MT5 démo\\terminal64.exe"}
+  ]
+}

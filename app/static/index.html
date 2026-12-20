@@ -1259,7 +1259,7 @@ html.modale{overflow:hidden}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-16 10:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-20 19:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -1300,7 +1300,7 @@ async function api(u, opts) {
   try { j = await r.json(); } catch {}
   if (r.status === 401 && j && j.connexion) { location.href = "/connexion"; throw new Error("Code d'accès requis"); }
   if (r.status === 401 && j && j.profil_verrouille) { demanderCodeProfil(j.profil_verrouille, j.sans_code); throw new Error(j.detail); }
-  if (!r.ok) throw new Error((j && j.detail) || ("Erreur " + r.status));
+  if (!r.ok) { const er = new Error((j && j.detail) || ("Erreur " + r.status)); er.code = r.status; throw er; }
   return j;
 }
 
@@ -2065,7 +2065,8 @@ $("#mode").onclick = async () => {
     return fenetrePin("info", "Lecture seule", (ETAT.raison_ordres || "Ordres impossibles sur ce compte") + ". Même avec le code PIN, ce compte reste en lecture seule.");
   let m; try { m = await api("/api/ordres/mode"); } catch (e) { return alerte(e.message); }
   if (!m.pin_defini && !m.sur_le_pc)
-    return fenetrePin("info", "Pas encore de code PIN", "Crée d'abord ton code PIN sur le PC du desk : clic sur « Lecture seule » en bas à gauche, là-bas.");
+    return fenetrePin("info", "Pas encore de code PIN", ETAT.ordres_distance ? "Crée d'abord ton code PIN sur le PC où tourne MT5 (creer_pin.py, à côté de l'agent)."
+      : "Crée d'abord ton code PIN sur le PC du desk : clic sur « Lecture seule » en bas à gauche, là-bas.");
   if (!m.pin_defini)
     return fenetrePin("creer", "Créer ton code PIN", "4 à 8 chiffres. Il sera demandé pour activer les ordres, sur chaque appareil. Les ordres restent actifs 12 h au plus et se recoupent quand le desk redémarre.");
   fenetrePin("entrer", "Activer les ordres", "Tape ton code PIN. Les ordres seront actifs sur cet appareil (12 h au plus), sur un compte démo uniquement.");
@@ -2136,7 +2137,24 @@ function choisirActif(nom) {                // l'extension peut viser un actif m
 const TR = {sens: "BUY", type: "marche", taille: "risque", calc: null, edit: null, syms: false, ok: false, minuterie: null};
 const num = v => { const x = parseFloat(String(v ?? "").replace(",", ".").replace(/\s/g, "")); return isNaN(x) ? null : x; };
 async function poster(u, corps) {
-  return api(u + qs(), {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corps || {})});
+  const envoi = entetes => api(u + qs(), {method: "POST", headers: {"Content-Type": "application/json", ...entetes}, body: JSON.stringify(corps || {})});
+  if (!u.startsWith("/api/trading/") || !ETAT.ordres_distance) return envoi({});
+  // Ordre à distance (Tim 20/12) : une clé par clic. Réponse perdue → on demande au PC où il en est, on ne renvoie JAMAIS l'ordre.
+  const cle = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, "0")).join("");
+  try { return await envoi({"X-Desk-Cle": cle}); }
+  catch (e) {
+    if (e.code && e.code < 500) throw e;                 // refus clair : rien n'est passé
+    trMsg("Réponse perdue, je vérifie sur le PC… ne renvoie pas l'ordre");
+    for (let k = 0; k < 12; k++) {
+      await new Promise(ok => setTimeout(ok, 2500));
+      let s; try { s = await api("/api/trading/commande?cle=" + cle + (k >= 4 ? "&abandonner=true" : "")); } catch { continue; }
+      if (s.etat === "fait") return s.resultat;
+      if (s.etat === "refusé") throw new Error(s.detail);
+      if (s.etat === "abandonné") throw new Error("La demande n'est jamais arrivée au PC : rien n'a été envoyé");
+      if (s.etat === "incertain") throw new Error(s.detail);
+    }
+    throw new Error("Résultat inconnu : le PC ne répond plus. Vérifie dans MT5 avant de recommencer");
+  }
 }
 function trMsg(t, ok) { const m = $("#tr-msg"); m.textContent = t || ""; m.className = "tr-msg " + (ok ? "ok" : "ko"); }
 
@@ -2171,8 +2189,8 @@ async function chargerTrading() {
   }
   $("#tr-statut").innerHTML = (!s.autorise ? `<span class="tr-badge ko">Lecture seule</span><span>${esc(s.raison)}</span>`
       : !s.debloque ? `<span class="tr-badge wn">Lecture seule</span><button class="mini" onclick="$('#mode').click()">Activer les ordres (code PIN)</button>`
-      : `<span class="tr-badge ok">${s.regles_propfirm ? "Prop firm" : "Compte démo"} · ordres actifs</span><button class="mini" onclick="$('#mode').click()">Repasser en lecture seule</button>`) +
-    (s.regles_propfirm ? `<span class="tr-badge wn" title="Stop obligatoire · risque max ${nb(s.risque_max_pct)} % par trade · perte du jour max ${nb(s.perte_jour_max_pct)} % spread compris (déjà perdu + tout jusqu'aux SL + le nouveau trade)">Prop firm : ${nb(s.risque_max_pct)} % max / trade${s.journee ? ` · jour au pire ${argent(-s.journee.total)} / ${argent(-s.journee.limite)}` : ""}</span>` : "") +
+      : `<span class="tr-badge ok">${s.propfirm ? "Prop firm" : "Compte démo"} · ordres actifs</span><button class="mini" onclick="$('#mode').click()">Repasser en lecture seule</button>`) +
+    (s.regles_propfirm ? `<span class="tr-badge wn" title="Stop obligatoire · risque max ${nb(s.risque_max_pct)} % par trade · perte du jour max ${nb(s.perte_jour_max_pct)} % spread compris (déjà perdu + tout jusqu'aux SL + le nouveau trade)">${s.propfirm ? "Prop firm" : "Garde-fous"} : ${nb(s.risque_max_pct)} % max / trade${s.journee ? ` · jour au pire ${argent(-s.journee.total)} / ${argent(-s.journee.limite)}` : ""}</span>` : "") +
     (s.actif && !s.algo_trading ? `<span class="tr-badge wn">Algo Trading coupé dans MT5</span><span>Clique sur « Algo Trading » en haut de MetaTrader 5</span>` : "") +
     `<span class="dim">${esc(s.serveur || "")} · ${s.login || ""}</span>`;
   $("#tr-go").disabled = !TR.ok; $("#tr-go").title = TR.ok ? "" : "Lecture seule";

@@ -95,7 +95,7 @@ class _Agent:
         self.mt5_lock = threading.RLock()   # un appel MT5 à la fois (voir _bound_call)
         self.attached = None                # terminal sur lequel l'agent est branché ('' = par défaut)
 
-    async def call(self, fn, args, kwargs):
+    async def call(self, fn, args, kwargs, delai=CALL_TIMEOUT):
         cid = next(self.ids)
         fut = self.loop.create_future()
         self.pending[cid] = fut
@@ -103,7 +103,7 @@ class _Agent:
             async with self.send_lock:
                 await self.ws.send_text(json.dumps({"id": cid, "fn": fn, "args": args, "kwargs": kwargs},
                                                  default=_encode_arg))
-            return await asyncio.wait_for(fut, CALL_TIMEOUT)
+            return await asyncio.wait_for(fut, delai)
         finally:
             self.pending.pop(cid, None)
 
@@ -130,18 +130,26 @@ def call(fn, *args, **kwargs):
     return _call_agent(agent, fn, args, kwargs)
 
 
-def _call_agent(agent, fn, args, kwargs):
+def appel_direct(fn, args, delai):
+    """Appel à l'agent du profil actif avec son propre délai (ordres à distance, relais_ordres.py)."""
+    agent = _agents.get(profiles.current())
+    if agent is None:
+        raise AgentOffline(OFFLINE_ERROR[1])
+    return _call_agent(agent, fn, args, {}, delai)
+
+
+def _call_agent(agent, fn, args, kwargs, delai=CALL_TIMEOUT):
     try:
         asyncio.get_running_loop()
     except RuntimeError:
         pass                                # normal : on est dans un thread (requête sync / poller)
     else:
         raise RuntimeError("mt5_remote.call ne doit pas être appelé depuis la boucle asyncio")
-    fut = asyncio.run_coroutine_threadsafe(agent.call(fn, list(args), kwargs), agent.loop)
+    fut = asyncio.run_coroutine_threadsafe(agent.call(fn, list(args), kwargs, delai), agent.loop)
     try:
-        res = fut.result(CALL_TIMEOUT + 5)
+        res = fut.result(delai + 5)
     except Exception as e:
-        raise AgentOffline(f"Agent MT5 : {e}")
+        raise AgentOffline(f"Agent MT5 : {e or type(e).__name__}")
     if "error" in res:
         raise AgentOffline(f"Agent MT5 : {res['error']}")
     return _decode(res.get("result"))
@@ -326,7 +334,8 @@ async def agent_ws(ws: WebSocket):
     info = {"profile": prof, "host": str(hello.get("host", ""))[:80],
             "mt5_version": str(hello.get("mt5_version", ""))[:40], "agent_version": str(hello.get("version", ""))[:20],
             "histdata": bool(hello.get("histdata")), "clip": bool(hello.get("clip")),
-            "calendar": bool(hello.get("calendar"))}
+            "calendar": bool(hello.get("calendar")),
+            "ordres": [int(x) for x in hello.get("ordres") or [] if str(x).isdigit()]}     # comptes ouverts aux ordres à distance
     agent = _Agent(ws, asyncio.get_running_loop(), info)
     with _agents_lock:
         old = _agents.get(prof)

@@ -13,7 +13,8 @@ Règles, vérifiées à CHAQUE ordre :
    bas) EN COMPTANT LE SPREAD : perte déjà faite depuis minuit (Paris) + ce que coûteraient toutes les
    positions et ordres en attente s'ils touchaient leur SL + le nouveau trade (spread compris) ; bouton
    d'urgence « Tout fermer » = positions fermées + ordres en attente annulés.
-Aucun ordre depuis le desk en ligne (_appel).
+Le desk en ligne n'envoie jamais d'ordre lui-même (_appel). Ordres à distance (relais_ordres.py, démo seulement) : il
+transmet la demande à l'agent du PC, qui exécute CE fichier sur le PC, avec ses propres contrôles (agent/ordres_distance.py).
 
 mt5_source.py reste en lecture seule : les 4 fonctions d'ordre ne sont appelables que d'ici.
 Chaque ordre (accepté ou refusé) est noté dans la table « ordres » (desk.db).
@@ -74,6 +75,13 @@ def propfirm(info, compte_cfg=None):
 class Refus(Exception):
     """Ordre refusé (règle du desk ou réponse du broker) : message lisible pour l'écran."""
 
+
+class Incertain(Refus):
+    """Ordre peut-être passé : MT5 n'a pas confirmé. Ne JAMAIS le renvoyer sans vérifier."""
+
+
+GARDE_FOUS_DEMO = False          # agent (ordres à distance) : mêmes garde-fous que les prop firms sur la démo
+AVANT_ENVOI = None               # agent : (action, demande) -> dernier contrôle juste avant order_send (lève Refus)
 
 # garde-fous prop firm (accord de Tim ET Baptiste, 09/12/2026)
 RISQUE_MAX_PROP = 2.5            # % de la balance par trade
@@ -166,7 +174,7 @@ def statut(compte_cfg=None, debloque=False):
     pf = propfirm(info, compte_cfg)
     out["propfirm"] = pf
     regl = _reglages(compte_cfg)
-    out["regles_propfirm"] = bool(pf) and bool(regl.get("ordres_propfirm"))
+    out["regles_propfirm"] = (bool(pf) and bool(regl.get("ordres_propfirm"))) or (GARDE_FOUS_DEMO and not pf and mode == DEMO)
     out["risque_defaut_pct"] = regl.get("risque_defaut_pct")
     if out["regles_propfirm"]:
         out["risque_max_pct"] = RISQUE_MAX_PROP
@@ -499,16 +507,18 @@ def _envoyer(action, demande, statut_):
         _trace(f"order_check refusé : {chk} | demande={demande}")
         _journal(action, demande, chk, f"refusé (vérif) : {msg}", login)
         raise Refus(msg)
+    if AVANT_ENVOI is not None:
+        AVANT_ENVOI(action, demande)
     res = _d(_requete("order_send", demande))
     if res is None:
         err = _appel("last_error")
         _journal(action, demande, None, f"pas de réponse : {err}", login)
-        raise Refus(f"MT5 n'a pas répondu : {err}")
+        raise Incertain(f"MT5 n'a pas répondu : {err}")
     if res.get("retcode") not in OK:
         msg = _message(res)
         _trace(f"order_send refusé : {res} | demande={demande}")
         _journal(action, demande, res, f"refusé : {msg}", login)
-        raise Refus(msg)
+        raise (Incertain if res.get("retcode") == 10012 else Refus)(msg)       # 10012 = délai dépassé : peut-être passé
     _journal(action, demande, res, None, login)
     return {"ok": True, "ticket": res.get("order") or res.get("deal"), "prix": res.get("price"),
             "lots": res.get("volume"), "retcode": res.get("retcode")}

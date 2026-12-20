@@ -61,9 +61,9 @@ def _prix_extreme(s, o):
     return min(px) if achat else max(px)
 
 
-def verifier(charger_config):
-    """Une vérification de tous les ordres surveillés. Renvoie le nombre d'ordres encore surveillés."""
-    actives = list(ordres.surveillances_actives().values())
+def verifier(charger_config, compte=None):
+    """Une vérification de tous les ordres surveillés (ou de ceux de `compte`). Renvoie le nombre d'ordres surveillés."""
+    actives = [s for s in ordres.surveillances_actives().values() if compte is None or s["compte"] == compte]
     if not actives:
         return 0
     comptes = {c.get("nom"): c for c in charger_config().get("comptes") or []}

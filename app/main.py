@@ -21,6 +21,8 @@ if stockage.EN_LIGNE:                    # desk en ligne : faux module MetaTrade
     from . import distant
     distant.install()
 from . import acces, annonces, calculs, captures, fiche_bt, idees, import_v1, labo_v2, marche, mt5_source, note_ad, notifs, ordres, profil_prive, reactions, surveillance, synchro
+if stockage.EN_LIGNE:
+    from . import relais_ordres             # ordres à distance : demandes transmises à l'agent du PC (éteint par défaut)
 
 ICI = Path(__file__).resolve().parent
 RACINE = ICI.parent
@@ -28,7 +30,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-16 10:00"
+VERSION = "2026-12-20 19:30"
 
 
 @app.on_event("startup")
@@ -653,6 +655,13 @@ def etat(request: Request, compte: str = None):
         if stockage.EN_LIGNE:                    # desk en ligne : jamais d'ordre (lecture seule, MT5 via l'agent du PC)
             out.update(ordres_possibles=False, ordres=False,
                        raison_ordres="Desk en ligne : lecture seule. Les ordres se passent depuis le desk du PC (lancer.bat).")
+            if _a_distance(_compte(compte)):     # compte démo ouvert par l'agent du PC : c'est lui qui vérifie et exécute
+                out["ordres_distance"] = True
+                try:
+                    m = relais_ordres.lire("mode", {"jeton": request.cookies.get(acces.COOKIE_ORDRES)}, 10)
+                    out.update(ordres_possibles=True, ordres=bool(m["debloque"]), raison_ordres="")
+                except relais_ordres.Refus as e:
+                    out["raison_ordres"] = str(e)
         return out
     return mt5_source.etat()
 
@@ -2937,6 +2946,30 @@ def _reglages_compte(c):
     return {**profil_prive.REGLAGES_DEFAUT, **(profil_prive.reglages(pid).get(c.get("nom")) or {})}
 
 
+def _a_distance(c):
+    """Ce compte passe-t-il ses ordres par l'agent du PC ? (desk en ligne, activé sur Render ET sur le PC)"""
+    return stockage.EN_LIGNE and relais_ordres.permis(c)
+
+
+def _relayer(f):
+    """Refus = 400 (rien n'est passé) ; résultat inconnu = 504, la page demande alors /api/trading/commande (jamais de renvoi)."""
+    try:
+        return f()
+    except relais_ordres.Refus as e:
+        raise HTTPException(400, str(e))
+    except relais_ordres.Incertain as e:
+        raise HTTPException(504, str(e))
+
+
+def _commande(request, compte, action, args, local):
+    """Un ordre : exécuté ici (desk du PC, `local`) ou demandé à l'agent du PC (desk en ligne)."""
+    c = _compte(compte)
+    if _a_distance(c):
+        return _relayer(lambda: relais_ordres.commander(action, int(c["login"]), request.cookies.get(acces.COOKIE_ORDRES),
+                                                        args, request.headers.get("x-desk-cle")))
+    return _ordre(local, compte)
+
+
 def _debloque(request):
     return acces.ordres_debloques(request.cookies.get(acces.COOKIE_ORDRES))
 
@@ -2964,7 +2997,20 @@ def _ordre(fn, compte, *args, **kwargs):
 @app.get("/api/trading")
 def trading(request: Request, compte: str = None):
     """Statut (démo ? ordres permis ? Algo Trading ?), positions, ordres en attente, journal des ordres."""
+    c = _compte(compte)
+    if _a_distance(c):                           # journal et annulations auto : gardés sur le PC, par l'agent
+        d = _relayer(lambda: relais_ordres.lire("etat", {"login": int(c["login"]), "jeton": request.cookies.get(acces.COOKIE_ORDRES)}))
+        d["statut"]["risque_defaut_pct"] = _reglages_compte(c).get("risque_defaut_pct")
+        return d
     return _ordre(lambda c: ordres.etat(c, _debloque(request)), compte)
+
+
+@app.get("/api/trading/commande")
+def trading_commande(cle: str, abandonner: bool = False):
+    """Ordre à distance dont la réponse s'est perdue : où en est-il ? (fait | refusé | incertain | inconnu | abandonné)"""
+    if not (stockage.EN_LIGNE and relais_ordres.comptes()):
+        raise HTTPException(503, "Le PC ne répond pas")
+    return _relayer(lambda: relais_ordres.lire("suivi", {"cle": cle, "abandonner": abandonner}, 20))
 
 
 @app.get("/api/trading/calcul")
@@ -3023,39 +3069,45 @@ def trading_symbole(tv: str, compte: str = None):
 
 @app.post("/api/trading/ouvrir")
 def trading_ouvrir(request: Request, o: Ordre, compte: str = None):
-    return _ordre(lambda c: ordres.ouvrir(c, _debloque(request), o.symbole, o.sens, o.type, o.lots, o.risque_pct, o.risque,
-                                          o.prix, o.sl, o.tp, o.annul), compte)
+    return _commande(request, compte, "ouvrir", o.model_dump(),
+                     lambda c: ordres.ouvrir(c, _debloque(request), o.symbole, o.sens, o.type, o.lots, o.risque_pct, o.risque,
+                                             o.prix, o.sl, o.tp, o.annul))
 
 
 @app.post("/api/trading/{ticket}/annulation")
 def trading_annulation(request: Request, ticket: int, n: Niveau, compte: str = None):
     """Règle ou retire l'annulation auto d'un ordre stop en attente (prix qui touche le bas / haut de l'OB)."""
-    return _ordre(lambda c: ordres.annulation(c, _debloque(request), ticket, n.niveau), compte)
+    return _commande(request, compte, "annulation", {"ticket": ticket, "niveau": n.niveau},
+                     lambda c: ordres.annulation(c, _debloque(request), ticket, n.niveau))
 
 
 @app.post("/api/trading/{ticket}/modifier")
 def trading_modifier(request: Request, ticket: int, m: Modif, compte: str = None):
-    return _ordre(lambda c: ordres.modifier(c, _debloque(request), ticket, m.sl, m.tp, m.prix), compte)
+    return _commande(request, compte, "modifier", {"ticket": ticket, **m.model_dump()},
+                     lambda c: ordres.modifier(c, _debloque(request), ticket, m.sl, m.tp, m.prix))
 
 
 @app.post("/api/trading/{ticket}/break-even")
 def trading_be(request: Request, ticket: int, compte: str = None):
-    return _ordre(lambda c: ordres.break_even(c, _debloque(request), ticket), compte)
+    return _commande(request, compte, "break_even", {"ticket": ticket},
+                     lambda c: ordres.break_even(c, _debloque(request), ticket))
 
 
 @app.post("/api/trading/{ticket}/fermer")
 def trading_fermer(request: Request, ticket: int, f: Fermeture = None, compte: str = None):
-    return _ordre(lambda c: ordres.fermer(c, _debloque(request), ticket, f.lots if f else None), compte)
+    return _commande(request, compte, "fermer", {"ticket": ticket, "lots": f.lots if f else None},
+                     lambda c: ordres.fermer(c, _debloque(request), ticket, f.lots if f else None))
 
 
 @app.post("/api/trading/{ticket}/annuler")
 def trading_annuler(request: Request, ticket: int, compte: str = None):
-    return _ordre(lambda c: ordres.annuler(c, _debloque(request), ticket), compte)
+    return _commande(request, compte, "annuler", {"ticket": ticket},
+                     lambda c: ordres.annuler(c, _debloque(request), ticket))
 
 
 @app.post("/api/trading/fermer-tout")
 def trading_fermer_tout(request: Request, compte: str = None):
-    return _ordre(lambda c: ordres.fermer_tout(c, _debloque(request)), compte)
+    return _commande(request, compte, "fermer_tout", {}, lambda c: ordres.fermer_tout(c, _debloque(request)))
 
 
 # ---------------------------------------------------------------- lecture seule / code PIN (acces.py)
@@ -3067,6 +3119,8 @@ class Pin(BaseModel):
 @app.get("/api/ordres/mode")
 def ordres_mode(request: Request):
     ip = request.client.host if request.client else ""
+    if stockage.EN_LIGNE and relais_ordres.comptes():
+        return {**_relayer(lambda: relais_ordres.lire("mode", {"jeton": request.cookies.get(acces.COOKIE_ORDRES)}, 10)), "sur_le_pc": False}
     return {"pin_defini": acces.pin_defini(), "debloque": _debloque(request), "sur_le_pc": acces.local(ip)}
 
 
@@ -3087,12 +3141,16 @@ def ordres_pin(request: Request, p: Pin):
 @app.post("/api/ordres/deverrouiller")
 def ordres_deverrouiller(request: Request, p: Pin):
     ip = request.client.host if request.client else ""
-    try:
-        jeton = acces.deverrouiller(ip, p.pin)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
+    if stockage.EN_LIGNE and relais_ordres.comptes():        # PIN vérifié sur le PC ; rien n'est gardé ici
+        jeton = _relayer(lambda: relais_ordres.lire("pin", {"pin": p.pin}, 15))
+    else:
+        try:
+            jeton = acces.deverrouiller(ip, p.pin)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
     r = JSONResponse({"debloque": True, "heures": acces.DUREE_ORDRES // 3600})
-    r.set_cookie(acces.COOKIE_ORDRES, jeton, max_age=acces.DUREE_ORDRES, httponly=True, samesite="strict")
+    r.set_cookie(acces.COOKIE_ORDRES, jeton, max_age=acces.DUREE_ORDRES, httponly=True, samesite="strict",
+                 secure=stockage.EN_LIGNE)
     return r
 
 
