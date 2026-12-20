@@ -153,9 +153,12 @@ def timeline(pair, direction, stop, price, news, close, now=None, pip=None, nd=N
             survie = dict(conn.execute("SELECT key, value FROM meta").fetchall()).get("survie") if conn else None
         except Exception:
             survie = None
-        by_min = {}
+        by_min, nuit_w = {}, {}
         for n in news:
-            if is_night(n["dt"]) or n["dt"] > horizon:
+            if is_night(n["dt"]):                # news de nuit : sa mèche compte dans la décision de 22h (Tim 20/12)
+                nuit_w[(n["dt"], n["currency"], n["title"])] = _wick(conn, pair, n["currency"], n["title"], n.get("impact"))
+                continue
+            if n["dt"] > horizon:
                 continue
             by_min.setdefault(n["dt"], []).append((n, _wick(conn, pair, n["currency"], n["title"], n.get("impact"))))
     finally:
@@ -188,8 +191,17 @@ def timeline(pair, direction, stop, price, news, close, now=None, pip=None, nd=N
             continue
         in_night = [n for n in news if start < n["dt"] <= end]
         if in_night:
-            steps.append({"at": start.isoformat(timespec="minutes"), "kind": "night_news", "verdict": "fermer",
-                          "terminal": True,
+            # Tim 20/12 : tenir la nuit malgré la news SI le coussin couvre la pire mèche (rollover à 85 % ET chaque news).
+            # Une news jamais mesurée ou un rollover inconnu = pas de prix de bascule = fermer à 22h.
+            reqs = [marche.survive(pair, direction, cushion).get("req85")]
+            for n in in_night:
+                w = nuit_w.get((n["dt"], n["currency"], n["title"]))
+                reqs.append(w[side][0] if w else None)
+            req = None if any(r is None for r in reqs) else max(reqs)
+            pivot = round(stop + sign * req * pip, nd) if (req is not None and stop) else None
+            v = verdict_vs(pivot) if pivot is not None else "fermer"
+            steps.append({"at": start.isoformat(timespec="minutes"), "kind": "night_news", "verdict": v,
+                          "terminal": v != "tenir", "req_pips": req, "pivot": pivot,
                           "news": [{"currency": n["currency"], "title": n["title"], "impact": n.get("impact"),
                                     "event_at": n["dt"].isoformat(timespec="minutes")} for n in in_night]})
         else:
@@ -344,7 +356,8 @@ def plan_entree(sym, direction, entry, stop, close, now=None, amp=None, ouvertes
             else:
                 safe.append({"at": st["event_at"], "news": label, "req": st.get("req_pips")})
         elif st["kind"] in ("rollover", "night_news") and t_at.date() == day and st["verdict"] == "fermer":
-            why = ("news pendant la nuit" if st["kind"] == "night_news"
+            why = (("news pendant la nuit" + (f" (coussin requis {st['req_pips']:g} pips)" if st.get("req_pips") is not None
+                                              else " jamais mesurée : prudence")) if st["kind"] == "night_news"
                    else f"rollover trop dangereux pour ton SL (coussin requis {st.get('req_pips')} pips)")
             blocks.append((t_at - H, t_at, f"{why} : fermeture à {t_at:%Hh%M} au prix d'entrée"))
         elif st["kind"] == "forced" and t_at.date() == day:

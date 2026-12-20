@@ -388,7 +388,7 @@ def _position(cfg, p):
             dec[cle] = "passée"                       # la news est déjà sortie : fermer maintenant n'a plus de sens
             _maj(p, f"{quoi} : échéance manquée (PC coupé ou MT5 muet)", decisions=json.dumps(dec))
             continue
-        if s["verdict"] == "tenir" and (cal or s["kind"] != "rollover"):
+        if s["verdict"] == "tenir" and (cal or s["kind"] not in ("rollover", "night_news")):
             dec[cle] = "tenir"
             _maj(p, f"{quoi} : je tiens (prix au-delà de {s['pivot']:g})", decisions=json.dumps(dec))
             continue

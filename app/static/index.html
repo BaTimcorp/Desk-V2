@@ -1275,7 +1275,7 @@ html.modale{overflow:hidden}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-20 21:50";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-20 22:10";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2621,7 +2621,9 @@ function itEtape(s, dir, price, pip, dg) {
       niv += ` <span class="it-dim" title="${esc(t)}">· coussin ${nb(s.req_pips, 1)} pips${s.polluees ? " ⚠" : ""}</span>`;
     }
   } else if (s.kind === "night_news") {
-    quoi = `<b>News la nuit</b> ${une(s.news)}`; niv = `Ferme à ${s.at.slice(11, 13)}h`;
+    quoi = `<b>News la nuit</b> ${une(s.news)}`;
+    niv = s.pivot != null ? `Tiens si ${cmp} <b>${prix(s.pivot, dg)}</b> ${pips} <span class="it-dim">· coussin ${nb(s.req_pips, 1)} pips (news + rollover)</span>`
+      : `<span class="it-dim">news ou rollover jamais mesuré : ferme à ${s.at.slice(11, 13)}h</span>`;
   } else if (s.kind === "rollover") {
     quoi = `<b>Rollover ${s.at.slice(11, 13)}h</b>`;
     niv = s.pivot != null ? `Tiens si ${cmp} <b>${prix(s.pivot, dg)}</b> ${pips}` : '<span class="it-dim">pas de données rollover</span>';
