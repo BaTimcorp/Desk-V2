@@ -195,11 +195,11 @@ def construire(d, liste_annonces, compte_cfg, config, racine, profil, mt5=None, 
                       f"{'Buy' if s['sens'] == 'BUY' else 'Sell'} Stop {s['symbole']} annulé automatiquement",
                       f"Le prix ({s['prix_touche']}) a touché le {cote} de l'OB ({s['niveau']}) · {(s.get('fin_le') or '')[11:16]}"))
 
-    # 7. mercredi : triple swap -> clôture avant 21 h
-    if positions and paris.weekday() == 2 and paris.hour < 21:
-        out.append(_n("haut" if paris.hour >= 19 else "moyen", f"mercredi:{jour}",
-                      f"{len(positions)} position(s) ouverte(s) — clôture mercredi 21 h",
-                      "Triple swap cette nuit : clôture avant 21 h (heure de Paris)"))
+    # 7. mercredi : triple swap -> clôture avant 22 h (Tim 20/12/2026, avant : 21 h)
+    if positions and paris.weekday() == 2 and paris.hour < 22:
+        out.append(_n("haut" if paris.hour >= 20 else "moyen", f"mercredi:{jour}",
+                      f"{len(positions)} position(s) ouverte(s) — clôture mercredi 22 h",
+                      "Triple swap cette nuit : clôture avant 22 h (heure de Paris)"))
 
     # 8. trades à journaler (V1) : retiré à la demande de Tim (02/12), fonction _trades_a_journaler gardée
 

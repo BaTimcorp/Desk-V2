@@ -185,7 +185,7 @@ i = neuf(cal=nuit); declenche(); cours(1.104); heure(22, 0); passe(); verifie("n
 i = neuf(cal=nuit); declenche(); cours(1.104); MECHE["v"] = 200.0; heure(22, 0); passe(); verifie("news dans la nuit, mèche plus grande que le coussin : fermée à 22 h", not E["pos"], P(i))
 i = neuf(cal=nuit); declenche(); cours(1.104); NUIT["v"] = 200.0; heure(22, 0); passe(); verifie("news dans la nuit, rollover plus grand que le coussin : fermée", not E["pos"], P(i))
 i = neuf(cal=nuit); declenche(); cours(1.104); MECHE["v"] = None; heure(22, 0); passe(); verifie("news de nuit jamais mesurée : fermée", not E["pos"], P(i))
-i = neuf(jour=13); declenche(); cours(1.104); heure(20, 59, 13); passe(); a = bool(E["pos"]); heure(21, 0, 13); passe(); verifie("mercredi 21 h : fermée", a and not E["pos"], P(i))
+i = neuf(jour=13); declenche(); cours(1.104); heure(21, 59, 13); passe(); a = bool(E["pos"]); heure(22, 0, 13); passe(); verifie("mercredi : ouverte à 21h59, fermée à 22 h même avec un gros coussin", a and not E["pos"], P(i))
 i = neuf(jour=15); declenche(); cours(1.104); heure(22, 0, 15); passe(); verifie("vendredi 22 h : fermée", not E["pos"], P(i))
 i = neuf(); declenche(); E["pos"].clear(); passe(4); verifie("sortie au TP ou au SL : terminé", P(i)["etat"] == "fini", P(i))
 

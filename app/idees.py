@@ -13,7 +13,7 @@ Règles de gestion (V1, validées par Tim le 2026-09-29, mèches refaites sur le
     survie = meta « survie », côté short spread compris), sinon FERMER.
   - News de NUIT (clôture-7h) : FERMER à la clôture du soir, sans condition.
   - Nuit sans news : ROLLOVER → tenir si le prix est au-delà du prix de bascule à 85 % (`marche/rollover.db`).
-  - Coupes obligatoires : mercredi 21h (triple swap) et vendredi à la clôture (week-end).
+  - Coupes obligatoires : mercredi 22h (triple swap) et vendredi à la clôture (week-end).
 Bases V1 lues en LECTURE SEULE via une copie (marche.base), comme Danger news / Rollover.
 """
 import re
@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, time
 from . import annonces, coussin, marche, stockage
 
 NEWS_MARGIN_MIN = 10
-WED_CLOSE = time(21, 0)
+WED_CLOSE = time(22, 0)        # Tim 20/12/2026 : clôture du mercredi à 22h (avant : 21h)
 NIGHT_END = time(7, 0)
 COMMISSION_PIPS = 0.7          # comme la V1 (telegram_alerts.COMMISSION_PIPS)
 COST_MAX_SHARE = 0.15          # frais max = 15 % du SL (seuil de Tim, 2026-11-08)
@@ -87,7 +87,7 @@ def _forced_cut(now, close):
         d = datetime.combine(now.date() + timedelta(days=(wd - now.weekday()) % 7), t)
         if d <= now:
             d += timedelta(days=7)
-        cands.append((d, "mercredi 21h (triple swap)" if wd == 2 else f"vendredi {t.hour}h (week-end)"))
+        cands.append((d, f"mercredi {WED_CLOSE.hour}h (triple swap)" if wd == 2 else f"vendredi {t.hour}h (week-end)"))
     return min(cands)
 
 
@@ -276,7 +276,7 @@ def apercu(symbole, entree, stop, tp, risque, close, mt5_infos=None, lots=None, 
 # Repris tel quel de la V1 (main.py _entry_plan / _suivi_plan, telegram_alerts SELL_MIN_SL / SELL_SHIFT) :
 #   - heures : première entrée 7h, dernière 20h ; mer/ven pas de nouveau trade après 17h ; 12h30-13h30 = note ;
 #   - pas d'entrée 3 h avant une clôture forcée : news qui ferait fermer AU PRIX D'ENTRÉE, rollover trop dangereux,
-#     news dans la nuit, mercredi 21h / vendredi soir ;
+#     news dans la nuit, mercredi 22h / vendredi soir ;
 #   - news majeure (CPI, NFP, taux) : pas d'entrée 3 h avant, même si le SL tient ; 1 h après une news rouge : attendre ;
 #   - amplitude du jour ≥ 0,7 % : plus d'entrée de la journée ; une seule position par exposition (corrélée) ;
 #   - ventes : seulement les grosses (SL ≥ minimum de la paire), décalage du spread sur 5 paires ; frais ≤ 15 % du SL.

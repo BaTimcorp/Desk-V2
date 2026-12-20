@@ -7,7 +7,7 @@ setup confié par Tim sur 1 compte. Il n'a aucune règle à lui : mêmes calculs
 Ordre en attente : le plan dit NON (news, heure, amplitude, corrélation, nuit, frais) → ordre retiré ; le plan redit OUI →
   ordre remis au même prix, SL, TP, SI le prix n'a touché ni l'entrée, ni le SL, ni le TP entre-temps. Entrée touchée pendant
   l'absence → « à confirmer » (Tim dit OK). SL ou TP touché → setup fini.
-Position ouverte : à chaque échéance (10 min avant une news, clôture du soir, mercredi 21h, vendredi), UNE décision au prix de
+Position ouverte : à chaque échéance (10 min avant une news, clôture du soir, mercredi 22h, vendredi), UNE décision au prix de
   bascule : tenir ou fermer. Aucune mesure = fermer. Le bot ne déplace jamais le SL ni le TP.
 
 États : attente → envoi → place → position → fini ; a_confirmer. « envoi » est écrit AVANT l'appel à MT5 : après une coupure
