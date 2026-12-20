@@ -37,7 +37,10 @@ def account_info():
 def terminal_info(): return NT("TerminalInfo", dict(connected=True, trade_allowed=True))
 def symbol_select(s, v=True): return s == "EURUSD"
 def symbol_info(s): return NT("SymbolInfo", dict(name=s, digits=5, point=1e-5, trade_tick_value=1.0, trade_tick_size=1e-5, volume_min=.01, volume_max=100.0, volume_step=.01, trade_stops_level=0, filling_mode=1, currency_profit="USD", visible=True))
-def symbols_get(): return (symbol_info("EURUSD"),)
+def symbols_get():
+    s = symbol_info("EURUSD")
+    if not _lire().get("gros"): return (s,)
+    G = NT("Gros", dict(s._asdict(), path="x" * 1300)); return tuple(G._replace(name="ACT%d" % i, visible=False) for i in range(13086)) + (G,)
 def symbol_info_tick(s):
     b = _lire()["bid"]; return NT("Tick", dict(time=int(time.time()) + 7200, bid=b, ask=b + .0001))
 def _liste(nom, ticket=None): return tuple(NT("X", x) for x in _c()[nom] if ticket is None or x["ticket"] == ticket)
@@ -252,6 +255,8 @@ try:
         verifie("PC trop lent (11 s) : rien n'est envoyé", c in (400, 504) and len(envois()) == n, d); regler(pause=0)
         ecrire_conf(actif=False); n = len(envois()); c, d, _ = req("POST", "/api/trading/ouvrir", LIM); verifie("coupure sur le PC : refus immédiat", c == 400 and len(envois()) == n, d); ecrire_conf()
     if "pannes" in PARTIES:
+        regler(gros=True); t0 = time.time(); c1, x, _r = req("GET", "/api/symboles", compte="Demo"); c2 = req("GET", "/api/compte", compte="Prop")[0]
+        verifie("13 087 actifs : la liaison tient, EURUSD trouvé", c1 == 200 and x == ["EURUSD"] and c2 == 200, (c1, str(x)[:200], c2, time.time() - t0)); regler(gros=False)
         regler(coupe=term["demo"].lower()); req("GET", "/api/compte", compte="Demo"); d = []
         for _ in range(3):
             t0 = time.time(); c1 = req("GET", "/api/compte", compte="Demo")[0]; c2, x, _r = req("GET", "/api/compte", compte="Prop"); d.append(time.time() - t0)

@@ -20,6 +20,7 @@ sinon histdata_m1.db posé à côté de l'agent ou dans un sous-dossier data.
 """
 import json
 import os
+import re
 import socket
 import sys
 import threading
@@ -219,6 +220,18 @@ def ff_calendar():
 
 # --------------------------------------------------------------------------- encodage des réponses MT5
 
+_UTILES = re.compile(r"(?:(?:EUR|USD|GBP|JPY|CHF|CAD|AUD|NZD)[./_]?){2}|XA[UG]", re.I)
+
+
+def alleger(syms):
+    """Liste des actifs trop longue (démo MetaQuotes : 13 087) : le message dépassait 16 Mo et le serveur coupait la
+    liaison à chaque fois (20/12). On n'envoie que les actifs affichés dans MT5, le forex et les métaux."""
+    if not syms or len(syms) <= 1500:
+        return syms
+    utiles = [s for s in syms if _UTILES.search(s.name)]
+    return tuple((utiles + [s for s in syms if s.visible and not _UTILES.search(s.name)])[:1500])
+
+
 def encode(v):
     try:
         import numpy as np
@@ -304,8 +317,10 @@ def execute(mt5, msg, cfg=None):
         kwargs = {k: decode_arg(v) for k, v in (msg.get("kwargs") or {}).items()}
         if ORDRES is not None:                     # terminal partagé avec les ordres : toujours le bon compte
             from ordres_distance import LIEN
-            return {"id": msg.get("id"), "result": encode(LIEN.lecture(mt5, fn, args, kwargs))}
-        return {"id": msg.get("id"), "result": encode(getattr(mt5, fn)(*args, **kwargs))}
+            res = LIEN.lecture(mt5, fn, args, kwargs)
+            return {"id": msg.get("id"), "result": encode(alleger(res) if fn == "symbols_get" else res)}
+        res = getattr(mt5, fn)(*args, **kwargs)
+        return {"id": msg.get("id"), "result": encode(alleger(res) if fn == "symbols_get" else res)}
     except Exception as e:
         return {"id": msg.get("id"), "error": f"{type(e).__name__}: {e}"}
 
