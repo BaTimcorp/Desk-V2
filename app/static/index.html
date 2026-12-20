@@ -37,6 +37,17 @@ aside nav a.on{background:linear-gradient(90deg,rgba(59,130,246,.25),rgba(139,92
 .acct b{color:var(--tx);font-size:13.5px;display:flex;align-items:center}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;background:var(--t3)}
 .dot.ok{background:var(--up);box-shadow:0 0 10px var(--up)} .dot.ko{background:var(--dn);box-shadow:0 0 10px var(--dn)}
+/* couleurs des encadrés du dashboard (Tim 20/12) : une teinte sobre par zone */
+.zone{--zc:255,255,255;border-color:rgba(var(--zc),.28);
+  background:linear-gradient(180deg,rgba(var(--zc),.10),rgba(var(--zc),.02) 120px),var(--verre)}
+.zone .hd h2{color:rgb(var(--zc));display:flex;align-items:center;gap:8px}
+.zone .hd h2::before{content:"";width:8px;height:8px;border-radius:3px;background:rgb(var(--zc));box-shadow:0 0 10px rgba(var(--zc),.7)}
+.zone-entrer{--zc:56,189,248} .zone-notif{--zc:192,132,252} .zone-flux{--zc:251,146,60}
+.lancer{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:10px;cursor:pointer;font:inherit;font-size:12.5px;font-weight:700;
+  color:#fff;background:rgba(var(--zc),.22);border:1px solid rgba(var(--zc),.55)}
+.lancer:hover{background:rgba(var(--zc),.35)}
+.flux-pied{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+.flux-pied .info{font-size:12px;color:var(--t3)}
 .flux svg{width:100%;height:auto;display:block}
 .flux .n rect{fill:rgba(255,255,255,.04);stroke:rgba(255,255,255,.12)}
 .flux .n.ok rect{stroke:rgba(52,211,153,.55)} .flux .n.ko rect{stroke:rgba(251,113,133,.8);fill:rgba(251,113,133,.08)}
@@ -844,18 +855,19 @@ html.modale{overflow:hidden}
   <div class="glass live" aria-label="Flux d'informations du desk" style="display:none"><span class="live-tag"><i></i>LIVE</span><div class="live-fen"><div class="live-marq" id="live"></div></div></div>
   <div class="dash-haut">
   <div class="dash-cote">
-  <div class="glass panel">
+  <div class="glass panel zone zone-notif">
     <div class="hd"><h2>Notifications</h2><span class="info" id="notif-info"></span></div>
     <div id="notifs"></div>
     <div id="acc-sem"></div>
   </div>
-  <div class="glass panel">
+  <div class="glass panel zone zone-flux">
     <div class="hd"><h2>Flux de données</h2><span class="info" id="flux-info">vert = ça passe · rouge = ça coupe ici</span></div>
     <div id="flux" class="flux"><div class="dim">Chargement…</div></div>
+    <div class="flux-pied"><a class="lancer" id="flux-lancer" href="deskv2://lancer" title="Ouvre les MT5 et l'agent de TON profil sur ce PC (installé une fois par PC : outils/installer_bouton_lancer.ps1)">▶ Tout lancer sur ce PC</a><span class="info" id="flux-lancer-info"></span></div>
   </div>
   </div>
   <div class="dash-cote">
-    <div class="glass panel"><div class="hd"><h2>Puis-je entrer ?</h2></div><div id="pa"><div class="dim">Chargement…</div></div><div id="pa-plus"></div></div>
+    <div class="glass panel zone zone-entrer"><div class="hd"><h2>Puis-je entrer ?</h2></div><div id="pa"><div class="dim">Chargement…</div></div><div id="pa-plus"></div></div>
     <div class="glass panel"><div class="hd"><h2>Mes comptes</h2><a class="mini" href="#comptes">Voir mes comptes</a></div><div id="mcm"><div class="dim">Chargement…</div></div></div>
   </div>
   </div>
@@ -1498,6 +1510,17 @@ async function majFlux() {
   const coupes = N.filter(n => !n.ok).map(n => n.titre);
   $("#flux-info").textContent = coupes.length ? "coupé : " + coupes.join(", ") : "tout passe";
 }
+// Bouton « Tout lancer sur ce PC » (Tim 20/12) : lien deskv2:// ouvert par Windows → Desk V2.ps1 (MT5 + agent).
+// La page ne peut pas lancer de programme elle-même : il faut que le lien deskv2:// soit installé sur le PC.
+// Le lien porte le profil (deskv2://lancer/tim) : chaque PC lance le lanceur déclaré pour CE profil (Tim 20/12).
+$("#flux-lancer").addEventListener("click", e => {
+  const pr = PROFIL || (PROFILS[0] || {}).id || "";
+  if (!pr) { e.preventDefault(); $("#flux-lancer-info").textContent = "Choisis d'abord ton profil"; return; }
+  e.currentTarget.href = "deskv2://lancer/" + encodeURIComponent(pr);
+  $("#flux-lancer-info").textContent = "Lancement… les flux passent au vert d'ici ~1 min";
+  [30, 50, 75, 100].forEach(t => setTimeout(() => { FLUX_SIG = ""; majFlux(); }, t * 1000));
+  setTimeout(() => { $("#flux-lancer-info").textContent = ""; }, 100000);
+});
 // Journal : boutons pour choisir le compte étudié (remplace le menu du bas)
 // « Tous les comptes » (Tim 05/12) : seulement dans le Journal, les autres onglets gardent le compte choisi
 let JTOUS = (() => { try { return localStorage.getItem("jTous") === "1"; } catch { return false; } })();
