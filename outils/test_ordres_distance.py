@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 """Test de bout en bout des ordres à distance : vrai serveur en ligne + vrai agent + FAUX MT5 (aucun compte touché).
-Usage : python outils/test_ordres_distance.py   (il faut fastapi, uvicorn, httpx, numpy, websockets ; PAS MetaTrader5)"""
+Usage : python outils/test_ordres_distance.py [ordres | pannes | bot | page]   (rien = tout ; les 3 parties peuvent tourner en même temps ;
+il faut fastapi, uvicorn, httpx, numpy, websockets ; PAS MetaTrader5)"""
 import hashlib, hmac, json, os, socket, subprocess, sys, tempfile, time, uuid
 from pathlib import Path
 
 import httpx
 
+PARTIES = sys.argv[1:] or ["ordres", "pannes", "bot"]
 RACINE = Path(__file__).resolve().parent.parent
 T = Path(tempfile.mkdtemp(prefix="desk_test_"))
 DEMO, PROP = 111, 222
@@ -43,7 +45,7 @@ def orders_get(ticket=None, **k): return _liste("ordres", ticket)
 def history_deals_get(*a, **k): return ()
 def history_orders_get(*a, **k): return ()
 def copy_rates_from_pos(*a): return None
-def copy_rates_range(*a): return None
+def copy_rates_range(*a): return ()
 def order_calc_margin(*a): return 1.0
 def order_check(d): return NT("Check", dict(retcode=0, comment="Done"))
 def order_send(d):
@@ -117,11 +119,17 @@ conf = A / "ordres_distance.json"
 
 
 def ecrire_conf(actif=True, comptes=("demo", "prop")):
-    conf.write_text(json.dumps({"actif": actif, "comptes": [{"nom": n, "login": {"demo": DEMO, "prop": PROP}[n], "terminal": term[n]} for n in comptes]}), encoding="utf-8")
+    conf.write_text(json.dumps({"actif": actif, "marche": str(T / "marche"), "comptes": [{"nom": n, "login": {"demo": DEMO, "prop": PROP}[n], "terminal": term[n]} for n in comptes]}), encoding="utf-8")
 
 
+(T / "marche").mkdir()
+for n in ("news_hold", "rollover"):
+    (T / "marche" / f"{n}.db").write_text("")
+plan = T / "plan.json"; plan.write_text('"ok"')      # le bot : vrai branchement, mais c'est le test qui dit OUI ou NON (règles : test_bot.py)
 ecrire_conf()
-(A / "lance.py").write_text(f"import desk_agent as d\nd.news_auto=d.ensure_candles=lambda c:None\nd.auto_import=lambda c,i:None\nd.relay({{'url':{URL!r},'token':'jeton-test'}})\n", encoding="utf-8")
+(A / "lance.py").write_text(f"import json, os, time\nos.environ['DESKV2_DATA'] = os.path.join(os.environ['USERPROFILE'], '.deskv2', 'ordres_distance')\n"
+    f"from app import annonces, idees\nannonces._cache.update(t=time.time() + 9e8, lu=time.time(), data=[{{'t': 0, 'devise': 'USD', 'titre': 'x', 'impact': 'faible'}}])\n"
+    f"idees.verdict_plan = lambda *a, **k: {{'status': json.load(open({str(plan)!r})), 'bad': ['news du test'], 'unknown': [], 'info': []}}\nimport desk_agent as d\nd.news_auto=d.ensure_candles=lambda c:None\nd.auto_import=lambda c,i:None\nd.relay({{'url':{URL!r},'token':'jeton-test'}})\n", encoding="utf-8")
 env_pc = {**base, "USERPROFILE": str(T / "pc"), "HOME": str(T / "pc"), "PYTHONPATH": str(T / "faux"), "FAUX_MT5": str(etat_mt5)}
 subprocess.run([sys.executable, "-c", "from app import acces; acces.definir_pin('4826','4826')"], cwd=A, env=env_pc, check=True)
 journal = {}
@@ -191,57 +199,84 @@ try:
     verifie("le serveur démarre", attendre(lambda: httpx.get(URL + "/healthz", timeout=2).status_code == 200), (T / "serveur.log").read_text(encoding="utf-8")[-800:])
     ag = lancer_agent()
     verifie("l'agent se branche, la démo accepte les ordres", attendre(branche), (T / "agent.log").read_text(encoding="utf-8")[-800:])
-    print("Verrous")
-    c, d, _ = req("POST", "/api/trading/ouvrir", LIM); verifie("sans PIN : refusé", c == 400 and "PIN" in d["detail"], d)
-    verifie("mauvais PIN : refusé", "faux" in str(pin("1111")))
-    b = pin(); verifie("bon PIN : cookie sécurisé", "Secure" in b and "HttpOnly" in b, b)
-    c, d, _ = req("POST", "/api/trading/ouvrir", LIM, cookie="9999999999.abc"); verifie("jeton inventé : refusé", c == 400, d)
-    c, d, _ = req("POST", "/api/trading/ouvrir", LIM, compte="Prop"); verifie("compte prop firm : refusé, même listé sur le PC", c == 400, d)
-    c, d, _ = req("POST", "/api/trading/ouvrir", {**LIM, "sl": None}); verifie("sans stop : refusé", c == 400 and "stop" in d["detail"], d)
-    c, d, _ = req("POST", "/api/trading/ouvrir", {**LIM, "lots": 1}); verifie("risque 5 % : refusé", c == 400 and "risque max" in d["detail"], d)
-    c, d, _ = req("POST", "/api/trading/ouvrir", {**LIM, "sl": float("nan")}); verifie("stop « NaN » : refusé", c in (400, 422), d)
-    verifie("rien n'est parti chez le broker", not envois(), envois())
-    print("Ordres")
-    k = neuve(); c, d, _ = req("POST", "/api/trading/ouvrir", LIM, cle=k); t1 = d.get("ticket")
-    verifie("ordre limite placé sur la démo", c == 200 and envois()[-1]["vers"] == DEMO, d)
-    c, d, _ = req("POST", "/api/trading/ouvrir", LIM, cle=k); verifie("même clé renvoyée : même ticket, un seul envoi", d.get("ticket") == t1 and len(envois()) == 1, d)
-    c, d, _ = req("POST", "/api/trading/ouvrir", {**LIM, "lots": .2}, cle=k); verifie("même clé, autre ordre : refusé", c == 400, d)
-    verifie("la lecture suivante voit toujours le bon compte", all(req("GET", "/api/compte", compte=n)[1]["login"] == l for _ in range(5) for n, l in (("Prop", PROP), ("Demo", DEMO)) if req("GET", "/api/trading", compte="Demo")[0] == 200))
-    c, d, _ = req("POST", "/api/trading/ouvrir", {**LIM, "type": "marche", "prix": None, "sl": 1.095, "tp": 1.11}); pos = d.get("ticket"); verifie("ordre au marché exécuté", c == 200, d)
-    c, d, _ = req("POST", f"/api/trading/{pos}/modifier", {"sl": 1.096, "tp": 1.12}); verifie("stop modifié", c == 200 and compte_mt5("demo")["positions"][0]["sl"] == 1.096, d)
-    k = neuve(); [req("POST", f"/api/trading/{pos}/fermer", {"lots": .05}, cle=k) for _ in range(2)]
-    verifie("moitié fermée une seule fois malgré 2 demandes", compte_mt5("demo")["positions"][0]["volume"] == .05)
-    for i in range(3):
-        req("POST", "/api/trading/ouvrir", {**LIM, "sl": 1.0655}); time.sleep(.02)
-    c, d, _ = req("POST", "/api/trading/ouvrir", {**LIM, "sl": 1.0655}); verifie("perte du jour > 5 % : refusé", c == 400 and "perte du jour" in d["detail"], d)
-    c, d, _ = req("POST", "/api/trading/fermer-tout", {}); verifie("urgence : tout fermé, tout annulé", c == 200 and not compte_mt5("demo")["positions"] + compte_mt5("demo")["ordres"], d)
-    print("Annulation auto")
-    c, d, _ = req("POST", "/api/trading/ouvrir", {**LIM, "type": "stop", "prix": 1.105, "sl": 1.1, "tp": 1.12, "annul": 1.098}); verifie("ordre stop posé", c == 200, d)
-    time.sleep(4); verifie("pas touché : gardé", len(compte_mt5("demo")["ordres"]) == 1)
-    srv.kill(); srv.wait(); regler(bid=1.0979)
-    verifie("touché, desk en ligne coupé : annulé quand même", attendre(lambda: not compte_mt5("demo")["ordres"], 10)); regler(bid=1.1)
-    srv = lancer_serveur(); attendre(branche, 60)
-    print("Pannes")
-    regler(panne="perdue"); n = len(envois()); c, d, _ = req("POST", "/api/trading/ouvrir", LIM)
-    verifie("MT5 ne confirme pas mais l'ordre est passé : retrouvé, pas renvoyé", c == 200 and d.get("retrouve") and len(envois()) == n + 1, d)
-    regler(panne="rien"); n = len(envois()); k = neuve(); c, d, _ = req("POST", "/api/trading/ouvrir", LIM, cle=k)
-    verifie("MT5 ne confirme pas et rien trouvé : « inconnu », pas renvoyé", c == 504 and len(envois()) == n + 1, d)
-    regler(panne=None); req("POST", "/api/trading/ouvrir", LIM, cle=k); verifie("… même si on insiste avec la même clé", len(envois()) == n + 1)
-    regler(panne="mort"); n = len(envois()); k = neuve(); c, d, _ = req("POST", "/api/trading/ouvrir", LIM, cle=k); verifie("agent tué pendant l'ordre : « inconnu »", c == 504, d)
-    regler(panne=None); ag.wait(); ag = lancer_agent(); attendre(branche)
-    d = suivi(k)
-    verifie("au retour de l'agent, l'ordre est retrouvé", d.get("etat") == "fait" and len(envois()) == n + 1, d)
-    c, d, _ = req("POST", "/api/trading/ouvrir", LIM); verifie("agent relancé : PIN redemandé", c == 400 and "PIN" in d["detail"], d); pin()
-    k = neuve()
-    verifie("demande jamais arrivée : abandonnée", suivi(k)["etat"] == "inconnu" and suivi(k, abandonner=True)["etat"] == "abandonné")
-    n = len(envois()); c, d, _ = req("POST", "/api/trading/ouvrir", LIM, cle=k); verifie("… et refusée si elle arrive plus tard", c == 400 and len(envois()) == n, d)
-    req("GET", "/api/compte", compte="Prop"); regler(pause=11); n = len(envois()); c, d, _ = req("POST", "/api/trading/ouvrir", LIM)
-    verifie("PC trop lent (11 s) : rien n'est envoyé", c in (400, 504) and len(envois()) == n, d); regler(pause=0)
-    ecrire_conf(actif=False); n = len(envois()); c, d, _ = req("POST", "/api/trading/ouvrir", LIM); verifie("coupure sur le PC : refus immédiat", c == 400 and len(envois()) == n, d); ecrire_conf()
+    if "ordres" in PARTIES:
+        print("Verrous")
+        c, d, _ = req("POST", "/api/trading/ouvrir", LIM); verifie("sans PIN : refusé", c == 400 and "PIN" in d["detail"], d)
+        verifie("mauvais PIN : refusé", "faux" in str(pin("1111")))
+        b = pin(); verifie("bon PIN : cookie sécurisé", "Secure" in b and "HttpOnly" in b, b)
+        c, d, _ = req("POST", "/api/trading/ouvrir", LIM, cookie="9999999999.abc"); verifie("jeton inventé : refusé", c == 400, d)
+        c, d, _ = req("POST", "/api/trading/ouvrir", LIM, compte="Prop"); verifie("compte prop firm : refusé, même listé sur le PC", c == 400, d)
+        c, d, _ = req("POST", "/api/trading/ouvrir", {**LIM, "sl": None}); verifie("sans stop : refusé", c == 400 and "stop" in d["detail"], d)
+        c, d, _ = req("POST", "/api/trading/ouvrir", {**LIM, "lots": 1}); verifie("risque 5 % : refusé", c == 400 and "risque max" in d["detail"], d)
+        c, d, _ = req("POST", "/api/trading/ouvrir", {**LIM, "sl": float("nan")}); verifie("stop « NaN » : refusé", c in (400, 422), d)
+        verifie("rien n'est parti chez le broker", not envois(), envois())
+        print("Ordres")
+        k = neuve(); c, d, _ = req("POST", "/api/trading/ouvrir", LIM, cle=k); t1 = d.get("ticket")
+        verifie("ordre limite placé sur la démo", c == 200 and envois()[-1]["vers"] == DEMO, d)
+        c, d, _ = req("POST", "/api/trading/ouvrir", LIM, cle=k); verifie("même clé renvoyée : même ticket, un seul envoi", d.get("ticket") == t1 and len(envois()) == 1, d)
+        c, d, _ = req("POST", "/api/trading/ouvrir", {**LIM, "lots": .2}, cle=k); verifie("même clé, autre ordre : refusé", c == 400, d)
+        verifie("la lecture suivante voit toujours le bon compte", all(req("GET", "/api/compte", compte=n)[1]["login"] == l for _ in range(5) for n, l in (("Prop", PROP), ("Demo", DEMO)) if req("GET", "/api/trading", compte="Demo")[0] == 200))
+        c, d, _ = req("POST", "/api/trading/ouvrir", {**LIM, "type": "marche", "prix": None, "sl": 1.095, "tp": 1.11}); pos = d.get("ticket"); verifie("ordre au marché exécuté", c == 200, d)
+        c, d, _ = req("POST", f"/api/trading/{pos}/modifier", {"sl": 1.096, "tp": 1.12}); verifie("stop modifié", c == 200 and compte_mt5("demo")["positions"][0]["sl"] == 1.096, d)
+        k = neuve(); [req("POST", f"/api/trading/{pos}/fermer", {"lots": .05}, cle=k) for _ in range(2)]
+        verifie("moitié fermée une seule fois malgré 2 demandes", compte_mt5("demo")["positions"][0]["volume"] == .05)
+        for i in range(3):
+            req("POST", "/api/trading/ouvrir", {**LIM, "sl": 1.0655}); time.sleep(.02)
+        c, d, _ = req("POST", "/api/trading/ouvrir", {**LIM, "sl": 1.0655}); verifie("perte du jour > 5 % : refusé", c == 400 and "perte du jour" in d["detail"], d)
+        c, d, _ = req("POST", "/api/trading/fermer-tout", {}); verifie("urgence : tout fermé, tout annulé", c == 200 and not compte_mt5("demo")["positions"] + compte_mt5("demo")["ordres"], d)
+        print("Annulation auto")
+        c, d, _ = req("POST", "/api/trading/ouvrir", {**LIM, "type": "stop", "prix": 1.105, "sl": 1.1, "tp": 1.12, "annul": 1.098}); verifie("ordre stop posé", c == 200, d)
+        time.sleep(4); verifie("pas touché : gardé", len(compte_mt5("demo")["ordres"]) == 1)
+        srv.kill(); srv.wait(); regler(bid=1.0979)
+        verifie("touché, desk en ligne coupé : annulé quand même", attendre(lambda: not compte_mt5("demo")["ordres"], 10)); regler(bid=1.1)
+        srv = lancer_serveur(); attendre(branche, 60)
+    if "ordres" not in PARTIES:
+        pin()
+    if "pannes" in PARTIES:
+        print("Pannes")
+        regler(panne="perdue"); n = len(envois()); c, d, _ = req("POST", "/api/trading/ouvrir", LIM)
+        verifie("MT5 ne confirme pas mais l'ordre est passé : retrouvé, pas renvoyé", c == 200 and d.get("retrouve") and len(envois()) == n + 1, d)
+        regler(panne="rien"); n = len(envois()); k = neuve(); c, d, _ = req("POST", "/api/trading/ouvrir", LIM, cle=k)
+        verifie("MT5 ne confirme pas et rien trouvé : « inconnu », pas renvoyé", c == 504 and len(envois()) == n + 1, d)
+        regler(panne=None); req("POST", "/api/trading/ouvrir", LIM, cle=k); verifie("… même si on insiste avec la même clé", len(envois()) == n + 1)
+        regler(panne="mort"); n = len(envois()); k = neuve(); c, d, _ = req("POST", "/api/trading/ouvrir", LIM, cle=k); verifie("agent tué pendant l'ordre : « inconnu »", c == 504, d)
+        regler(panne=None); ag.wait(); ag = lancer_agent(); attendre(branche)
+        d = suivi(k)
+        verifie("au retour de l'agent, l'ordre est retrouvé", d.get("etat") == "fait" and len(envois()) == n + 1, d)
+        c, d, _ = req("POST", "/api/trading/ouvrir", LIM); verifie("agent relancé : PIN redemandé", c == 400 and "PIN" in d["detail"], d); pin()
+        k = neuve()
+        verifie("demande jamais arrivée : abandonnée", suivi(k)["etat"] == "inconnu" and suivi(k, abandonner=True)["etat"] == "abandonné")
+        n = len(envois()); c, d, _ = req("POST", "/api/trading/ouvrir", LIM, cle=k); verifie("… et refusée si elle arrive plus tard", c == 400 and len(envois()) == n, d)
+        req("GET", "/api/compte", compte="Prop"); regler(pause=11); n = len(envois()); c, d, _ = req("POST", "/api/trading/ouvrir", LIM)
+        verifie("PC trop lent (11 s) : rien n'est envoyé", c in (400, 504) and len(envois()) == n, d); regler(pause=0)
+        ecrire_conf(actif=False); n = len(envois()); c, d, _ = req("POST", "/api/trading/ouvrir", LIM); verifie("coupure sur le PC : refus immédiat", c == 400 and len(envois()) == n, d); ecrire_conf()
+    if "bot" in PARTIES:
+        print("Bot")
+        S = {"symbole": "EURUSD", "sens": "BUY", "type": "limite", "prix": 1.09, "sl": 1.085, "tp": 1.11, "risque_pct": 1}
+        plans = lambda: req("GET", "/api/trading/bot")[1]["plans"]
+        c, d, _ = req("POST", "/api/trading/bot/armer", S, cookie="faux"); verifie("sans PIN : refusé", c == 400 and "PIN" in d["detail"], d)
+        c, d, _ = req("POST", "/api/trading/bot/armer", S, compte="Prop"); verifie("prop firm : refusée", c == 400, d)
+        c, d, _ = req("GET", "/api/trading/bot/preparer", symbole="EURUSD", sens="BUY"); verifie("comptes et risque proposés", {x["nom"]: x.get("symbole") for x in d["comptes"]}.get("Demo") == "EURUSD" and d["comptes"][0]["risque_pct"] > 0, d)
+        n = len(envois()); k = neuve(); c, d, _ = req("POST", "/api/trading/bot/armer", S, cle=k); pid = d.get("id")
+        verifie("confié : ordre posé sur la démo", c == 200 and d["etat"] == "place" and len(envois()) == n + 1 and envois()[-1]["vers"] == DEMO, d)
+        c, d, _ = req("POST", "/api/trading/bot/armer", S, cle=k); verifie("même clic reçu 2 fois : un seul ordre", d.get("id") == pid and len(envois()) == n + 1, d)
+        srv.kill(); srv.wait(); plan.write_text('"bad"'); verifie("desk en ligne coupé, le plan dit NON : le bot retire l'ordre", attendre(lambda: not compte_mt5("demo")["ordres"], 25))
+        ag.kill(); ag.wait(); plan.write_text('"ok"'); srv = lancer_serveur(); ag = lancer_agent()
+        verifie("PC redémarré, sans PIN : le bot repose l'ordre", attendre(lambda: compte_mt5("demo")["ordres"], 60), (T / "agent.log").read_text(encoding="utf-8")[-600:])
+        attendre(branche, 60); p = plans()[0]; verifie("le desk montre l'histoire", p["etat"] == "place" and len(p["histoire"]) == 4, p)
+        pin(); c, d, _ = req("POST", f"/api/trading/bot/{pid}/arreter", {}); verifie("abandonné depuis le desk : ordre retiré", c == 200 and not compte_mt5("demo")["ordres"], d)
+        req("POST", "/api/trading/bot/armer", S); req("POST", "/api/trading/fermer-tout", {}); n = len(envois()); time.sleep(12)
+        verifie("bouton d'urgence : le bot ne repose rien", plans()[0]["etat"] == "fini" and len(envois()) == n, plans()[0])
     verifie("aucun ordre n'a jamais visé la prop firm", all(x["vers"] == DEMO for x in envois()))
     srv.kill(); srv.wait(); srv = lancer_serveur(distance=""); attendre(lambda: httpx.get(URL + "/healthz", timeout=2).status_code == 200)
     attendre(lambda: req("GET", "/api/compte")[0] == 200, 60); n = len(envois()); c, d, _ = req("POST", "/api/trading/ouvrir", LIM)
     verifie("réglage du serveur éteint : lecture seule comme aujourd'hui", c == 400 and not branche() and len(envois()) == n, d)
+    if "page" in PARTIES:                            # pour regarder la page : reste ouvert tant que le fichier « ouvert » existe (15 min max)
+        srv.kill(); srv.wait(); srv = lancer_serveur(); (T / "ouvert").write_text("")
+        print(f"PAGE {URL}  cookie desk_acces={acces_ok}  arrêt : supprimer {T / 'ouvert'}", flush=True)
+        fin = time.time() + 900
+        while (T / "ouvert").exists() and time.time() < fin:
+            time.sleep(1)
 finally:
     for p in (srv, ag):
         if p and p.poll() is None:

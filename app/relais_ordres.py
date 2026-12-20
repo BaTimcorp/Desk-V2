@@ -2,8 +2,8 @@
 """Desk en ligne → agent du PC : transmet les DEMANDES d'ordre (Tim 20/12/2026, étape 1 : démo).
 
 Aucun ordre MT5 n'est passé ici : l'agent (agent/ordres_distance.py) revérifie tout sur le PC et exécute.
-Éteint par défaut. Pour l'allumer il faut LES DEUX : DESK_ORDRES_DISTANCE=1 sur Render (après l'accord écrit de Tim ET
-Baptiste) et ordres_distance.json "actif": true sur le PC, qui donne la liste des comptes.
+Éteint par défaut. Pour l'allumer il faut LES DEUX : DESK_ORDRES_DISTANCE=1 sur Render (accord de Tim, et de Baptiste
+selon Tim, 20/12/2026 : démo) et ordres_distance.json "actif": true sur le PC, qui donne la liste des comptes.
 Jamais de renvoi automatique : si la réponse se perd, la page demande où en est la demande (`suivi`, même clé)."""
 import os
 import time
@@ -45,7 +45,7 @@ def _appeler(action, params, delai):
 
 
 def lire(action, params=None, delai=30):
-    """Demande sans ordre : etat, mode, pin, suivi."""
+    """Demande sans ordre : etat, mode, pin, suivi, bot."""
     try:
         return _appeler(action, params or {}, delai)
     except distant.AgentOffline as e:

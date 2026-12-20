@@ -751,11 +751,21 @@ html.modale{overflow:hidden}
 .tr-plan .w{display:inline-block;padding:2px 8px;margin:2px 4px 0 0;border-radius:8px;background:rgba(52,211,153,.12);color:var(--up);font-weight:600}
 .tr-plan .bl{display:grid;grid-template-columns:112px 1fr;gap:8px;color:var(--t2)}.tr-plan .bl b{color:var(--tx)}
 .tr-go{text-align:center;padding:13px;font-size:14.5px}
+.bot-cpt{display:grid;gap:8px} .bot-cpt[hidden]{display:none}
+.bot-l{display:grid;grid-template-columns:auto minmax(0,1fr) 84px;gap:4px 12px;align-items:center;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid var(--ln);cursor:pointer}
+.bot-l.on{border-color:rgba(59,130,246,.6);background:rgba(59,130,246,.08)}
+.bot-l input[type=checkbox]{width:18px;height:18px;accent-color:var(--bleu);cursor:pointer}
+.bot-l .r{display:flex;align-items:center;gap:5px;color:var(--t3);font-size:13px}
+.bot-l .r input{font:inherit;font-weight:700;width:100%;min-width:0;text-align:right;color:var(--tx);background:rgba(0,0,0,.25);border:1px solid var(--ln);border-radius:9px;padding:6px 8px;outline:none}
+.bot-l .d{grid-column:2/-1;font-size:12.5px;color:var(--t2)} .bot-l .d:empty{display:none}
+.bot-p{display:grid;gap:6px;padding:12px 0;border-top:1px solid var(--ln);font-size:13px} .bot-p:first-child{border-top:0;padding-top:0}
+.bot-p .t{display:flex;align-items:center;gap:8px;flex-wrap:wrap} .bot-p .t .tr-act{margin-left:auto}
+.bot-p .x{color:var(--t2)} .bot-p details{color:var(--t3);font-size:12.5px} .bot-p summary{cursor:pointer} .bot-p.fini{opacity:.6}
 .tr-tv{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px}
 .tr-tv-zone{font:inherit;font-size:14px;resize:none;text-align:center;padding:10px;border-radius:11px;color:var(--tx);background:rgba(59,130,246,.08);border:1px dashed rgba(59,130,246,.6);outline:none} .tr-tv-zone[hidden]{display:none}
 .tr-go.buy{background:linear-gradient(135deg,#10B981,#34D399);box-shadow:0 6px 18px rgba(16,185,129,.35)}
 .tr-go.sell{background:linear-gradient(135deg,#E11D48,#FB7185);box-shadow:0 6px 18px rgba(225,29,72,.35)}
-.tr-msg{font-size:13px;min-height:18px} .tr-msg.ok{color:var(--up)} .tr-msg.ko{color:var(--dn)}
+.tr-msg{font-size:13px;min-height:18px;white-space:pre-line} #vue-trading [hidden]{display:none!important} .tr-msg.ok{color:var(--up)} .tr-msg.ko{color:var(--dn)}
 .mini{all:unset;cursor:pointer;font-size:11.5px;font-weight:600;padding:4px 9px;border-radius:8px;background:rgba(255,255,255,.07);color:var(--t2);border:1px solid var(--ln)}
 .mini:hover{color:#fff;background:rgba(255,255,255,.13)} .mini.rouge{color:var(--dn);border-color:rgba(251,113,133,.35)}
 .mini.rouge:hover{background:rgba(251,113,133,.18)}
@@ -937,17 +947,23 @@ html.modale{overflow:hidden}
           <label id="tr-annul-l" class="tr-large" hidden><span id="tr-annul-t">Annuler l'ordre si le prix touche le bas de l'OB</span><input id="tr-annul" inputmode="decimal" placeholder="vide = pas d'annulation auto"></label>
           <label>Stop loss<input id="tr-sl" inputmode="decimal" placeholder="prix"></label>
           <label>Take profit<input id="tr-tp" inputmode="decimal" placeholder="prix (facultatif)"></label>
-          <div class="tr-champ"><span>Taille</span><div class="tr-seg" id="tr-taille"><button data-m="risque" class="on">Risque %</button><button data-m="lots">Lots</button></div></div>
+          <div class="tr-champ" id="tr-taille-c"><span>Taille</span><div class="tr-seg" id="tr-taille"><button data-m="risque" class="on">Risque %</button><button data-m="lots">Lots</button></div></div>
           <label id="tr-val-l">Risque en % du solde<input id="tr-val" inputmode="decimal" value="0.5"></label>
         </div>
       </div>
       <div class="tr-cote">
         <div class="tr-recap" id="tr-recap"><span class="err" style="color:var(--t3)">Mets au moins le symbole et le stop loss</span></div>
         <div class="tr-plan" id="tr-plan"></div>
+        <div class="bot-cpt" id="bot-cpt" hidden></div>
+        <button class="btn tr-go" id="bot-go" hidden>Confier au bot</button>
         <button class="btn tr-go buy" id="tr-go">Acheter</button>
         <div class="tr-msg" id="tr-msg"></div>
       </div>
     </div>
+  </div>
+  <div class="glass panel" id="bot-panneau" hidden>
+    <div class="hd"><h2>Gérés par le bot</h2><span class="info" id="bot-info"></span></div>
+    <div id="bot-plans"></div>
   </div>
   <div class="tr-bas">
     <div class="glass panel">
@@ -1259,7 +1275,7 @@ html.modale{overflow:hidden}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-20 19:30";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-20 21:30";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2136,9 +2152,9 @@ function choisirActif(nom) {                // l'extension peut viser un actif m
 // ---------- Trading : ordres sur COMPTE DÉMO uniquement (le serveur revérifie à chaque ordre) ----------
 const TR = {sens: "BUY", type: "marche", taille: "risque", calc: null, edit: null, syms: false, ok: false, minuterie: null};
 const num = v => { const x = parseFloat(String(v ?? "").replace(",", ".").replace(/\s/g, "")); return isNaN(x) ? null : x; };
-async function poster(u, corps) {
-  const envoi = entetes => api(u + qs(), {method: "POST", headers: {"Content-Type": "application/json", ...entetes}, body: JSON.stringify(corps || {})});
-  if (!u.startsWith("/api/trading/") || !ETAT.ordres_distance) return envoi({});
+async function poster(u, corps, compte) {                  // compte = un compte du bot, pas forcément celui affiché
+  const envoi = entetes => api(u + (compte ? "?compte=" + encodeURIComponent(compte) : qs()), {method: "POST", headers: {"Content-Type": "application/json", ...entetes}, body: JSON.stringify(corps || {})});
+  if (!u.startsWith("/api/trading/") || !(ETAT.ordres_distance || compte)) return envoi({});
   // Ordre à distance (Tim 20/12) : une clé par clic. Réponse perdue → on demande au PC où il en est, on ne renvoie JAMAIS l'ordre.
   const cle = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, "0")).join("");
   try { return await envoi({"X-Desk-Cle": cle}); }
@@ -2176,7 +2192,7 @@ function chargerActifs() {
     .catch(() => { TR.syms = false; });
 }
 async function chargerTrading() {
-  chargerActifs();
+  chargerActifs(); chargerBot();
   let d;
   try { d = await api("/api/trading" + qs()); } catch (e) {
     $("#tr-statut").innerHTML = `<span class="tr-badge ko">Trading indisponible</span><span>${esc(e.message)}</span>`; return;
@@ -2231,7 +2247,7 @@ async function recalculer() {
   const o = lireForm(), r = $("#tr-recap");
   const goTxt = (TR.sens === "BUY" ? "Acheter" : "Vendre") + (TR.type === "limite" ? " (limite)" : TR.type === "stop" ? " (stop)" : "");
   $("#tr-go").className = "btn tr-go " + (TR.sens === "BUY" ? "buy" : "sell");
-  TR.calc = null;
+  TR.calc = null; botPreparer(o);
   if (!o.symbole || (TR.type !== "marche" && !o.prix)) { r.innerHTML = '<span class="err" style="color:var(--t3)">Choisis un symbole' + (TR.type !== "marche" ? " et un prix d'entrée" : "") + "</span>"; $("#tr-go").textContent = goTxt; return; }
   const p = new URLSearchParams(); Object.entries(o).forEach(([k, v]) => v != null && v !== "" && p.set(k, v));
   try {
@@ -2299,6 +2315,131 @@ $("#tr-taille").onclick = e => { const b = e.target.closest("button"); if (!b) r
   document.querySelectorAll("#tr-taille button").forEach(x => x.classList.toggle("on", x === b));
   $("#tr-val-l").firstChild.textContent = TR.taille === "risque" ? "Risque en % du solde" : "Lots";
   $("#tr-val").value = TR.taille === "risque" ? String(TR.risqueDefaut || 0.5).replace(".", ",") : (TR.calc && TR.calc.lots) || "0.1"; recalc(); };
+
+// ---------- Bot de gestion (Tim 20/12) : coller → cocher les comptes → le bot du PC gère l'ordre puis la position ----------
+const BOT = {cle: "", prep: null, off: new Set(), risque: {}, calc: {}, sig: "", le: 0, envoi: false, n: 0};
+const botActif = () => !!ETAT.bot && TR.type !== "marche";       // plan : jamais au marché
+function botAffichage() {
+  const oui = botActif();
+  $("#bot-cpt").hidden = $("#bot-go").hidden = !oui; $("#tr-go").hidden = oui;
+  $("#tr-recap").hidden = $("#tr-taille-c").hidden = $("#tr-val-l").hidden = oui;
+  $("#bot-panneau").hidden = !ETAT.bot;
+  return oui;
+}
+async function botPreparer(o) {
+  if (!botAffichage()) return;
+  const cle = o.symbole ? o.symbole + "|" + o.sens : "", n = ++BOT.n;
+  if (!cle) { BOT.prep = null; BOT.cle = ""; return botDessiner(); }
+  if (cle !== BOT.cle) {                                          // autre actif ou autre sens : note et risques repartent du plan
+    BOT.prep = null; $("#bot-cpt").innerHTML = '<span class="dim">Calcul du risque par compte…</span>'; $("#bot-go").disabled = true;
+    let p; try { p = await api("/api/trading/bot/preparer" + qs({symbole: o.symbole, sens: o.sens})); }
+    catch (e) { if (n === BOT.n) { BOT.cle = ""; $("#bot-cpt").innerHTML = `<span class="dn">${esc(e.message)}</span>`; } return; }
+    if (n !== BOT.n) return;
+    BOT.prep = p; BOT.cle = cle; BOT.risque = Object.fromEntries(p.comptes.map(c => [c.nom, c.risque_pct]));
+  }
+  await botCalculer(o, n);
+}
+async function botCalculer(o = lireForm(), n = ++BOT.n) {
+  if (!BOT.prep) return;
+  const calc = {};
+  for (const c of BOT.prep.comptes) {
+    if (c.erreur) { calc[c.nom] = {erreur: c.erreur}; continue; }
+    if (!o.prix || !o.sl || BOT.off.has(c.nom)) continue;
+    if (!(BOT.risque[c.nom] > 0)) { calc[c.nom] = {erreur: "Mets un risque"}; continue; }
+    const p = new URLSearchParams({symbole: c.symbole, sens: o.sens, type: o.type, prix: o.prix, sl: o.sl, risque_pct: BOT.risque[c.nom], compte: c.nom});
+    if (o.tp) p.set("tp", o.tp);
+    try { calc[c.nom] = await api("/api/trading/calcul?" + p); } catch (e) { calc[c.nom] = {erreur: e.message}; }
+    if (n !== BOT.n) return;
+  }
+  BOT.calc = calc; botDessiner();
+}
+const botChoisis = () => (BOT.prep?.comptes || []).filter(c => !BOT.off.has(c.nom) && BOT.calc[c.nom]?.lots);
+function botDessiner() {
+  const z = $("#bot-cpt"), P = BOT.prep;
+  if (!P) z.innerHTML = '<span class="dim">Colle ta position : les prix, les comptes et le risque se remplissent</span>';
+  else {
+    const actif = document.activeElement?.closest?.("#bot-cpt .bot-l")?.dataset.c;
+    if (!actif || !z.querySelector(".bot-l")) z.innerHTML = P.comptes.map(c => `<label class="bot-l" data-c="${esc(c.nom)}"><input type="checkbox"><b>${esc(c.nom)}</b>
+      <span class="r"><input inputmode="decimal" aria-label="Risque en % sur ${esc(c.nom)}" value="${String(BOT.risque[c.nom]).replace(".", ",")}"> %</span><span class="d"></span></label>`).join("")
+      + `<span class="dim" style="font-size:12.5px">${P.note ? `Note ${P.note} : risque par défaut ×${nb(P.coef)}` : "Note A→D indisponible : risque par défaut du compte"}</span>`;
+    z.querySelectorAll(".bot-l").forEach(l => {
+      const nom = l.dataset.c, k = BOT.calc[nom], on = !BOT.off.has(nom);
+      l.classList.toggle("on", on); l.querySelector("[type=checkbox]").checked = on;
+      const dev = k?.devise ? " " + sym(k.devise) : "";
+      l.querySelector(".d").innerHTML = !on || !k ? "" : k.erreur ? `<span class="dn">${esc(k.erreur)}</span>`
+        : `${nb(k.lots)} lot · <span class="dn">−${nb(k.risque)}${dev}</span>${k.gain != null ? ` · <span class="up">+${nb(k.gain)}${dev}</span>` : ""}${k.rr != null ? " · 1 : " + nb(k.rr) : ""}`;
+    });
+  }
+  const n = botChoisis().length, b = $("#bot-go");
+  b.disabled = BOT.envoi || !n;
+  b.textContent = n > 1 ? `Confier au bot sur ${n} comptes` : "Confier au bot";
+}
+$("#bot-cpt").addEventListener("change", e => {
+  if (e.target.type !== "checkbox") return;
+  const nom = e.target.closest(".bot-l").dataset.c;
+  if (e.target.checked) BOT.off.delete(nom); else BOT.off.add(nom);
+  botDessiner(); botCalculer();
+});
+$("#bot-cpt").addEventListener("input", e => {
+  if (e.target.type === "checkbox") return;
+  const nom = e.target.closest(".bot-l").dataset.c;
+  BOT.risque[nom] = num(e.target.value); delete BOT.calc[nom]; botDessiner();
+  clearTimeout(BOT.minuterie); BOT.minuterie = setTimeout(() => botCalculer(), 350);
+});
+function botPin() { fenetrePin("entrer", "Activer les ordres", "Tape ton code PIN. Le bot pourra recevoir tes setups depuis cet appareil (12 h au plus)."); }
+$("#bot-go").onclick = async () => {
+  const o = lireForm(), L = botChoisis(), coefs = BOT.risque;
+  if (!L.length) return;
+  if (!BOT.debloque) return botPin();
+  const non = TR.plan && TR.plan.status === "bad";
+  if (!confirm(`${o.sens === "BUY" ? "ACHAT" : "VENTE"} ${o.symbole} ${o.type} à ${o.prix}\nSL ${o.sl ?? "aucun"} · TP ${o.tp ?? "aucun"}\n\n` +
+    L.map(c => `${c.nom} : ${nb(BOT.calc[c.nom].lots)} lot, risque ${nb(coefs[c.nom])} %`).join("\n") +
+    (non ? `\n\nLe plan dit NON pour l'instant (${TR.plan.bad.join(" · ")}).\nLe bot posera l'ordre quand il dira OUI.` : "") + "\n\nConfier au bot ?")) return;
+  BOT.envoi = true; botDessiner(); trMsg("Envoi au bot…", true);
+  const res = []; let rate = false;
+  for (const c of L) {                                            // un compte après l'autre, chacun sa clé et son résultat
+    try {
+      const r = await poster("/api/trading/bot/armer", {symbole: c.symbole, sens: o.sens, type: o.type, prix: o.prix, sl: o.sl, tp: o.tp,
+        annul: o.annul ?? null, risque_pct: coefs[c.nom]}, c.nom);
+      res.push(`✓ ${c.nom} : ${r.alerte || r.raison}`);
+    } catch (e) { rate = true; res.push(`✕ ${c.nom} : ${e.message}`); }
+    trMsg(res.join("\n"), !rate);
+  }
+  BOT.envoi = false; botDessiner(); chargerBot(true); chargerTrading();
+};
+const BOT_ETATS = {attente: ["wn", "Ordre retiré"], envoi: ["wn", "Envoi en cours"], place: ["ok", "Ordre en place"], position: ["ok", "Position ouverte"],
+  a_confirmer: ["ko", "À confirmer"], fini: ["", "Terminé"]};
+async function chargerBot(forcer) {
+  if (!ETAT.bot) return botAffichage();
+  if (!forcer && Date.now() - BOT.le < 8000) return;
+  BOT.le = Date.now(); if ($("#bot-panneau").hidden) { botAffichage(); botPreparer(lireForm()); }
+  let d; try { d = await api("/api/trading/bot"); } catch (e) { $("#bot-info").innerHTML = `<span class="dn">${esc(e.message)}</span>`; return; }
+  BOT.debloque = d.debloque;
+  $("#bot-info").innerHTML = d.erreurs.length ? `<span class="dn">${esc(d.erreurs.join(" · "))}</span>`
+    : d.debloque ? esc(d.comptes.join(", ")) : '<button class="mini" id="bot-pin">Activer les ordres (code PIN)</button>';
+  if ($("#bot-pin")) $("#bot-pin").onclick = botPin;
+  const sig = JSON.stringify([d.plans, d.debloque]); if (sig === BOT.sig) return; BOT.sig = sig;
+  const ouverts = new Set([...document.querySelectorAll("#bot-plans details[open]")].map(x => x.dataset.k));
+  const ordre = p => p.etat === "a_confirmer" ? 0 : p.etat === "fini" ? 2 : 1, h = t => t.slice(8, 10) + "/" + t.slice(5, 7) + " " + t.slice(11, 16);
+  $("#bot-plans").innerHTML = d.plans.sort((a, b) => ordre(a) - ordre(b)).map(p => {
+    const [c, t] = p.etat === "attente" && !p.histoire.some(x => x.texte.startsWith("Ordre ")) ? ["wn", "Pas encore posé"] : BOT_ETATS[p.etat];
+    return `<div class="bot-p ${p.etat}" data-id="${p.id}" data-c="${esc(p.compte)}"><div class="t"><b>${esc(p.symbole)}</b><span class="side ${p.sens.toLowerCase()}">${p.sens} ${esc(p.type)}</span>
+      <span class="tr-badge ${c}">${t}</span><span class="dim">${esc(p.compte)} · ${nb(p.risque_pct)} %</span>${p.etat !== "fini" && d.debloque ? `<div class="tr-act">${
+        p.etat === "a_confirmer" ? '<button class="mini" data-b="confirmer">Toujours OK</button>' : ""}<button class="mini rouge" data-b="arreter">${p.etat === "position" ? "Arrêter le bot" : "Abandonner"}</button></div>` : ""}</div>
+      <div class="x num">Entrée ${p.prix} · SL ${p.sl}${p.tp ? " · TP " + p.tp : ""}</div>
+      <div class="x">${esc(p.raison)}</div>${p.prochain ? `<div class="x">Prochaine décision : ${esc(p.prochain)}</div>` : ""}${p.alerte ? `<div class="dn">${esc(p.alerte)}</div>` : ""}
+      <details data-k="${esc(p.compte)}${p.id}" ${ouverts.has(p.compte + p.id) ? "open" : ""}><summary>Ce que le bot a fait</summary>${p.histoire.slice().reverse().map(x => `<div>${h(x.le)} · ${esc(x.texte)}</div>`).join("")}</details></div>`;
+  }).join("") || '<div class="vide">Aucun setup confié au bot</div>';
+}
+$("#bot-plans").addEventListener("click", async e => {
+  const b = e.target.closest("[data-b]"); if (!b) return;
+  const p = b.closest(".bot-p"), pos = p.classList.contains("position"), ok = b.dataset.b === "confirmer";
+  if (!confirm(ok ? "Ce setup est toujours OK ? Le bot repose l'ordre dès que le plan dit OUI."
+    : pos ? "Arrêter le bot sur cette position ? Elle reste ouverte et tu la gères toi-même." : "Abandonner ce setup ? L'ordre est retiré.")) return;
+  b.disabled = true;
+  try { const r = await poster(`/api/trading/bot/${p.dataset.id}/${b.dataset.b}`, {}, p.dataset.c); trMsg("✓ " + r.raison, true); } catch (er) { trMsg("✕ " + er.message); }
+  BOT.sig = ""; chargerBot(true); chargerTrading();
+});
 
 $("#tr-go").onclick = async () => {
   const o = lireForm(), c = TR.calc;
@@ -2390,7 +2531,7 @@ async function appliquerTV(d, origine, risqueArgent) {
   TR.sens = d.dir === "short" ? "SELL" : "BUY";
   const px = TR.sens === "BUY" ? s.ask : s.bid, ecart = px ? Math.abs(d.entry - px) / s.pip : 0;
   // entrée à moins de 3 pips du prix = au marché ; sinon ordre limite (prix meilleur) ou stop (cassure)
-  TR.type = !px || ecart <= 3 ? "marche" : (TR.sens === "BUY") === (d.entry < px) ? "limite" : "stop";
+  TR.type = !px || (ecart <= 3 && !ETAT.bot) ? "marche" : (TR.sens === "BUY") === (d.entry < px) ? "limite" : "stop";
   choisirSeg("tr-sens", "s", TR.sens); choisirSeg("tr-type", "t", TR.type);
   $("#tr-prix-l").hidden = TR.type === "marche";
   choisirActif(s.symbole); $("#tr-prix").value = d.entry; $("#tr-sl").value = d.stop; $("#tr-tp").value = d.tp ?? "";

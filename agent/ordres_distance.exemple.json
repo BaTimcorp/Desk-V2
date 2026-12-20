@@ -1,5 +1,6 @@
 {
   "actif": false,
+  "marche": "G:\\Mon Drive\\Desk Trading\\marche",
   "comptes": [
     {"nom": "Démo", "login": 12345678, "terminal": "C:\\chemin\\du\\MT5 démo\\terminal64.exe"}
   ]

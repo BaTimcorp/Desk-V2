@@ -20,7 +20,7 @@ from . import stockage
 if stockage.EN_LIGNE:                    # desk en ligne : faux module MetaTrader5 qui passe par l'agent du PC (AVANT mt5_source)
     from . import distant
     distant.install()
-from . import acces, annonces, calculs, captures, fiche_bt, idees, import_v1, labo_v2, marche, mt5_source, note_ad, notifs, ordres, profil_prive, reactions, surveillance, synchro
+from . import acces, annonces, bot, calculs, captures, fiche_bt, idees, import_v1, labo_v2, marche, mt5_source, note_ad, notifs, ordres, profil_prive, reactions, surveillance, synchro
 if stockage.EN_LIGNE:
     from . import relais_ordres             # ordres à distance : demandes transmises à l'agent du PC (éteint par défaut)
 
@@ -30,7 +30,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-20 19:30"
+VERSION = "2026-12-20 21:30"
 
 
 @app.on_event("startup")
@@ -655,6 +655,7 @@ def etat(request: Request, compte: str = None):
         if stockage.EN_LIGNE:                    # desk en ligne : jamais d'ordre (lecture seule, MT5 via l'agent du PC)
             out.update(ordres_possibles=False, ordres=False,
                        raison_ordres="Desk en ligne : lecture seule. Les ordres se passent depuis le desk du PC (lancer.bat).")
+            out["bot"] = bool(_comptes_bot())
             if _a_distance(_compte(compte)):     # compte démo ouvert par l'agent du PC : c'est lui qui vérifie et exécute
                 out["ordres_distance"] = True
                 try:
@@ -3013,6 +3014,86 @@ def trading_commande(cle: str, abandonner: bool = False):
     return _relayer(lambda: relais_ordres.lire("suivi", {"cle": cle, "abandonner": abandonner}, 20))
 
 
+# ---- bot de gestion (Tim 20/12) : il tourne dans l'agent du PC (app/bot.py) ; ici on ne fait que lui confier un setup
+COEF_NOTE = {"A": 1.25, "D": 0.75}              # risque adaptatif du plan (Tim 29/11) ; B, C et sans note = ×1
+
+
+class Setup(BaseModel):
+    symbole: str
+    sens: str
+    type: str = "limite"
+    prix: float
+    sl: float
+    tp: float | None = None
+    annul: float | None = None
+    risque_pct: float
+
+
+def _comptes_bot():
+    """Comptes du profil actif que l'agent du PC ouvre au bot."""
+    return [c for c in comptes_du_profil(profil_actif()["id"]) if _a_distance(c)]
+
+
+def _bot_absent(_):
+    raise ordres.Refus("Ce compte n'est pas ouvert au bot (agent du PC, ordres_distance.json)")
+
+
+@app.get("/api/trading/bot")
+def bot_etat(request: Request):
+    cs, out, erreurs = _comptes_bot(), [], []
+    for c in cs:
+        try:
+            r = relais_ordres.lire("bot", {"login": int(c["login"])}, 20)
+            out += [{**p, "compte": c["nom"]} for p in r["plans"]]
+            if r.get("erreur"):
+                erreurs.append(f"{c['nom']} : {r['erreur']}")
+            elif r.get("passage_s") is not None and r["passage_s"] > 120 and any(p["etat"] != "fini" for p in r["plans"]):
+                erreurs.append(f"{c['nom']} : le bot n'est pas passé depuis {r['passage_s'] // 60} min")
+        except relais_ordres.Refus as e:
+            erreurs.append(f"{c['nom']} : {e}")
+    debloque = False
+    if cs:
+        try:
+            debloque = bool(relais_ordres.lire("mode", {"jeton": request.cookies.get(acces.COOKIE_ORDRES)}, 10)["debloque"])
+        except relais_ordres.Refus:
+            pass
+    return {"comptes": [c["nom"] for c in cs], "plans": out, "erreurs": erreurs, "debloque": debloque}
+
+
+@app.get("/api/trading/bot/preparer")
+def bot_preparer(symbole: str, sens: str, compte: str = None):
+    """Comptes du bot : actif chez CE broker et risque proposé = risque par défaut du compte × coefficient de la note A→D."""
+    cs, out = _comptes_bot(), []
+    note = _avec_note({}, symbole, sens.upper() != "SELL", compte or (cs[0]["nom"] if cs else None))
+    coef = COEF_NOTE.get(note["note"], 1)
+    for c in cs:
+        base = _reglages_compte(c).get("risque_defaut_pct") or 0.5
+        x = {"nom": c["nom"], "risque_base_pct": base, "risque_pct": round(min(base * coef, ordres.RISQUE_MAX_PROP), 3)}
+        try:
+            x["symbole"] = _ordre(lambda _: ordres.symbole_tv(symbole), c["nom"])["symbole"]
+            if not x["symbole"]:
+                x["erreur"] = f"{symbole} introuvable chez ce broker"
+        except HTTPException as e:
+            x["erreur"] = str(e.detail)
+        out.append(x)
+    return {"comptes": out, "coef": coef, **note}
+
+
+@app.post("/api/trading/bot/armer")
+def bot_armer(request: Request, s: Setup, compte: str):
+    return _commande(request, compte, "bot_armer", s.model_dump(), _bot_absent)
+
+
+@app.post("/api/trading/bot/{pid}/confirmer")
+def bot_confirmer(request: Request, pid: int, compte: str):
+    return _commande(request, compte, "bot_confirmer", {"id": pid}, _bot_absent)
+
+
+@app.post("/api/trading/bot/{pid}/arreter")
+def bot_arreter(request: Request, pid: int, compte: str):
+    return _commande(request, compte, "bot_arreter", {"id": pid}, _bot_absent)
+
+
 @app.get("/api/trading/calcul")
 def trading_calcul(symbole: str, sens: str, type: str = "marche", sl: float = None, tp: float = None,
                    prix: float = None, lots: float = None, risque_pct: float = None, compte: str = None):
@@ -3027,26 +3108,7 @@ def trading_plan(symbole: str, sens: str, entree: float, sl: float, compte: str 
     if not entree or not sl or entree == sl:
         raise HTTPException(400, "Il faut un prix d'entrée et un stop loss")
     direction = "short" if sens.upper() == "SELL" else "long"
-    auj = idees.maintenant().date()
-
-    def lire():
-        i = _infos_ou_rien(symbole)
-        spread = round((i["ask"] - i["bid"]) / i["pip"], 2) if i and i.get("ask") and i.get("bid") and i.get("pip") else None
-        dec = mt5_source.decalage_serveur()
-        jour = lambda ts: marche.paris(calculs._utc(ts, dec)).date() == auj
-        amp = None
-        try:
-            b = [x for x in mt5_source.bougies(symbole, "M5", 300) if jour(x["time"])]
-            if b and b[0]["open"]:
-                amp = round((max(x["high"] for x in b) - min(x["low"] for x in b)) / b[0]["open"] * 100, 3)
-        except Exception:
-            pass
-        sens_ = lambda t: "long" if t == 0 else "short"
-        ouvertes = {(annonces.symbole_base(p["symbol"]), sens_(p.get("type"))) for p in mt5_source.positions()}
-        prises = {(annonces.symbole_base(d["symbol"]), sens_(d.get("type"))) for d in mt5_source.historique(2)
-                  if d.get("entry") == 0 and d.get("type") in (0, 1) and d.get("symbol") and jour(d.get("time") or 0)}
-        return spread, amp, ouvertes, prises
-
+    lire = lambda: bot.contexte(symbole, _infos_ou_rien(symbole))
     raison = []
     r = _mt5_doux(lire, compte, raison)
     spread, amp, ouvertes, prises = r if r else (None, None, set(), set())

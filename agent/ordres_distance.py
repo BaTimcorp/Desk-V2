@@ -8,6 +8,7 @@ vérifié avant d'appeler MT5 (app/ordres.py, le même code que le desk du PC) :
 - code PIN haché sur ce PC (jeton de 12 h, coupé quand l'agent redémarre) ;
 - mêmes garde-fous que les prop firms : stop obligatoire, 2,5 % max par trade, 5 % max par jour, spread compris ;
 - demande trop vieille = refusée ; une même demande (clé) n'est JAMAIS exécutée deux fois, même après une coupure ;
+- le bot (app/bot.py) gère ici les setups confiés : il continue sans PIN après un redémarrage, et sans le desk en ligne ;
 - l'annulation auto des ordres stop tourne ici : elle marche même si le desk en ligne est coupé.
 Arrêt immédiat : mettre "actif": false dans ordres_distance.json (relu à chaque demande).
 
@@ -19,6 +20,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sys
 import threading
 import time
@@ -58,7 +60,7 @@ TABLE = """CREATE TABLE IF NOT EXISTS commandes(
   cle TEXT PRIMARY KEY, le TEXT, login INTEGER, action TEXT, empreinte TEXT,
   etat TEXT,          -- en cours | fait | refusé | incertain | abandonné
   reponse TEXT)"""
-ACTIONS = {"ouvrir", "modifier", "annulation", "break_even", "fermer", "annuler", "fermer_tout"}
+ACTIONS = {"ouvrir", "modifier", "annulation", "break_even", "fermer", "annuler", "fermer_tout", "bot_armer", "bot_confirmer", "bot_arreter"}
 
 
 def lire_config():
@@ -79,7 +81,10 @@ class Ordres:
         os.environ.pop("DESK_EN_LIGNE", None)
         racine = ICI if (ICI / "app").is_dir() else ICI.parent
         sys.path.insert(0, str(racine))
-        from app import acces, mt5_source, ordres, stockage, surveillance
+        from app import acces, annonces, bot, marche, mt5_source, ordres, stockage, surveillance
+        self.bot, self.annonces, self.marche = bot, annonces, marche
+        self.vu = {}                   # login -> (dernier passage du bot, erreur)
+        self._bases_le = 0
         self.acces, self.src, self.o, self.stockage, self.surv = acces, mt5_source, ordres, stockage, surveillance
         ordres.GARDE_FOUS_DEMO = True
         ordres.AVANT_ENVOI = self._avant_envoi
@@ -151,6 +156,8 @@ class Ordres:
             with LIEN.verrou:
                 self._brancher(cfg)
                 return self.o.etat(cfg, self._debloque(p))
+        if action == "bot":
+            return self._bot_etat(int(cfg["login"]))
         if action not in ACTIONS:
             raise self.o.Refus(f"Action inconnue : {action}")
         return self._commande(action, cfg, p)
@@ -208,7 +215,20 @@ class Ordres:
             return o.ouvrir(cfg, True, a["symbole"], a["sens"], a.get("type") or "marche", a.get("lots"), a.get("risque_pct"),
                             a.get("risque"), a.get("prix"), a.get("sl"), a.get("tp"), a.get("annul"))
         if action == "fermer_tout":
+            self.bot.arreter_tout(cfg["login"])     # d'abord : le bot ne doit rien reposer
             return o.fermer_tout(cfg, True)
+        if action == "bot_armer":
+            self._bases()
+            p = self.bot.armer(cfg, a.get("symbole"), a.get("sens"), a.get("prix"), a.get("sl"), a.get("tp"), a.get("annul"),
+                               a.get("risque_pct"), a.get("type") or "limite")
+            self.bot.passer(cfg, self.log)          # pose tout de suite si le plan dit OUI
+            return self._resume(self.bot._un(p["id"]))
+        if action == "bot_confirmer":
+            p = self.bot.confirmer(cfg, a["id"])
+            self.bot.passer(cfg, self.log)
+            return self._resume(self.bot._un(p["id"]))
+        if action == "bot_arreter":
+            return self._resume(self.bot.arreter(cfg, a["id"]))
         t = int(a["ticket"])
         if action == "modifier":
             return o.modifier(cfg, True, t, a.get("sl"), a.get("tp"), a.get("prix"))
@@ -289,9 +309,74 @@ class Ordres:
             raise self.o.Incertain(s["detail"])
         raise self.o.Refus(s.get("detail") or "Demande abandonnée : rien n'a été envoyé")
 
+    # ------------------------------------------------------------- bot (app/bot.py)
+    @staticmethod
+    def _resume(p):
+        r = {k: p[k] for k in ("id", "cree_le", "compte", "symbole", "sens", "type", "prix", "sl", "tp", "risque_pct", "etat", "ticket",
+                               "raison", "prochain", "alerte")}
+        return {**r, "histoire": json.loads(p["histoire"] or "[]")}
+
+    def _bot_etat(self, login):
+        le, err = self.vu.get(login, (None, None))
+        actifs = self.bot.plans(login)
+        finis = [p for p in self.bot.plans(login, actifs=False, limite=30) if p["etat"] == "fini"][:8]
+        return {"plans": [self._resume(p) for p in actifs + finis], "passage_s": None if le is None else round(time.time() - le), "erreur": err}
+
+    def _bases(self):
+        """Mèches de news et nuits : copiées du Drive vers ce PC, pour que le bot décide même si le Drive ne répond pas."""
+        if time.time() - self._bases_le < 3600:
+            return
+        local = self.stockage.DOSSIER / "marche"
+        local.mkdir(parents=True, exist_ok=True)
+        try:
+            source = json.loads(CONFIG.read_text(encoding="utf-8-sig")).get("marche") or ""
+        except (OSError, ValueError):
+            source = ""
+        for nom in ("news_hold.db", "rollover.db"):
+            src, dst = Path(source) / nom, local / nom
+            try:
+                if source and src.is_file() and (not dst.exists() or src.stat().st_mtime > dst.stat().st_mtime + 1):
+                    shutil.copy2(src, dst.with_suffix(".tmp"))
+                    os.replace(dst.with_suffix(".tmp"), dst)
+            except OSError as e:
+                self.log(f"Bot : {nom} pas recopiée ({e}), je garde la dernière")
+        self.marche.configurer({"v1_marche": str(local)}, ICI)
+        self._bases_le = time.time()
+
+    def passer_bot(self):
+        comptes = [{**c, "login": int(c["login"])} for c in lire_config()]
+        comptes = [c for c in comptes if self.bot.plans(c["login"])]
+        if not comptes:
+            return
+        self._bases()
+        self.annonces.semaine()                     # téléchargement éventuel AVANT de bloquer MT5
+        for c in comptes:
+            err = None
+            with LIEN.verrou:
+                self._login, self._expire = c["login"], None
+                try:
+                    self._brancher(c)
+                    self.bot.passer(c, self.log)
+                except Exception as e:
+                    err = str(e)
+                finally:
+                    self._login = None
+            if err and err != self.vu.get(c["login"], (0, None))[1]:
+                self.log(f"Bot ({c['nom']}) : {err}")
+            self.vu[c["login"]] = (time.time(), err)
+
+    def _boucle_bot(self):
+        while True:
+            try:
+                self.passer_bot()
+            except Exception as e:
+                self.log(f"Bot : {e}")
+            time.sleep(self.bot.PASSE)
+
     # ------------------------------------------------------------- annulation auto des ordres stop
     def surveiller(self):
         threading.Thread(target=self._boucle, daemon=True, name="annulation-auto").start()
+        threading.Thread(target=self._boucle_bot, daemon=True, name="bot").start()
 
     def verifier(self):
         comptes = [{**c, "login": int(c["login"])} for c in lire_config()]
