@@ -97,7 +97,7 @@ def _enregistrements(db):
     for r in db.execute("SELECT profil, cle, le FROM notifs_masquees"):
         out["notif:" + json.dumps([r["profil"], r["cle"]])] = {"profil": r["profil"], "cle": r["cle"], "le": r["le"]}
     for r in db.execute("SELECT cle, valeur FROM meta WHERE cle LIKE 'raisons:%' OR cle LIKE 'profilcode:%' "
-                        "OR cle LIKE 'coffre:%' OR cle LIKE 'reglages:%' OR cle LIKE 'comptesweb:%' OR cle LIKE 'journalpsy:%' OR cle LIKE 'coussin:%' OR cle = 'calendrier_ff' "
+                        "OR cle LIKE 'coffre:%' OR cle LIKE 'reglages:%' OR cle LIKE 'comptesweb:%' OR cle LIKE 'journalpsy:%' OR cle LIKE 'coussin:%' OR cle LIKE 'bt_periodes:%' OR cle = 'calendrier_ff' "
                         "OR cle IN ('pips_mt5', 'notes_ad', 'trades_ignores') OR cle LIKE 'trades_mt5:%'"):     # + code, coffre chiffré, réglages, valeur du pip et notes A→D (07/12)
         out["meta:" + r["cle"]] = {"cle": r["cle"], "valeur": r["valeur"]}
     for r in db.execute(f"SELECT id, uid, {','.join(CHAMPS_PRISE)} FROM prises WHERE uid IS NOT NULL"):
@@ -250,6 +250,8 @@ def tour(dossier, lots_en_plus=None):
                     for e in lot.get("enregistrements") or []:
                         cle, h, le = e.get("cle"), e.get("empreinte"), e.get("le") or ""
                         local = etat.get(cle)
+                        if h == SUPPRIME and (cle or "").startswith("meta:bt_periodes:"):
+                            continue                 # jamais supprimée par le desk : vient d'un PC à l'ancien code, qui ne la connaît pas
                         if not cle or (local and (le <= local[1] or h == local[0])):
                             if local and h == local[0] and le > local[1]:
                                 etat[cle] = (h, le)

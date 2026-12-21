@@ -99,6 +99,7 @@ Liste vivante : Baptiste et Tim expliquent, Claude note ici et tient l'état à 
 | 84 | Agent robuste (20/12) : un MT5 déconnecté ne fige plus le desk (essai de 15 s, puis 1 par minute) ; liste d'actifs géante (démo MetaQuotes, 13 087) allégée avant l'envoi, sinon la liaison coupait ; code PIN créé dans une petite fenêtre à boutons (`creer_pin.py`) | ✅ |
 | 85 | Bot / plan, news PENDANT LA NUIT (Tim 20/12) : plus de fermeture d'office à 22h. On tient si le coussin couvre la pire mèche (rollover à 85 % ET chaque news de la nuit) ; news ou rollover jamais mesuré = fermer à 22h. Mercredi 21h et vendredi 22h : toujours fermer | ✅ |
 | 86 | Clôture du mercredi (triple swap) à **22h** au lieu de 21h (Tim 20/12) : bot, plan d'entrée, alerte du mercredi. Le backtest (`mm_compute.py`) garde 21h | ✅ |
+| 87 | Backtest : la période backtestée saisie par paire (« du … au … ») disparaissait à chaque redémarrage du desk en ligne : elle n'était pas dans les données sauvegardées sur le Drive (`synchro.py`, clé `bt_periodes`). Elle l'est maintenant (Tim 21/12) | ✅ |
 
 ## Idées pour plus tard (après la phase 1)
 | Besoin | Phase |
