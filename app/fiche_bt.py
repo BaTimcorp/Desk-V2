@@ -558,7 +558,7 @@ def pe_niveaux(bt, bougies, news, niveaux, depuis=None, demi=None, complet=False
         if tp is not None and sign * (tp - px) <= 0:
             out.append({**ligne, "etat": "invalide", "raison": "au-delà du TP"})
             continue
-        touche, arme = None, not complet or demi is None
+        touche, arme = None, demi is None                   # TP compté seulement après le 0,5 (Tim 10/12, Baptiste 21/12)
         for c in cands:
             if not arme:
                 arme = (c["l"] <= demi) if sign > 0 else (c["h"] >= demi)

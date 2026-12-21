@@ -1845,7 +1845,7 @@ def _completer_bt(f, compte=None):
     return True
 
 
-PE_VERSION = 3     # 2 = la bougie du 1 du Fibo n'annule plus les ordres PE ; 3 = TP avant l'OB = ordre annulé pour tous (Baptiste 21/12) : anciens backtests recalculés
+PE_VERSION = 4     # 2 = la bougie du 1 du Fibo n'annule plus les ordres PE ; 3 = TP avant l'OB = ordre annulé pour tous ; 4 = TP compté seulement après le 0,5, pour tous (Baptiste 21/12) : anciens backtests recalculés
 REGLE_TP = 3      # 1 = TP avant l'OB ; 2 = entrée de l'outil Position + résultat sans coupe (Tim 10/12) ; 3 = pas d'entrée pendant le rollover (Tim 14/12)
 
 
