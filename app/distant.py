@@ -240,6 +240,10 @@ def _bound_call(prof, name, args, kwargs):
             # On laisse l'agent branché (un autre fil s'en sert peut-être) ; ce fil n'a plus de terminal.
             _tls.init_kwargs = None
             return True
+        if name == "last_error":
+            # 21/12 : JAMAIS de rebranchement avant last_error — sinon un initialize raté est refait, échoue encore,
+            # et la vraie erreur de MT5 était perdue (le desk affichait « MT5 ne répond pas : None »).
+            return _call_agent(agent, name, args, kwargs)
         kw0 = _init_kwargs()
         if kw0 is not None and agent.attached != _term_key(kw0):
             ok = _call_agent(agent, "initialize", (), kw0)
