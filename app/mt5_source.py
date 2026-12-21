@@ -65,7 +65,8 @@ def disponible():
 # était ailleurs ; MT5 lançait alors un terminal sans compte → « Authorization failed »). Essayés APRÈS le chemin de la
 # config, avant « le MT5 déjà ouvert ». Le bon login est vérifié quand il est rempli dans la config.
 TERMINAUX_CONNUS = [r"C:\Program Files\FTMO Global Markets MT5 Terminal\terminal64.exe",
-                    r"C:\Program Files\FTMO MetaTrader 5\terminal64.exe"]
+                    r"C:\Program Files\FTMO MetaTrader 5\terminal64.exe",
+                    r"C:\Program Files\MetaTrader 5\terminal64.exe"]      # MT5 de Baptiste (21/12)
 TROUVES = {}                     # nom du compte -> chemin qui a marché alors que la config disait autre chose
 
 
