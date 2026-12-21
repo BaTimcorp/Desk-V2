@@ -100,6 +100,7 @@ Liste vivante : Baptiste et Tim expliquent, Claude note ici et tient l'état à 
 | 85 | Bot / plan, news PENDANT LA NUIT (Tim 20/12) : plus de fermeture d'office à 22h. On tient si le coussin couvre la pire mèche (rollover à 85 % ET chaque news de la nuit) ; news ou rollover jamais mesuré = fermer à 22h. Mercredi 21h et vendredi 22h : toujours fermer | ✅ |
 | 86 | Clôture du mercredi (triple swap) à **22h** au lieu de 21h (Tim 20/12) : bot, plan d'entrée, alerte du mercredi. Le backtest (`mm_compute.py`) garde 21h | ✅ |
 | 87 | Backtest : la période backtestée saisie par paire (« du … au … ») disparaissait à chaque redémarrage du desk en ligne : elle n'était pas dans les données sauvegardées sur le Drive (`synchro.py`, clé `bt_periodes`). Elle l'est maintenant (Tim 21/12) | ✅ |
+| 88 | Desk en ligne : plus de données perdues pendant une mise à jour (l'ancien serveur sauvait après que le nouveau avait relu la sauvegarde, puis le nouveau l'écrasait). Au démarrage : fusion des versions des 36 dernières heures de serveur.json.gz ; avant chaque sauvegarde : fusion de la version d'un autre serveur. Récupère aussi les 2 backtests du 21/12 | Signalé par Baptiste 21/12 | ✅ fait |
 
 ## Idées pour plus tard (après la phase 1)
 | Besoin | Phase |

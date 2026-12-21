@@ -44,7 +44,9 @@ NOM_IMAGE = re.compile(r"[0-9a-f]{40}\.(png|jpg|webp|gif)")
 ETAT = {"drive": None, "sauvegarde": None, "v1": None, "erreur": None, "pc": {}}
 _ids = {}
 _fichiers = {}                            # nom -> id Drive (dossier V2)
-_sauve = {"lot": None, "config": None, "le": 0.0, "images": set()}
+_sauve = {"lot": None, "config": None, "le": 0.0, "images": set(), "drive_mod": None}
+VERSIONS_S = 36 * 3600                    # au démarrage : versions de serveur.json.gz des 36 dernières heures fusionnées
+VERSIONS_MAX = 12
 _empreintes_pc = {}
 _verrou = threading.Lock()
 
@@ -81,6 +83,8 @@ def _recuperer(nom, parent, dest):
     f = drive.find(nom, parent)
     if not f:
         return False
+    if nom == "serveur.json.gz":
+        _sauve["drive_mod"] = f.get("modifiedTime")
     drive.download(f["id"], str(dest))
     _fichiers[f"{parent}/{nom}"] = f["id"]
     return True
@@ -103,6 +107,10 @@ def _initialiser_drive():
             (DONNEES / "pc_sauvegarde_serveur.json").write_text(json.dumps(lot, ensure_ascii=False), encoding="utf-8")
             synchro.tour(DONNEES)                         # recrée desk.db à partir de la sauvegarde (fusion)
             _sauve["lot"] = _empreinte_lot()
+            try:
+                _fusionner_versions(parent)
+            except Exception as e:                        # un historique illisible n'empêche pas de démarrer
+                ETAT["erreur"] = f"versions : {type(e).__name__}: {e}"[:300]
         try:
             _sauve["images"] = {f["name"] for f in drive.list_children(_id_v2_captures())}
         except drive.DriveError:
@@ -114,6 +122,53 @@ def _initialiser_drive():
         ETAT["drive"] = f"erreur : {type(e).__name__}: {e}"[:400]
         acces.code()
         return False
+
+
+def _lot_drive(file_id, rev_id, nom_pc):
+    tmp = stockage.DOSSIER / f"version_{(rev_id or 'actuelle')[:16]}.json.gz"
+    if rev_id:
+        drive.download_revision(file_id, rev_id, str(tmp))
+    else:
+        drive.download(file_id, str(tmp))
+    try:
+        lot = json.loads(gzip.decompress(tmp.read_bytes()).decode("utf-8"))
+    finally:
+        tmp.unlink(missing_ok=True)
+    lot["pc"] = nom_pc                                    # pas « serveur » : sinon synchro.tour l'ignore (c'est « moi »)
+    return lot
+
+
+def _fusionner_versions(parent):
+    """21/12 (2 backtests de Baptiste perdus) : à une mise à jour, Render lance le NOUVEAU serveur avant d'arrêter
+    l'ancien. Le nouveau relit serveur.json.gz, puis l'ancien sauve en partant (ce qu'il venait de recevoir) et le
+    nouveau écrase cette sauvegarde. On fusionne donc les versions récentes du fichier (historique du Drive) comme
+    des PC de plus : la version la plus récente de chaque enregistrement gagne, suppressions comprises."""
+    f = drive.find("serveur.json.gz", parent)
+    if not f:
+        return 0
+    limite = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - VERSIONS_S))
+    revs = [r for r in drive.list_revisions(f["id"]) if (r.get("modifiedTime") or "") >= limite][-VERSIONS_MAX:]
+    lots = []
+    for r in revs:
+        try:
+            lots.append(_lot_drive(f["id"], r["id"], f"version {r.get('modifiedTime', '')[:19]}"))
+        except Exception:
+            continue                                      # version illisible : on passe à la suivante
+    if lots:
+        synchro.tour(DONNEES, lots)
+    ETAT["versions"] = f"{len(lots)} version(s) fusionnée(s)"
+    return len(lots)
+
+
+def _rattraper_autre_serveur(parent):
+    """Avant de sauver : si serveur.json.gz a été réécrit par un AUTRE serveur depuis notre dernière lecture /
+    écriture (l'ancien, pendant une mise à jour), on fusionne d'abord sa version : on ne l'écrase plus."""
+    f = drive.find("serveur.json.gz", parent)
+    if not f or not _sauve["drive_mod"] or f.get("modifiedTime") == _sauve["drive_mod"]:
+        return False
+    synchro.tour(DONNEES, [_lot_drive(f["id"], None, "autre serveur")])
+    _sauve["drive_mod"] = f.get("modifiedTime")
+    return True
 
 
 def preparer():
@@ -174,12 +229,22 @@ def sauvegarder(force=False):
         return
     with _verrou:
         parent = _id_v2()
+        try:
+            if _rattraper_autre_serveur(parent):
+                synchro.tour(DONNEES)                     # notre lot (pc_serveur.json) inclut maintenant sa version
+        except Exception as e:
+            ETAT["erreur"] = f"fusion autre serveur : {type(e).__name__}: {e}"[:300]
         emp = _empreinte_lot()
         if emp and emp != _sauve["lot"] and (force or time.time() - _sauve["le"] >= SAUVEGARDE_MIN_S):
             tmp = stockage.DOSSIER / "serveur.json.gz"
             tmp.write_bytes(gzip.compress((DONNEES / "pc_serveur.json").read_bytes()))
             _envoyer(tmp, "serveur.json.gz", parent)
             _sauve.update(lot=emp, le=time.time())
+            try:
+                f = drive.find("serveur.json.gz", parent)
+                _sauve["drive_mod"] = f.get("modifiedTime") if f else None
+            except drive.DriveError:
+                pass
             ETAT["sauvegarde"] = time.strftime("%d/%m %H:%M:%S")
         if CONFIG.exists():
             c = hashlib.sha1(CONFIG.read_bytes()).hexdigest()
