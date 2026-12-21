@@ -102,12 +102,16 @@ def utiliser_compte(compte):
                                    "(il ouvre MT5 et l'agent tout seuls), ou lance lancer_agent.bat")
             if {} not in essais:
                 essais.append({})        # chemin différent sur le PC de l'agent : on prend le MT5 déjà ouvert (08/12)
-        erreur = None
+        erreur, detail = None, []
         for kw in essais:
             if not _appel("initialize", timeout=ATTENTE_MT5, **kw):
+                le = _appel("last_error")
+                detail.append(f"{kw.get('path') or 'MT5 déjà ouvert'} → {le}")
                 conseil = ("" if kw else " — ouvre MetaTrader 5 puis réessaie (ou mets le bon chemin de "
                            "terminal64.exe dans config.json)")
-                erreur = f"MT5 ne répond pas pour « {compte.get('nom')} » : {_appel('last_error')}{conseil}"
+                erreur = f"MT5 ne répond pas pour « {compte.get('nom')} » : {le}{conseil}"
+                if len(detail) > 1:
+                    erreur += " [essais : " + " | ".join(detail) + "]"
                 continue
             info = _appel("account_info")
             if kw in connus and not compte.get("login") and info is not None and "FTMO" not in (
