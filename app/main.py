@@ -596,7 +596,7 @@ def flux():
             a = distant.agent_status().get(p["id"])
         except Exception:
             a = None
-        out["agent"] = {"ok": bool(a), "info": ("agent " + str(a.get("version") or "")).strip() if a else "agent éteint sur le PC"}
+        out["agent"] = {"ok": bool(a), "info": ("agent " + str(a.get("agent_version") or a.get("version") or "")).strip() if a else "agent éteint sur le PC"}
         from . import en_ligne
         e = en_ligne.ETAT
         drive_ok = (e.get("drive") or "").startswith("ok")

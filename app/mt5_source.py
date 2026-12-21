@@ -61,6 +61,14 @@ def disponible():
     return mt5 is not None
 
 
+# Emplacements habituels de MT5 sur un PC (21/12, Baptiste : la config pointait sur « FTMO MetaTrader 5 », son MT5 ouvert
+# était ailleurs ; MT5 lançait alors un terminal sans compte → « Authorization failed »). Essayés APRÈS le chemin de la
+# config, avant « le MT5 déjà ouvert ». Le bon login est vérifié quand il est rempli dans la config.
+TERMINAUX_CONNUS = [r"C:\Program Files\FTMO Global Markets MT5 Terminal\terminal64.exe",
+                    r"C:\Program Files\FTMO MetaTrader 5\terminal64.exe"]
+TROUVES = {}                     # nom du compte -> chemin qui a marché alors que la config disait autre chose
+
+
 def utiliser_compte(compte):
     """Se connecte au terminal du compte (dict de config.json : nom, terminal, login)."""
     global _compte_actif
@@ -81,7 +89,10 @@ def utiliser_compte(compte):
         # jusqu'au premier qui répond avec le bon login. En ligne, l'existence se juge côté agent (initialize).
         en_ligne = os.environ.get("DESK_EN_LIGNE", "").strip() not in ("", "0", "non", "false")
         chemins = [c.strip() for c in (compte.get("terminal") or "").split(";") if c.strip()]
-        essais = [{"path": c} for c in chemins if en_ligne or os.path.exists(c)] or [{}]
+        essais = [{"path": c} for c in chemins if en_ligne or os.path.exists(c)]
+        connus = [{"path": c} for c in TERMINAUX_CONNUS if c.lower() not in {x.lower() for x in chemins}
+                  and (en_ligne or os.path.exists(c))]
+        essais = (essais + connus) or [{}]
         if en_ligne:
             from . import distant
             if not distant.is_connected():
@@ -98,12 +109,19 @@ def utiliser_compte(compte):
                 erreur = f"MT5 ne répond pas pour « {compte.get('nom')} » : {_appel('last_error')}{conseil}"
                 continue
             info = _appel("account_info")
+            if kw in connus and not compte.get("login") and info is not None and "FTMO" not in (
+                    f"{getattr(info, 'server', '')} {getattr(info, 'company', '')}".upper()):
+                _appel("shutdown")             # emplacement « deviné » : seulement s'il s'agit bien d'un compte FTMO
+                erreur = f"Le MT5 trouvé ({kw['path']}) n'est pas un compte FTMO : mets le chemin de ton terminal dans tes comptes"
+                continue
             if compte.get("login") and info is not None and info.login != compte["login"]:
                 _appel("shutdown")
                 erreur = f"Le terminal est connecté au compte {info.login}, pas à {compte['login']}"
                 continue
             _compte_actif = compte
             _fil.nom = compte.get("nom")
+            if kw.get("path") and kw["path"] not in chemins:
+                TROUVES[compte.get("nom")] = kw["path"]
             return True
         _fil.nom = None
         raise RuntimeError(erreur)
