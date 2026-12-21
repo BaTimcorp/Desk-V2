@@ -101,6 +101,7 @@ Liste vivante : Baptiste et Tim expliquent, Claude note ici et tient l'état à 
 | 86 | Clôture du mercredi (triple swap) à **22h** au lieu de 21h (Tim 20/12) : bot, plan d'entrée, alerte du mercredi. Le backtest (`mm_compute.py`) garde 21h | ✅ |
 | 87 | Backtest : la période backtestée saisie par paire (« du … au … ») disparaissait à chaque redémarrage du desk en ligne : elle n'était pas dans les données sauvegardées sur le Drive (`synchro.py`, clé `bt_periodes`). Elle l'est maintenant (Tim 21/12) | ✅ |
 | 88 | Desk en ligne : plus de données perdues pendant une mise à jour (l'ancien serveur sauvait après que le nouveau avait relu la sauvegarde, puis le nouveau l'écrasait). Au démarrage : fusion des versions des 36 dernières heures de serveur.json.gz ; avant chaque sauvegarde : fusion de la version d'un autre serveur. Récupère aussi les 2 backtests du 21/12 | Signalé par Baptiste 21/12 | ✅ fait |
+| 89 | Backtest (Baptiste 21/12, trade du 10/04/24) : PE marquait le 0,5 « pas déclenché » alors qu'il était touché (la bougie du 1 du Fibo touchait le TP posé sur le 1 = faux « TP avant »). Corrigé (`pe_niveaux(tp_des)`). Et règle de Tim étendue à Baptiste : 0,5 touché puis TP avant ton OB = OB « pas de trade », hors stats, le 0,5 affiché avec son R (`_tp_annule`). Anciens backtests recalculés (`PE_VERSION`) | ✅ |
 
 ## Idées pour plus tard (après la phase 1)
 | Besoin | Phase |

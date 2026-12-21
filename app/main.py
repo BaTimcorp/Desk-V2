@@ -1623,7 +1623,7 @@ def _appliquer_frais(lignes):
 
 def _autres_pris(pe):
     """Niveaux déclenchés alors que ton OB a été annulé (ex. le 0,5) : nom + R sans coupe."""
-    return [{"nom": z.get("nom"), "cle": z["cle"], "r": z.get("brut")} for z in pe or []
+    return [{"nom": z.get("nom"), "cle": z["cle"], "r": z.get("brut") if "brut" in z else z.get("pe")} for z in pe or []
             if z.get("etat") == "oui" and z["cle"] != "mon_ob"]
 
 
@@ -1845,7 +1845,7 @@ def _completer_bt(f, compte=None):
     return True
 
 
-PE_VERSION = 2     # 2 = la bougie du 1 du Fibo n'annule plus les ordres PE (Baptiste 21/12) : anciens backtests recalculés
+PE_VERSION = 3     # 2 = la bougie du 1 du Fibo n'annule plus les ordres PE ; 3 = TP avant l'OB = ordre annulé pour tous (Baptiste 21/12) : anciens backtests recalculés
 REGLE_TP = 3      # 1 = TP avant l'OB ; 2 = entrée de l'outil Position + résultat sans coupe (Tim 10/12) ; 3 = pas d'entrée pendant le rollover (Tim 14/12)
 
 
@@ -1871,6 +1871,12 @@ def _ut_minutes(ut):
             else max(1, int(float(u))) if u else 15
     except (ValueError, KeyError):
         return 15
+
+
+def _tp_annule():
+    """« 0,5 touché puis TP avant l'OB = ordre OB annulé, hors stats » : Tim (10/12) puis Baptiste (21/12). Seule cette
+    partie s'applique à Baptiste ; le reste des règles de Tim (_regle_tp) ne change pas ses backtests."""
+    return True
 
 
 def _regle_tp():
@@ -2206,7 +2212,7 @@ def _calcul_bt(f, compte=None):
     pe = fiche_bt.pe_niveaux(b, bougies, coupes_pe, f.niveaux, calendar.timegm(depuis_pe.timetuple()),
                              (f.fibo or {}).get("n50"), regle, tp_des)
     ph = fiche_bt.phases({**(f.fibo or {}), "symbole": f.symbole}, bougies, f.niveaux, stop=f.stop, tp=f.tp if regle else None) if f.fibo else None
-    invalide = fiche_bt.tp_avant(f.fibo, bougies, f.entree, f.tp) if regle else None
+    invalide = fiche_bt.tp_avant(f.fibo, bougies, f.entree, f.tp) if (regle or _tp_annule()) else None
     if regle and f.limite is not None:               # « OB non pris » : les niveaux plus loin que ce prix sortent de la data
         hors = fiche_bt.hors_limite(pe, (ph or {}).get("par_ob"), f.limite, f.stop < f.entree)
         if "mon_ob" in hors and not invalide:
