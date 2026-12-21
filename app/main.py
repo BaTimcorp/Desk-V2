@@ -1761,7 +1761,8 @@ def _ecrire_bt(f, bid=None):
     b = _bt_dict(f)
     brut = {"niveaux": f.niveaux or [], "fibo": f.fibo, "ob": f.ob, "ut": f.ut, "session": f.session, "phases": f.phases,
             "reactions": f.reactions, "pe": f.pe, "symbole_mt5": f.symbole, "pris_dans": "v2", "day_range_pct": f.amplitude,
-            "tendance": f.tendance, "notes": f.notes, "labo": f.labo, "invalide": f.invalide, "regle_tp": f.regle_tp, "limite": f.limite}
+            "tendance": f.tendance, "notes": f.notes, "labo": f.labo, "invalide": f.invalide, "regle_tp": f.regle_tp, "limite": f.limite,
+            "pe_v": PE_VERSION if f.pe is not None else None}
     for cle in ("tendance", "notes", "labo"):            # fiche recollée / modifiée sans ces infos : on garde les anciennes
         if brut[cle] is not None or bid is None:
             continue
@@ -1844,6 +1845,7 @@ def _completer_bt(f, compte=None):
     return True
 
 
+PE_VERSION = 2     # 2 = la bougie du 1 du Fibo n'annule plus les ordres PE (Baptiste 21/12) : anciens backtests recalculés
 REGLE_TP = 3      # 1 = TP avant l'OB ; 2 = entrée de l'outil Position + résultat sans coupe (Tim 10/12) ; 3 = pas d'entrée pendant le rollover (Tim 14/12)
 
 
@@ -1859,6 +1861,16 @@ def _entree_tim(f):
     x = next((o for o in (d.get("phases") or {}).get("par_ob") or [] if o["cle"] == "mon_ob"), None)
     if x and not x["correction"].get("en_cours"):
         f.ouvert = x["correction"]["fin"][:16]
+
+
+def _ut_minutes(ut):
+    """UT du graphique TradingView en minutes : « 15 », « M15 », « 60 », « H1 », « 240 »… (15 si illisible)."""
+    u = str(ut or "").strip().upper()
+    try:
+        return max(1, int(u[1:]) * {"M": 1, "H": 60, "D": 1440}[u[0]]) if u[:1] in "MHD" and u[1:].isdigit() \
+            else max(1, int(float(u))) if u else 15
+    except (ValueError, KeyError):
+        return 15
 
 
 def _regle_tp():
@@ -1987,7 +1999,8 @@ def _rattrapage_bt():
             if not brut.get("fibo") or (ph.get("version") == 7 and (r.get("r") is not None or brut.get("invalide"))
                                         and ((brut.get("regle_tp") or 0) >= REGLE_TP or r["source"] != "v2:tim")
                                         and rx.get("version") == fiche_bt.VERSION_REACTIONS and rx.get("fini")
-                                        and brut.get("pe") is not None and brut.get("day_range_pct") is not None
+                                        and brut.get("pe") is not None and brut.get("pe_v") == PE_VERSION
+                                        and brut.get("day_range_pct") is not None
                                         and (brut.get("labo") or {}).get("version") == labo_v2.VERSION):
                 lab = brut.get("labo") or {}
                 if brut.get("fibo") and _note_manque(lab) and mt5_source.disponible() and not coupe:
@@ -2184,8 +2197,14 @@ def _calcul_bt(f, compte=None):
     coupes_pe = coupes
     if regle and depuis_pe < o:                     # un niveau touché avant ton entrée : il faut aussi les news d'avant
         coupes_pe = sorted(set(coupes) | set(fiche_bt.news_coupe(f.symbole, depuis_pe.isoformat(timespec="minutes"), pv1)))
+    tp_des = None                                   # la bougie du 1 du Fibo touche le TP mis sur le 1 : pas un TP atteint
+    if f.fibo and f.fibo.get("fin"):
+        try:
+            tp_des = calendar.timegm(marche.paris(float(f.fibo["fin"])).timetuple()) + 60 * _ut_minutes(f.ut)
+        except (TypeError, ValueError):
+            pass
     pe = fiche_bt.pe_niveaux(b, bougies, coupes_pe, f.niveaux, calendar.timegm(depuis_pe.timetuple()),
-                             (f.fibo or {}).get("n50"), regle)
+                             (f.fibo or {}).get("n50"), regle, tp_des)
     ph = fiche_bt.phases({**(f.fibo or {}), "symbole": f.symbole}, bougies, f.niveaux, stop=f.stop, tp=f.tp if regle else None) if f.fibo else None
     invalide = fiche_bt.tp_avant(f.fibo, bougies, f.entree, f.tp) if regle else None
     if regle and f.limite is not None:               # « OB non pris » : les niveaux plus loin que ce prix sortent de la data

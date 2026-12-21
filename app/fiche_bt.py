@@ -533,11 +533,13 @@ def niveau_entree(z, sens):
     return z.get("haut") if sens == "long" else z.get("bas")
 
 
-def pe_niveaux(bt, bougies, news, niveaux, depuis=None, demi=None, complet=False):
+def pe_niveaux(bt, bougies, news, niveaux, depuis=None, demi=None, complet=False, tp_des=None):
     """Pour chaque niveau : ordre limite à son entrée, même stop, cible = TP. Déclenché si le prix l'atteint
     avant le TP (sinon le setup est parti sans toi). Résultat PE (jour) / PE ON / TP si déclenché.
     complet (Tim 10/12) : le TP n'annule qu'une fois le 0,5 (`demi`) touché, et on récolte aussi le résultat SANS coupe
-    (ni heure, ni news, ni nuit : SL ou TP, 7 jours max) + les minutes avant la prochaine news, pour filtrer après."""
+    (ni heure, ni news, ni nuit : SL ou TP, 7 jours max) + les minutes avant la prochaine news, pour filtrer après.
+    tp_des (Baptiste 21/12) : le TP n'annule qu'à partir de cette heure (fin de la bougie du 1 du Fibo) : la bougie
+    du plus bas / plus haut de l'impulsion touche forcément un TP mis sur le 1, ce n'est pas un TP atteint."""
     sens, stop, tp = bt["sens"], bt["stop"], bt.get("tp")
     sign = 1 if sens == "long" else -1
     debut = depuis or calendar.timegm(datetime.fromisoformat(bt["ouvert"]).timetuple())
@@ -560,7 +562,7 @@ def pe_niveaux(bt, bougies, news, niveaux, depuis=None, demi=None, complet=False
         for c in cands:
             if not arme:
                 arme = (c["l"] <= demi) if sign > 0 else (c["h"] >= demi)
-            elif tp is not None and (c["h"] >= tp if sign > 0 else c["l"] <= tp):
+            elif tp is not None and (tp_des is None or c["t"] >= tp_des) and (c["h"] >= tp if sign > 0 else c["l"] <= tp):
                 break                                        # TP atteint avant : ordre jamais déclenché
             if not en_rollover(c["t"]) and ((c["l"] <= px) if sign > 0 else (c["h"] >= px)):
                 touche = c
