@@ -217,7 +217,8 @@ tbody tr:hover td{background:rgba(255,255,255,.025)}
 .vue[hidden]{display:none}
 .barre{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .barre .info{font-size:12.5px;color:var(--t3);margin-left:auto}
-#ba-teste{margin-left:0;display:flex;align-items:center;gap:6px}
+#ba-teste{margin-left:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#ba-teste[hidden]{display:none}
 #ba-teste input{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:var(--t1,#e6e9f2);padding:4px 8px;font:inherit;color-scheme:dark}
 .btn{all:unset;cursor:pointer;padding:9px 16px;border-radius:12px;font-size:13px;font-weight:600;color:#fff;
   background:linear-gradient(135deg,var(--bleu),var(--violet));box-shadow:0 6px 18px rgba(99,102,241,.35)}
@@ -246,7 +247,9 @@ table.mois .sep{border-left:1px solid var(--ln)}
 .actif:hover{background:rgba(255,255,255,.07);border-color:rgba(139,92,246,.45);transform:translateY(-2px)}
 .actif-h{display:flex;justify-content:space-between;align-items:center;font-size:15px}
 .pastille{font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px} .pastille.pos{background:rgba(52,211,153,.15);color:var(--up)} .pastille.neg{background:rgba(251,113,133,.15);color:var(--dn)}
-.actif-p{font-size:11.5px;color:var(--t3)}
+.duree{all:unset;display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--t3);white-space:nowrap;width:fit-content}
+.duree b{font-size:12px;font-weight:700;color:#C4B5FD;background:rgba(139,92,246,.16);border:1px solid rgba(139,92,246,.3);padding:2px 9px;border-radius:999px}
+button.duree{cursor:pointer} button.duree:hover{color:var(--tx)} button.duree:focus-visible{outline:2px solid var(--bleu);outline-offset:3px;border-radius:999px}
 .actif-c svg{width:100%;height:40px;display:block}
 .actif-wr{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--t2)} .actif-wr b{color:var(--tx)}
 .actif-wr i{display:block;height:5px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden} .actif-wr i b{display:block;height:100%;border-radius:4px}
@@ -1124,7 +1127,7 @@ html.modale{overflow:hidden}
   </div>
   <!-- page d'un actif -->
   <div id="bt-actif" class="vue" hidden>
-    <div class="barre"><a class="retour" href="#backtest">← Toutes les paires</a><h2 class="titre-actif" id="ba-titre"></h2><span class="info" id="ba-periode"></span><span class="info" id="ba-teste" title="Jusqu'où tu as backtesté cette paire, même sans trade à la fin : enregistré tout seul">Backtestée du <input type="date" id="ba-t-debut"> au <input type="date" id="ba-t-fin"></span><button class="btn bt-nouveau droite">+ Nouveau backtest</button></div>
+    <div class="barre"><a class="retour" href="#backtest">← Toutes les paires</a><h2 class="titre-actif" id="ba-titre"></h2><button type="button" class="duree" id="ba-periode" aria-expanded="false" aria-controls="ba-teste" title="Clique pour changer les dates du backtest"></button><span class="info" id="ba-teste" hidden>Backtestée du <input type="date" id="ba-t-debut"> au <input type="date" id="ba-t-fin"></span><button class="btn bt-nouveau droite">+ Nouveau backtest</button></div>
     <div class="row6" id="ba-kpis"></div>
     <div class="glass panel">
       <div class="hd"><h2>Courbe d'équité</h2></div>
@@ -1285,7 +1288,7 @@ html.modale{overflow:hidden}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-22 12:00";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-22 14:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -4447,7 +4450,24 @@ const MOIS = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Aoû", "Sep",
 const kpi = (l, v, s = "", c = "", hero = false) => `<div class="glass kpi${hero ? " hero" : ""}"><div class="l">${l}</div><div class="big num ${c}">${v}</div><div class="s">${s}</div></div>`;
 const optsBT = () => ({box: "#chart-bt", bulle: "#bulle-bt", unite: "R", cle: BT_FILTRE + BT_PLAN + BT_SENS + BT_FRAIS + [...BT_ANNEES]});
 const optsBA = () => ({box: "#chart-ba", bulle: "#bulle-ba", unite: "R", cle: BT_ACTIF + BT_FILTRE + [...BT_ANNEES]});
-const moisEntre = (a, b) => { if (!a || !b) return 0; return (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7)) + 1; };
+// durée backtestée en années pleines (Tim 22/12 : « 4 ans », pas « 47 mois »). Dates saisies par Tim d'abord ; sinon premier et dernier
+// trade, où un mois sans trade au début ou à la fin de l'année ne compte pas. Moins d'un an ou année entamée : les mois restent affichés.
+function dureeBT(a, b, saisi) {
+  if (!a || !b) return null;
+  const lire = x => [+x.slice(0, 4), +x.slice(5, 7), +x.slice(8, 10)];
+  const [a1, m1, j1] = lire(a), [a2, m2, j2] = lire(b);
+  let d = a1 * 12 + m1 - 1, f = a2 * 12 + m2 - 1;               // en mois
+  if (saisi) { if (j1 > 15) d++; if (j2 > 15) f++; }            // 31/12 = 01/01
+  else { f++; if (f - d >= 10) { if (d % 12 === 1) d--; if (f % 12 === 11) f++; } }
+  const n = Math.max(1, f - d), ans = Math.floor(n / 12), mois = n % 12;
+  const fin = Math.floor((mois ? f - 1 : f) / 12), deb = Math.floor(d / 12);
+  return {texte: [ans ? `${ans} an${ans > 1 ? "s" : ""}` : "", mois ? `${mois} mois` : ""].filter(Boolean).join(" "), annees: deb === fin ? `${deb}` : `${deb} → ${fin}`};
+}
+function dureeHtml(sym, debut, fin) {
+  const p = BT_SOURCE !== "reels" && !BT_ANNEES.size && BT_PER[sym];   // années filtrées ou vrais trades : ce qui est affiché, pas la période saisie
+  const d = p && p.debut && p.fin ? dureeBT(p.debut, p.fin, true) : dureeBT(debut, fin, false);
+  return d ? `<b>${d.texte}</b><span class="num">${d.annees}</span>` : "";
+}
 
 // une ligne par année : les 12 mois (R total, couleur selon l'ampleur) puis les chiffres de l'année
 function tableAnnees(lst, mois) {
@@ -4519,20 +4539,22 @@ let BT_PER = {};
 async function chargerPeriodes() {
   try { BT_PER = await api("/api/bt/periodes") || {}; } catch { BT_PER = {}; }
 }
-const perTexte = s => { const p = BT_PER[s]; return p ? `backtestée ${p.debut ? dateCourte(p.debut) : "?"} → ${p.fin ? dateCourte(p.fin) : "?"}` : ""; };
 async function ecrirePeriode() {
   if (!BT_ACTIF) return;
   try { BT_PER = await api("/api/bt/periodes", {method: "PUT", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({symbole: BT_ACTIF, debut: $("#ba-t-debut").value || null, fin: $("#ba-t-fin").value || null})}); }
   catch (e) { alerte(e.message); }
+  dureeActif();
 }
+let BA_DATES = [];
+const dureeActif = () => { $("#ba-periode").innerHTML = dureeHtml(BT_ACTIF, ...BA_DATES) || "Dates du backtest"; };
+$("#ba-periode").onclick = () => { const z = $("#ba-teste"); z.hidden = !z.hidden; $("#ba-periode").setAttribute("aria-expanded", !z.hidden); };
 $("#ba-t-debut").onchange = ecrirePeriode; $("#ba-t-fin").onchange = ecrirePeriode;
 function afficherActifs() {
   const lst = BT_DATA.actifs.slice().sort((a, b) => BT_TRI === "nom" ? a.symbole.localeCompare(b.symbole) : BT_TRI === "n" ? b.n - a.n : b.r - a.r);
   $("#bt-actifs").innerHTML = lst.map(a => `<a class="actif" href="#backtest/${encodeURIComponent(a.symbole)}">
     <div class="actif-h"><b>${esc(a.symbole)}</b><span class="pastille ${a.r >= 0 ? "pos" : "neg"}">${rr(a.r)}</span></div>
-    <div class="actif-p">${dateCourte(a.debut)} → ${dateCourte(a.fin)} · ${moisEntre(a.debut, a.fin)} mois</div>
-    ${BT_PER[a.symbole] ? `<div class="actif-p" style="color:var(--bleu)">${perTexte(a.symbole)}</div>` : ""}
+    <div class="duree">${dureeHtml(a.symbole, a.debut, a.fin)}</div>
     <div class="actif-c">${mini(a.seq)}</div>
     <div class="actif-wr"><span>Réussite <b>${nb(a.reussite, 0)} %</b></span><i><b style="width:${a.reussite}%;background:${a.reussite >= 60 ? "var(--up)" : a.reussite < 45 ? "var(--dn)" : "var(--bleu)"}"></b></i></div>
     <div class="actif-f"><span>${a.n + (a.sans_r || 0)} trades${a.sans_r ? ` <b style="color:var(--wn)" title="sans résultat : MM à calculer">(${a.sans_r} sans R)</b>` : ""}${a.annules ? ` <b class="muted" title="TP touché avant ton OB, ou OB non pris : pas compté">(+ ${a.annules} annulé${a.annules > 1 ? "s" : ""})</b>` : ""}</span><span>moy <b class="${cls(a.r_moyen)}">${rr(a.r_moyen)}</b></span><span>DD <b>${rr(a.dd)}</b></span></div></a>`).join("");
@@ -4543,7 +4565,7 @@ async function chargerActif(sym) {
     const [d] = await Promise.all([api(qsBT({symbole: sym})), chargerPeriodes()]);
     $("#ba-titre").textContent = sym;
     $("#ba-t-debut").value = (BT_PER[sym] || {}).debut || ""; $("#ba-t-fin").value = (BT_PER[sym] || {}).fin || "";
-    $("#ba-periode").textContent = d.debut ? `${dateCourte(d.debut)} → ${dateCourte(d.fin)} · ${moisEntre(d.debut, d.fin)} mois` : "";
+    BA_DATES = [d.debut, d.fin]; dureeActif();
     $("#ba-kpis").innerHTML =
       kpi("R total", rr(d.r_total), `${rr(d.r_moyen)} en moyenne`, cls(d.r_total), true) +
       kpi("Trades", d.n, d.n_avec_r < d.n ? `${d.n - d.n_avec_r} sans résultat` : "") +
