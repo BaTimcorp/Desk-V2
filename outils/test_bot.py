@@ -25,10 +25,10 @@ E = {}
 
 
 def remise():
-    E.update(bid=1.1, spread=.0001, pos=[], ordres=[], deals=[], envois=[], n=100, px={}, panne=None, muet=False)
+    E.update(bid=1.1, bids={}, spread=.0001, pos=[], ordres=[], deals=[], envois=[], n=100, px={}, panne=None, muet=False)
 
 
-def tick_info(s): return NT(dict(time=int(H["t"]) + 7200, bid=E["bid"], ask=round(E["bid"] + E["spread"], 5)))
+def tick_info(s): b = E["bids"].get(s, E["bid"]); return NT(dict(time=int(H["t"]) + 7200, bid=b, ask=round(b + E["spread"], 5)))
 def sym(s): return NT(dict(name=s, digits=5, point=1e-5, trade_tick_value=1.0, trade_tick_size=1e-5, volume_min=.01, volume_max=100.0, volume_step=.01,
                            trade_stops_level=0, filling_mode=1, currency_profit="USD", visible=True))
 def bars(pas, debut, fin):                     # prix par minute, en heure serveur
@@ -166,8 +166,28 @@ i = neuf(h=11, mn=25, cal=cl2); MECHE["v"] = 200.0; heure(11, 31); passe(2); ver
 rouge = (("USD", "Retail Sales", "forte", 14, 30),)
 i = neuf(h=13, cal=rouge); heure(14, 0); passe(2); a = P(i)["etat"]; heure(14, 31); passe(2); b = P(i)["etat"]; heure(15, 31); passe(5)
 verifie("news rouge : en place avant, retiré 1 h après, puis remis", (a, b, P(i)["etat"]) == ("place", "attente", "place"), (a, b, P(i)))
-i = neuf(); j = bot.armer(C, "GBPUSD", "BUY", 1.094, 1.091, 1.12, risque_pct=1)["id"]; passe(2); a = (P(i)["etat"], P(j)["etat"]); declenche(); passe(2)
-verifie("2 ordres corrélés : le 2e se déclenche, le 1er est retiré", a == ("place", "place") and P(j)["etat"] == "position" and P(i)["etat"] == "attente" and "corrélée" in P(i)["raison"], (a, P(i), P(j)))
+print("Setups corrélés : le plus proche")
+def paire(prix2, **k):                         # EURUSD achat 1.095 (50 pips) posé, puis GBPUSD achat
+    i = neuf(**k); j = bot.armer(C, "GBPUSD", "BUY", prix2, round(prix2 - .003, 5), 1.12, risque_pct=k.get("risque_pct", 1))["id"]; passe()
+    return i, j, lambda: (P(i)["etat"], P(j)["etat"])
+i, j, et = paire(1.094); verifie("le 2e est plus loin : il attend", et() == ("place", "attente") and "garde la place" in P(j)["raison"] and len(poses()) == 1, P(j))
+EG = bot.idees.SELL_MIN_SL["GBPUSD"] / bot.idees.SELL_MIN_SL["EURUSD"]     # même distance, rapportée au mouvement habituel de chaque paire
+i, j, et = paire(round(1.1 - .0045 * EG, 5)); n = len(E["envois"]); passe(30); verifie("presque au même niveau : aucun échange en 5 min", et() == ("place", "attente") and len(E["envois"]) == n, (et(), E["envois"][n:]))
+i, j, et = paire(1.098, risque_pct=2.5); verifie("le 2e nettement plus proche, 2,5 % chacun : échange, un seul ordre", et() == ("attente", "place") and len(E["ordres"]) == 1 and E["ordres"][0]["symbol"] == "GBPUSD", (P(i), P(j)))
+n = len(E["envois"]); passe(30); verifie("après l'échange : stable", et() == ("attente", "place") and len(E["envois"]) == n, et())
+E["bids"] = {"EURUSD": 1.0956, "GBPUSD": 1.1010}; passe(6); verifie("l'autre se rapproche nettement : échange retour", et() == ("place", "attente") and len(E["ordres"]) == 1 and E["ordres"][0]["symbol"] == "EURUSD", (P(i), P(j)))
+n = len(E["envois"])
+for k in range(40): E["bids"] = {"EURUSD": 1.0965 + .00015 * (k % 2), "GBPUSD": 1.098 + .0015 * EG - .00015 * (k % 2)}; passe()
+verifie("prix qui oscillent autour de l'égalité : 0 échange", len(E["envois"]) == n, E["envois"][n:])
+E["bids"] = {"GBPUSD": 1.1}; declenche(); passe(4); verifie("le posé se déclenche : l'autre bloqué pour la journée", et() == ("position", "attente") and "corrélée" in P(j)["raison"], P(j))
+i, j, et = paire(1.094); i2 = E["ordres"].pop()["ticket"]; E["pos"].append(dict(ticket=i2, symbol="EURUSD", type=0, price_open=1.095, sl=1.092, tp=1.105, magic=1, comment="", volume=.3, price_current=1.095, profit=0.0, swap=0.0, time=int(H["t"])))
+E["bids"] = {"GBPUSD": 1.0942}; passe(4); verifie("déclenché juste avant l'échange : le 2e n'est jamais posé", et() == ("position", "attente") and len(poses()) == 1, (et(), poses()))
+i, j, et = paire(1.094); n = len(E["envois"])
+for k in range(60): E["bids"] = {"EURUSD": 1.0965 + .0003 * (k % 2), "GBPUSD": 1.094 + .0015 * EG - .0003 * (k % 2)}; passe()
+verifie("gros va-et-vient (6 pips) pendant 10 min : 1 échange au plus", len(E["envois"]) - n <= 2 and len(E["ordres"]) == 1, E["envois"][n:]); E["bids"] = {}
+i = neuf(); j = bot.armer(C, "GBPUSD", "SELL", 1.106, 1.112, 1.09, risque_pct=1)["id"]; passe(2); verifie("sens opposé (pas corrélé) : les 2 posés", (P(i)["etat"], P(j)["etat"]) == ("place", "place"), (P(i), P(j)))
+i, j, et = paire(1.098, h=6, mn=50); passe(3); verifie("avant 7 h : rien", not poses()); heure(7, 1); passe(6); verifie("à 7 h : un seul ordre, le plus proche", et() == ("attente", "place") and len(E["ordres"]) == 1, (et(), P(i), P(j)))
+E["bids"] = {}
 i = neuf(); annonces._cache["data"] = []; bot.passer(C, log=lambda t: None); verifie("calendrier illisible : retiré", P(i)["etat"] == "attente", P(i))
 
 print("Position ouverte")

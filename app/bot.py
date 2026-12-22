@@ -7,6 +7,8 @@ setup confié par Tim sur 1 compte. Il n'a aucune règle à lui : mêmes calculs
 Ordre en attente : le plan dit NON (news, heure, amplitude, corrélation, nuit, frais) → ordre retiré ; le plan redit OUI →
   ordre remis au même prix, SL, TP, SI le prix n'a touché ni l'entrée, ni le SL, ni le TP entre-temps. Entrée touchée pendant
   l'absence → « à confirmer » (Tim dit OK). SL ou TP touché → setup fini.
+Setups corrélés sur un même compte (Tim 22/12) : un seul ordre posé à la fois, celui dont l'entrée est la plus proche ; échange
+  seulement si l'écart est net (ECART / RATIO), jamais d'aller-retour. Les garde-fous d'ordres.py ne changent pas.
 Position ouverte : à chaque échéance (10 min avant une news, clôture du soir, mercredi 22h, vendredi), UNE décision au prix de
   bascule : tenir ou fermer. Aucune mesure = fermer. Le bot ne déplace jamais le SL ni le TP.
 
@@ -22,6 +24,7 @@ from . import annonces, calculs, idees, marche, mt5_source, ordres, stockage
 PASSE = 10                      # s entre deux passages
 STABLE = 3                      # passages OUI d'affilée avant de poser / reposer
 FRAIS_MAX = 6                   # passages d'affilée avec des frais trop hauts avant de retirer (un pic de spread ne suffit pas)
+ECART, RATIO = 0.15, 0.75       # échange si l'autre est plus proche d'au moins 15 % d'un SL habituel ET au moins 25 % plus près
 RETARD = 55                     # min : une échéance manquée (PC coupé) est encore décidée pendant ce délai
 CALENDRIER_MAX = 12 * 3600      # calendrier des news plus vieux : on fait comme s'il y avait une news
 ACTIFS = ("attente", "envoi", "place", "position", "a_confirmer")
@@ -156,6 +159,63 @@ def _touche(p):
     return "entrée" if entree else None
 
 
+# ------------------------------------------------------------------ setups corrélés : le plus proche de son entrée (Tim 22/12)
+def _rivaux(p):
+    """Setups corrélés du même compte dont l'ordre est chez le broker (ou en cours d'envoi)."""
+    ex = idees.expo(p["symbole"], _sens(p))
+    return [q for q in plans(p["login"]) if q["id"] != p["id"] and q["etat"] in ("place", "envoi")
+            and any(ex.get(c) == v for c, v in idees.expo(q["symbole"], _sens(q)).items())]
+
+
+def _distance(p):
+    """(pips jusqu'à l'entrée, la même chose en « SL habituels » de la paire : compare des paires qui ne bougent pas pareil)."""
+    i = ordres.infos(p["symbole"])
+    px = i.get("ask") if p["sens"] == "BUY" else i.get("bid")
+    if not px:
+        raise RuntimeError("pas de prix")
+    pips = abs(px - p["prix"]) / i["pip"]
+    return pips, pips / idees.SELL_MIN_SL[annonces.symbole_base(p["symbole"])]
+
+
+def _en_jeu(p):
+    """Ce que l'ordre compte dans la perte du jour (comme ordres.journee) : jusqu'au SL, spread compris."""
+    o = ordres._d((ordres._appel("orders_get", ticket=p["ticket"]) or (None,))[0]) or {}
+    i = ordres.infos(p["symbole"])
+    lots = o.get("volume_current") or o.get("volume_initial") or 0
+    return ordres._valeur(p["symbole"], abs(p["prix"] - p["sl"]) + max(i["ask"] - i["bid"], 0), lots)
+
+
+def _retirer(cfg, p, note):
+    ordres.annuler(cfg, True, p["ticket"])           # échec (déclenché entre-temps…) = exception : l'autre n'est pas posé
+    _maj(p, note, etat="attente", ticket=None, depuis=time.time(), ok=0, frais=0)
+
+
+def _passe_devant(cfg, p):
+    """True = p peut être posé (les corrélés plus loin sont retirés). False = un corrélé garde sa place."""
+    rivaux = _rivaux(p)
+    if not rivaux:
+        return True
+    pips, d = _distance(p)
+    base = annonces.symbole_base
+    for q in rivaux:
+        if q["etat"] == "envoi":
+            _maj(p, raison=f"En attente : {base(q['symbole'])} est en cours d'envoi")
+            return False
+        qp, qd = _distance(q)
+        if qd - d < ECART or d > RATIO * qd:
+            _maj(p, raison=f"En attente : {base(q['symbole'])} (corrélé) garde la place : entrée à {qp:.0f} pips, ici {pips:.0f} (échange si l'écart est net, selon le mouvement habituel de chaque paire)")
+            return False
+    i = ordres.infos(p["symbole"])                   # avant de retirer l'autre : ce setup passera-t-il la perte du jour ?
+    c = ordres.calcul(p["symbole"], p["sens"], p["sl"], p["tp"], p["prix"], p["type"], p["risque_pct"])
+    j = ordres.journee(cfg, nouveau=(c.get("risque") or 0) + ordres._valeur(p["symbole"], max(i["ask"] - i["bid"], 0), c["lots"]))
+    if j["sans_sl"] or j["total"] - sum(map(_en_jeu, rivaux)) > j["limite"]:
+        _maj(p, raison="En attente : perte du jour max, l'échange ne passerait pas")
+        return False
+    for q in rivaux:
+        _retirer(cfg, q, f"Ordre retiré : {base(p['symbole'])} (corrélé) est plus proche de son entrée, à {pips:.0f} pips")
+    return True
+
+
 # ------------------------------------------------------------------ ce que Tim demande
 def armer(cfg, symbole, sens, prix, sl, tp=None, annul=None, risque_pct=None, type_="limite"):
     """Confie un setup au bot sur un compte. L'ordre partira au prochain passage où le plan dit OUI."""
@@ -266,6 +326,9 @@ def arreter_tout(login):
 # ------------------------------------------------------------------ un passage sur un compte (terminal déjà branché)
 def passer(cfg, log=print):
     for p in reversed(plans(cfg["login"])):        # du plus ancien au plus récent
+        p = _un(p["id"])                           # un corrélé a pu le retirer pendant ce passage
+        if p["etat"] not in ACTIFS:
+            continue
         try:
             {"attente": _attente, "a_confirmer": _a_confirmer, "envoi": _envoi, "place": _place, "position": _position}[p["etat"]](cfg, p)
             if p["alerte"] and p["etat"] != "position" and p["pause"] <= time.time():
@@ -302,6 +365,8 @@ def _attente(cfg, p):
     if p["ok"] < STABLE:
         return _maj(p, ok=p["ok"] + 1, raison="Le plan redit OUI, je vérifie que ça tient")
     if p["pause"] > time.time():
+        return
+    if not _passe_devant(cfg, p):
         return
     com = f"DeskV2b{p['id']}x{secrets.token_hex(3)}"
     _maj(p, etat="envoi", commentaire=com, absent=0)
