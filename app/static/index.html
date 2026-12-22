@@ -1108,6 +1108,7 @@ html.modale{overflow:hidden}
     <div class="barre">
       <div class="seg" id="bt-plan"><button data-p="0" class="on">Tous les trades</button><button data-p="1" title="Seulement ce que tu DEVRAIS prendre, dans la source choisie au-dessus : hors 12h30–13h30, hors mercredi/vendredi ≥ 17h, amplitude du jour < 0,7 % (mesurée sur les backtests V1 seulement), et sur deux setups corrélés le même jour on ne garde que le premier">Plan</button></div>
       <div class="seg" id="bt-sens"><button data-s="tous" class="on">Achats + ventes</button><button data-s="long">Achats</button><button data-s="short">Ventes</button></div>
+      <div class="seg" id="bt-micro" title="Micro trades = case « Micro trade » de la fiche (mouvement trop petit pour le prendre d&#x27;habitude)"><button data-m="tous" class="on">Avec micro</button><button data-m="sans">Sans micro</button><button data-m="seuls">Micro seuls</button></div>
       <div class="seg" id="bt-frais"><button data-f="0" class="on">Tel quel</button><button data-f="1" title="R − (spread FTMO médian de la paire + 0,7 pip de commission sur le forex) ÷ SL en pips, sur tous les trades">Avec frais</button></div>
       <span class="info" id="bt-frais-info"></span>
     </div>
@@ -1221,6 +1222,7 @@ html.modale{overflow:hidden}
       <div class="bte-seg" id="bte-propre"><button data-p="1"><span>✓</span> Oui, chart propre</button><button data-p="0"><span>✕</span> Non, juste le setup</button></div>
       <div id="bte-raisons-box" hidden><div class="sv-dim" style="font-size:12px;margin:10px 0 6px">Ce qui me dérange</div>
         <div class="bte-chips" id="bte-raisons"></div><div class="sv-dim" id="bte-raisons-auto" style="font-size:11.5px;margin-top:6px"></div></div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;cursor:pointer"><input type="checkbox" id="bte-micro" style="width:16px;height:16px;accent-color:#8B5CF6"> Micro trade <span class="aide" title="Mouvement trop petit pour que tu le prennes d&#x27;habitude. Filtre « Sans micro » / « Micro seuls » dans la liste des backtests">i</span></label>
     </div>
     <div class="bte-l" style="margin-top:16px">Captures</div>
     <div class="bte-tv"><button class="sv-btn bleu" id="bte-coller-img">📋 Coller la capture</button><span class="aide" title="Colle l&#x27;image copiée (presse-papier). Les captures de l&#x27;extension arrivent toutes seules avec « Coller depuis TradingView ».">i</span></div>
@@ -3045,6 +3047,7 @@ $("#bte-notes").onclick = e => {
 function bteRenduPris() {
   $("#bte-pris").hidden = !bteAncienPris(); if ($("#bte-notes-info")) bteRenduNotes();
   const p = BTE.propre === 0 ? 0 : 1;
+  $("#bte-micro").checked = !!BTE.micro;
   document.querySelectorAll("#bte-propre button").forEach(b => b.classList.toggle("on", +b.dataset.p === p));
   $("#bte-raisons-box").hidden = p !== 0;
   if (p !== 0) return;
@@ -3064,6 +3067,7 @@ function bteAutoRaisons() {               // règle auto de la V1 (Baptiste) : R
   BTE.autoSeul = BTE.raisons.includes("RR < 1.2") && BTE.raisons.length === 1;
   bteRenduPris();
 }
+$("#bte-micro").onchange = e => { BTE.micro = e.target.checked; };
 $("#bte-propre").onclick = e => { const b = e.target.closest("button"); if (!b) return; BTE.propre = +b.dataset.p; BTE.autoSeul = false; if (BTE.propre === 1) BTE.raisons = []; bteRenduPris(); };
 $("#bte-raisons").onclick = async e => {
   const sup = e.target.closest("[data-sup]");
@@ -3266,7 +3270,7 @@ function bteRenduTendance() {
 function bteCorps(extra = {}) {
   return {symbole: $("#bte-sym").value, entree: bteNum("#bte-entree"), stop: bteNum("#bte-stop"), tp: bteNum("#bte-tp"), ouvert: bteOuvert(),
           niveaux: BTE.niveaux || [], fibo: BTE.fibo, ob: BTE.ob, ut: BTE.ut || "", session: sessionDe($("#bte-heure").value),
-          propre: BTE.propre === 0 ? 0 : 1, raisons: BTE.propre === 0 ? BTE.raisons : [],
+          propre: BTE.propre === 0 ? 0 : 1, raisons: BTE.propre === 0 ? BTE.raisons : [], micro: !!BTE.micro,
           limite: BTE.limite ?? null, phases: (BTE.calc && BTE.calc.phases) || BTE.phases || null, tendance: BTE.tendance || null,
           notes: Object.keys(BTE.notes || {}).length ? BTE.notes : null, ...extra};
 }
@@ -3535,7 +3539,7 @@ $("#bte-tf").onclick = e => { const b = e.target.closest("button[data-tf]"); if 
 
 // --- ouvrir / enregistrer / supprimer ---
 async function ouvrirEditeur(id) {
-  Object.assign(BTE, {id: id || null, limite: null, limiteOn: false, phases: null, invalide: null, niveaux: [], fibo: null, ob: null, ut: "", caps: [], capsChargees: true, calc: null, calcCle: "", mmAll: {}, why: {}, news: null, newsCle: "", propre: 1, raisons: [], autoSeul: false, heureFixe: !!id, heureAuto: "", tendance: null, notes: {}});
+  Object.assign(BTE, {id: id || null, limite: null, limiteOn: false, phases: null, invalide: null, niveaux: [], fibo: null, ob: null, ut: "", caps: [], capsChargees: true, calc: null, calcCle: "", mmAll: {}, why: {}, news: null, newsCle: "", propre: 1, raisons: [], micro: false, autoSeul: false, heureFixe: !!id, heureAuto: "", tendance: null, notes: {}});
   bteFermerGraph(); bteMsg("");
   await bteChargerRaisons();
   if (!ACTIFS_HTML) { try { remplirActifs(await api("/api/symboles" + qs())); } catch {} }
@@ -3552,7 +3556,7 @@ async function ouvrirEditeur(id) {
     if (![...$("#bte-sym").options].some(o => o.value === sym)) $("#bte-sym").prepend(new Option(sym, sym));
     $("#bte-sym").value = sym; $("#bte-entree").value = b.entree ?? ""; $("#bte-stop").value = b.stop ?? ""; $("#bte-tp").value = b.tp ?? "";
     if (b.ouvert) { $("#bte-date").value = b.ouvert.slice(0, 10); $("#bte-heure").value = b.ouvert.slice(11, 16); }
-    Object.assign(BTE, {niveaux: b.niveaux || [], fibo: b.fibo || null, ob: b.ob || null, ut: b.ut || "", mmAll: b.mm || {}, desk: b, limite: b.limite ?? null, limiteOn: b.limite != null, propre: b.propre === 0 ? 0 : 1, phases: b.phases || null, invalide: b.invalide || null, tendance: b.tendance || null, notes: {...(b.notes || {})},
+    Object.assign(BTE, {niveaux: b.niveaux || [], fibo: b.fibo || null, ob: b.ob || null, ut: b.ut || "", mmAll: b.mm || {}, desk: b, limite: b.limite ?? null, limiteOn: b.limite != null, propre: b.propre === 0 ? 0 : 1, micro: !!b.micro, phases: b.phases || null, invalide: b.invalide || null, tendance: b.tendance || null, notes: {...(b.notes || {})},
       raisons: (b.raisons || []).filter(Boolean),
       caps: (b.captures || []).map(c => ({...c, neuf: false})), capsChargees: false});
   } else $("#bte-sym").value = ACTIFS.find(n => baseSym(n) === "EURUSD") || ACTIFS[0] || "";
@@ -4448,8 +4452,8 @@ let BT_FILTRE = "tous", BT_TRI = "r", BT_ANNEES = new Set(), BT_DATA = null, BT_
 const dateCourte = t => t ? t.slice(8, 10) + "/" + t.slice(5, 7) + "/" + t.slice(2, 4) : "—";
 const MOIS = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Aoû", "Sep", "Oct", "Nov", "Déc"];
 const kpi = (l, v, s = "", c = "", hero = false) => `<div class="glass kpi${hero ? " hero" : ""}"><div class="l">${l}</div><div class="big num ${c}">${v}</div><div class="s">${s}</div></div>`;
-const optsBT = () => ({box: "#chart-bt", bulle: "#bulle-bt", unite: "R", cle: BT_FILTRE + BT_PLAN + BT_SENS + BT_FRAIS + [...BT_ANNEES]});
-const optsBA = () => ({box: "#chart-ba", bulle: "#bulle-ba", unite: "R", cle: BT_ACTIF + BT_FILTRE + [...BT_ANNEES]});
+const optsBT = () => ({box: "#chart-bt", bulle: "#bulle-bt", unite: "R", cle: BT_FILTRE + BT_PLAN + BT_SENS + BT_FRAIS + BT_MICRO + [...BT_ANNEES]});
+const optsBA = () => ({box: "#chart-ba", bulle: "#bulle-ba", unite: "R", cle: BT_ACTIF + BT_FILTRE + BT_MICRO + [...BT_ANNEES]});
 // durée backtestée en années pleines (Tim 22/12 : « 4 ans », pas « 47 mois »). Dates saisies par Tim d'abord ; sinon premier et dernier
 // trade, où un mois sans trade au début ou à la fin de l'année ne compte pas. Moins d'un an ou année entamée : les mois restent affichés.
 function dureeBT(a, b, saisi) {
@@ -4496,14 +4500,15 @@ function barreAnnees(toutes) {
   $("#bt-annees").innerHTML = toutes.length < 2 ? "" : `<button data-a="" class="${BT_ANNEES.size ? "" : "on"}">Toutes</button>` +
     toutes.map(a => `<button data-a="${a}" class="${BT_ANNEES.has(a) ? "on" : ""}">${a}</button>`).join("");
 }
-let BT_SOURCE = "tout", BT_PLAN = "0", BT_SENS = "tous", BT_FRAIS = "0";
+let BT_SOURCE = "tout", BT_PLAN = "0", BT_SENS = "tous", BT_FRAIS = "0", BT_MICRO = "tous";
+try { BT_MICRO = localStorage.getItem("btMicro") || "tous"; } catch {}
 try { BT_SOURCE = localStorage.getItem("btSource") || "tout"; BT_PLAN = localStorage.getItem("btPlan") || "0"; BT_SENS = localStorage.getItem("btSens") || "tous"; BT_FRAIS = localStorage.getItem("btFrais") || "0"; } catch {}
 if (BT_SOURCE === "plan" || BT_SOURCE === "reels") {               // anciens boutons Plan / Réels (retirés 06/12) : on revient
   BT_SOURCE = "tout"; BT_PLAN = "0";                               // sur V1 + V2, tous les trades, ET on l'enregistre (sinon le
   try { localStorage.setItem("btSource", "tout"); localStorage.setItem("btPlan", "0"); } catch {}   // Plan revenait à chaque F5)
 }
 function qsBT(extra = {}) {
-  const p = new URLSearchParams({propres: BT_FILTRE, source: BT_SOURCE, plan: BT_PLAN, sens: BT_SENS, frais: BT_FRAIS, ...extra});
+  const p = new URLSearchParams({propres: BT_FILTRE, source: BT_SOURCE, plan: BT_PLAN, sens: BT_SENS, frais: BT_FRAIS, micro: BT_MICRO, ...extra});
   if (BT_ANNEES.size) p.set("annees", [...BT_ANNEES].join(","));
   return "/api/backtests?" + p;
 }
@@ -4590,7 +4595,7 @@ function tableBT(lst, avecSym) {
       <td><span class="side ${achat ? "buy" : "sell"}">${achat ? "LONG" : "SHORT"}</span></td>
       <td class="n num">${prix(b.entree, k)}</td><td class="n num muted">${prix(b.stop, k)}</td><td class="n num muted">${prix(b.tp, k)}</td>
       <td class="n num ${cls(b.r)}">${b.invalide ? '<span class="tag" title="TP touché avant ton OB, ou OB non pris : ne compte pas dans les stats">OB : pas de trade</span>' + ((b.autres_pris || []).length ? `<div style="font-size:11.5px;white-space:normal;max-width:190px;margin-left:auto">${autresPris(b.autres_pris)}</div>` : "") : b.r == null ? '<span class="tag" style="color:var(--wn)">MM à calculer</span>' : rr(b.r)}</td>
-      <td><span class="tag">${b.propre === 0 ? "Setup seul" : "Propre"}</span></td><td>${b.v === "v2" ? `<span title="${esc(b.note_detail || "")}">${noteBadge(b.note_desk)}</span>` : ""}</td><td><span class="vtag ${b.v}">${b.v === "reel" ? "RÉEL" : (b.v || "v1").toUpperCase()}</span></td></tr>`; }).join("")}</tbody></table>`;
+      <td><span class="tag">${b.propre === 0 ? "Setup seul" : "Propre"}</span>${b.micro ? ' <span class="tag" title="Micro trade">Micro</span>' : ""}</td><td>${b.v === "v2" ? `<span title="${esc(b.note_detail || "")}">${noteBadge(b.note_desk)}</span>` : ""}</td><td><span class="vtag ${b.v}">${b.v === "reel" ? "RÉEL" : (b.v || "v1").toUpperCase()}</span></td></tr>`; }).join("")}</tbody></table>`;
 }
 document.addEventListener("click", e => {
   const tr = e.target.closest("tr[data-bt]");
@@ -4610,7 +4615,7 @@ async function ouvrirFiche(id) {
   const raisons = (b.raisons || []).filter(Boolean);
   let h = `<div class="btf-grille">${case_("Entrée", prix(b.entree, k))}${case_("Stop", prix(b.stop, k), "dn")}${case_("TP", prix(b.tp, k), "up")}
     ${case_("Sortie", prix(b.sortie, k))}${case_("Résultat", b.invalide ? "OB : pas de trade (TP avant)" + ((b.invalide.autres || []).length ? `<div style="font-size:12px">${autresPris(b.invalide.autres)}</div>` : "") : b.r == null ? "—" : rr(b.r), cls(b.r))}${case_("RR du TP", b.rr_tp == null ? "—" : "1 : " + nb(b.rr_tp))}
-    ${case_("Chart", b.propre === 0 ? "Setup seul" : "Propre")}${Object.entries(b.extra || {}).map(([c, v]) => case_(EXTRA[c] || c, esc(v))).join("")}</div>`;
+    ${case_("Chart", (b.propre === 0 ? "Setup seul" : "Propre") + (b.micro ? " · micro trade" : ""))}${Object.entries(b.extra || {}).map(([c, v]) => case_(EXTRA[c] || c, esc(v))).join("")}</div>`;
   if (raisons.length) h += `<div class="btf-t">Raisons « setup seul »</div><div>${raisons.map(r => `<span class="tag" style="margin:0 6px 6px 0;display:inline-block">${esc(r)}</span>`).join("")}</div>`;
   if (b.modes.length) h += `<div class="btf-t">Money management</div><div class="tab"><table><thead><tr><th>Mode</th><th class="n">R</th><th class="n">Durée</th><th>Fin</th></tr></thead><tbody>${
     b.modes.map(m => `<tr><td><b>${esc(m.nom)}</b></td><td class="n num ${cls(m.r)}">${m.r == null ? "—" : rr(m.r)}</td><td class="n num muted">${m.dur != null ? esc(m.dur) + (typeof m.dur === "number" ? " min" : "") : "—"}</td>
@@ -4641,7 +4646,10 @@ function btSeg2() {
   document.querySelectorAll("#bt-plan button").forEach(x => x.classList.toggle("on", x.dataset.p === BT_PLAN));
   document.querySelectorAll("#bt-sens button").forEach(x => x.classList.toggle("on", x.dataset.s === BT_SENS));
   document.querySelectorAll("#bt-frais button").forEach(x => x.classList.toggle("on", x.dataset.f === BT_FRAIS));
+  document.querySelectorAll("#bt-micro button").forEach(x => x.classList.toggle("on", x.dataset.m === BT_MICRO));
 }
+$("#bt-micro").onclick = e => { const b = e.target.closest("button"); if (!b) return;
+  BT_MICRO = b.dataset.m; try { localStorage.setItem("btMicro", BT_MICRO); } catch {} btSeg2(); rechargerBT(); };
 $("#bt-frais").onclick = e => { const b = e.target.closest("button"); if (!b) return;
   BT_FRAIS = b.dataset.f; try { localStorage.setItem("btFrais", BT_FRAIS); } catch {} btSeg2(); rechargerBT(); };
 // état des spreads mesurés (Avec frais) ; mesure en cours = on recharge dans 20 s

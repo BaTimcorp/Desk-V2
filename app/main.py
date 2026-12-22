@@ -1458,14 +1458,18 @@ def _filtre_plan(lignes):
     return gardes
 
 
+MICRO_SQL = "COALESCE(brut,'') LIKE '%\"micro\": true%'"   # case « Micro trade » (rangée dans brut)
+
+
 @app.get("/api/backtests")
 def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source: str = "tout", plan: int = 0, sens: str = "tous",
-              frais: int = 0):
+              frais: int = 0, micro: str = "tous"):
     """Backtests + chiffres clés.
     source = v1 | v2 | tout (« plan » = ancien nom de tout + plan=1) ; plan = 1 : seulement les trades conformes au
     plan, calculé DANS la source choisie (Tim 06/12) ; sens = tous | long | short (filtré APRÈS le plan, pour que la
     règle « un seul de deux setups corrélés » voie aussi l'autre sens) ; propres = tous | propres (chart propre) | setup (setup seul) ;
-    annees = « 2025,2026 » (vide = toutes) ; symbole = une paire (page d'un actif), vide = tous."""
+    annees = « 2025,2026 » (vide = toutes) ; symbole = une paire (page d'un actif), vide = tous ;
+    micro = tous | sans | seuls (case « Micro trade » de la fiche, Baptiste 22/12)."""
     pv1 = profil_actif()["profil_v1"]
     if source == "plan":
         source, plan = "tout", 1
@@ -1480,8 +1484,13 @@ def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source
             cond.append("propre=0")
         if symbole:
             cond.append("symbole=?"); par.append(symbole.upper())
+        if micro == "sans":
+            cond.append(f"NOT ({MICRO_SQL})")
+        elif micro == "seuls":
+            cond.append(MICRO_SQL)
         lignes = [dict(r) for r in db.execute(
-            "SELECT id, source, symbole, sens, ouvert, ferme, entree, stop, tp, sortie, r, propre, mm, note"
+            "SELECT id, source, symbole, sens, ouvert, ferme, entree, stop, tp, sortie, r, propre, mm, note, "
+            + MICRO_SQL + " AS micro"
             + (", brut" if plan else "") + " FROM backtests"
             + (" WHERE " + " AND ".join(cond) if cond else "") + " ORDER BY ouvert", par)]
         if plan:
@@ -1675,7 +1684,7 @@ def backtest_fiche(bid: int):
              if (b.get("tp") and b.get("entree") and b.get("stop") and b["entree"] != b["stop"]) else None)
     extra = {k: brut.get(k) for k in ("session", "confidence", "emotion", "risk_pct", "timeframe", "setup")
              if brut.get(k) not in (None, "")}
-    v2 = {k: brut.get(k) for k in ("niveaux", "fibo", "ob", "ut", "symbole_mt5", "session", "phases", "tendance", "notes", "labo", "invalide", "limite")} if (b["source"] or "").startswith("v2:") else {}
+    v2 = {k: brut.get(k) for k in ("niveaux", "fibo", "ob", "ut", "symbole_mt5", "session", "phases", "tendance", "notes", "labo", "invalide", "limite", "micro")} if (b["source"] or "").startswith("v2:") else {}
     if v2.get("invalide"):
         v2["invalide"] = {**v2["invalide"], "autres": _autres_pris(brut.get("pe"))}
     if v2.get("labo"):
@@ -1717,6 +1726,7 @@ class BtForm(BaseModel):
     session: str = ""
     mm: dict | None = None          # money management (onglet MM)
     propre: int | None = None       # « Je l'aurais pris ? » 1 = chart propre, 0 = juste le setup
+    micro: bool = False             # micro trade : mouvement trop petit pour le prendre d'habitude (Baptiste 22/12)
     raisons: list = []              # raisons « setup seul »
     phases: dict | None = None      # impulsion / correction / réaction (fiche_bt.phases)
     reactions: dict | None = None   # réaction aux niveaux (fiche_bt.reactions_bt), source « Backtests V2 » du Labo
@@ -1762,7 +1772,7 @@ def _ecrire_bt(f, bid=None):
     brut = {"niveaux": f.niveaux or [], "fibo": f.fibo, "ob": f.ob, "ut": f.ut, "session": f.session, "phases": f.phases,
             "reactions": f.reactions, "pe": f.pe, "symbole_mt5": f.symbole, "pris_dans": "v2", "day_range_pct": f.amplitude,
             "tendance": f.tendance, "notes": f.notes, "labo": f.labo, "invalide": f.invalide, "regle_tp": f.regle_tp, "limite": f.limite,
-            "pe_v": PE_VERSION if f.pe is not None else None}
+            "pe_v": PE_VERSION if f.pe is not None else None, "micro": bool(f.micro)}
     for cle in ("tendance", "notes", "labo"):            # fiche recollée / modifiée sans ces infos : on garde les anciennes
         if brut[cle] is not None or bid is None:
             continue
@@ -2015,7 +2025,7 @@ def _rattrapage_bt():
             jeton = _PROFIL.set(r["source"][3:])
             try:
                 f = BtForm(symbole=brut.get("symbole_mt5") or r["symbole"], entree=r["entree"], stop=r["stop"], tp=r["tp"],
-                           limite=brut.get("limite"), tendance=brut.get("tendance"), notes=brut.get("notes"), labo=brut.get("labo"),
+                           limite=brut.get("limite"), micro=bool(brut.get("micro")), tendance=brut.get("tendance"), notes=brut.get("notes"), labo=brut.get("labo"),
                            ouvert=r["ouvert"], niveaux=brut.get("niveaux") or [], fibo=brut.get("fibo"), ob=brut.get("ob"),
                            ut=brut.get("ut") or "", session=brut.get("session") or "", propre=r["propre"],
                            raisons=json.loads(r["raisons"] or "[]") if (r.get("raisons") or "").startswith("[") else [],
