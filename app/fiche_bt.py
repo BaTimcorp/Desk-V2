@@ -404,6 +404,12 @@ def touches(niveau, stop, cands, achat, un, debut, horizon_j=7, zero=None):
     return out
 
 
+def premier_contact(bougies, e_ts, entree, achat):
+    """1re bougie, à partir de `e_ts`, où le prix touche l'entrée (ordre limite), hors rollover. None = jamais touchée."""
+    return next((c for c in sorted(bougies, key=lambda c: c["t"]) if c["t"] >= e_ts and not en_rollover(c["t"])
+                 and ((c["l"] <= entree) if achat else (c["h"] >= entree))), None)
+
+
 def tp_avant(fibo, bougies, entree, tp):
     """Règle de Tim (10/12) : une fois le 0,5 du Fibo touché, si le prix va au TP AVANT de toucher `entree`, l'ordre est
     annulé ; un retour dans l'OB après ne compte pas. Le TP ne compte qu'après le 0,5 (sinon une mèche au ras du 0

@@ -1843,7 +1843,7 @@ def _completer_bt(f, compte=None):
         if ancien.get("note"):                            # la note A→D est calculée en fond (_rattrapage_bt) : save rapide
             f.labo["note"], f.labo["note_info"] = ancien["note"], ancien.get("note_info")
     f.niveaux = d.get("niveaux") or f.niveaux
-    if d.get("entree_rollover"):                          # entrée pendant le rollover : décalée à la 1re touche après (Tim 14/12)
+    if d.get("entree_rollover"):                          # heure d'entrée décalée au 1er contact avec l'entrée (Tim 14/12 et 22/12)
         f.ouvert, f.mm = d["ouvert"], d.get("management") or f.mm
     f.regle_tp, f.invalide = (REGLE_TP if _regle_tp() else None), d.get("invalide")
     if f.invalide:                                        # ordre annulé : pas de trade, donc aucun R dans les stats
@@ -2180,11 +2180,12 @@ def _calcul_bt(f, compte=None):
                                  "ouvre ce graphique dans MT5 et fais défiler jusqu'à cette date pour qu'il télécharge l'historique, puis réessaie")
     e_ts = calendar.timegm(o.timetuple())
     decale = None
-    if fiche_bt.en_rollover(e_ts):                  # entrée pendant le rollover (Tim 14/12) : prise à la 1re touche après
-        long = f.stop < f.entree
-        x = next((c for c in sorted(bougies, key=lambda c: c["t"]) if c["t"] >= e_ts and not fiche_bt.en_rollover(c["t"])
-                  and ((c["l"] <= f.entree) if long else (c["h"] >= f.entree))), None)
-        if x:
+    # ordre limite : le trade commence quand le prix touche l'entrée, pas au début du rectangle de l'outil Position (Tim 22/12 :
+    # EURUSD 30/05/23 compté +0,92 R sur une baisse d'AVANT l'entrée). Rollover (Tim 14/12) : 1re touche après, pour tous.
+    # Setup annulé (TP avant l'OB) : pas de trade, l'heure d'origine reste.
+    if fiche_bt.en_rollover(e_ts) or (_regle_tp() and not fiche_bt.tp_avant(f.fibo, bougies, f.entree, f.tp)):
+        x = fiche_bt.premier_contact(bougies, e_ts, f.entree, f.stop < f.entree)
+        if x and x["t"] > e_ts:
             decale = b["ouvert"]
             o = datetime.utcfromtimestamp(x["t"])
             b["ouvert"] = f.ouvert = o.isoformat(timespec="minutes")

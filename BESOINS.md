@@ -106,6 +106,7 @@ Liste vivante : Baptiste et Tim expliquent, Claude note ici et tient l'état à 
 | 90 | Trading, « Nouvel ordre » (Tim 22/12) : on ne voyait pas quel compte était utilisé. Choix du compte affiché en haut de l'onglet ; fiche de chaque compte (type, numéro, serveur, solde, équité, perdu aujourd'hui / max, déjà en jeu) ; comptes fermés au bot affichés en gris avec la raison ; risque en un clic (0,25 à 2 %). Aucun contrôle changé, aucun compte ouvert en plus : `/api/trading/comptes` est en lecture seule | ✅ |
 | 91 | Bot, setups corrélés (Tim 22/12, ex. EURCAD et GBPCAD en vente) : un seul ordre posé à la fois, celui dont l'entrée est la plus proche (distance rapportée au SL habituel de la paire) ; échange seulement si l'écart est net (≥ 15 % d'un SL habituel ET 25 % plus près), donc pas d'aller-retour. 2,5 % possible sur chacun. La limite de 5 % par jour ne change pas | ✅ |
 | 92 | Backtest, sessions par actif (Tim 22/12) : la durée backtestée s'affiche en années (« 4 ans · 2022 → 2026 ») au lieu de « 47 mois » et des dates complètes ; un mois sans trade au début ou à la fin ne compte plus. Dates modifiables sur la page de la paire, en cliquant sur la durée | ✅ |
+| 93 | Backtest de Tim (22/12, EURUSD 30/05/23 compté +0,92 R alors que c'est un SL) : le trade commence au 1er contact du prix avec l'entrée, plus au début du rectangle de l'outil Position. Vérifié sur ses 193 backtests V2 : 1 seul résultat change. Backtests de Baptiste inchangés | ✅ |
 
 ## Idées pour plus tard (après la phase 1)
 | Besoin | Phase |
