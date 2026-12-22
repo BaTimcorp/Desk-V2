@@ -752,7 +752,15 @@ html.modale{overflow:hidden}
 .tr-plan .bl{display:grid;grid-template-columns:112px 1fr;gap:8px;color:var(--t2)}.tr-plan .bl b{color:var(--tx)}
 .tr-go{text-align:center;padding:13px;font-size:14.5px}
 .bot-cpt{display:grid;gap:8px} .bot-cpt[hidden]{display:none}
-.bot-l{display:grid;grid-template-columns:auto minmax(0,1fr) 84px;gap:4px 12px;align-items:center;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid var(--ln);cursor:pointer}
+.tr-cpts{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font-size:13px;color:var(--t2)} .tr-cpts .seg{flex-wrap:wrap} .tr-cpts .seg button{border:1px solid var(--ln)}
+.cpt-t{font-size:12px;font-weight:700;color:var(--t2)}
+.cpt-f{display:grid;gap:3px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid var(--ln);font-size:12.5px;color:var(--t2)} .cpt-f b{color:var(--tx);font-size:14px}
+.cpt-f.non{opacity:.6}
+.cpt-y{font-size:11px;font-weight:700;padding:2px 8px;margin-left:6px;border-radius:999px;background:rgba(255,255,255,.08);color:var(--t2)}
+.bot-l .f{grid-column:2/-1;display:grid;gap:3px;font-size:12.5px;color:var(--t2)} .bot-l .f:empty{display:none}
+.bot-l .q{grid-column:2/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;color:var(--t2)} .bot-l .q .on{color:#fff;border-color:rgba(59,130,246,.7);background:rgba(59,130,246,.3)}
+.bot-l:not(.on) .q{display:none}
+.bot-l{display:grid;grid-template-columns:auto minmax(0,1fr) 92px;gap:4px 12px;align-items:center;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid var(--ln);cursor:pointer}
 .bot-l.on{border-color:rgba(59,130,246,.6);background:rgba(59,130,246,.08)}
 .bot-l input[type=checkbox]{width:18px;height:18px;accent-color:var(--bleu);cursor:pointer}
 .bot-l .r{display:flex;align-items:center;gap:5px;color:var(--t3);font-size:13px}
@@ -924,6 +932,7 @@ html.modale{overflow:hidden}
   </section>
 
   <section id="vue-trading" class="vue" hidden>
+  <div class="tr-cpts" id="tr-cpts" hidden></div>
   <div class="glass tr-statut" id="tr-statut"><span class="tr-badge wn">Vérification du compte…</span></div>
   <div class="glass panel tr-ordre">
     <div class="hd"><h2>Nouvel ordre</h2>
@@ -952,6 +961,7 @@ html.modale{overflow:hidden}
         </div>
       </div>
       <div class="tr-cote">
+        <div id="tr-fiche" hidden></div>
         <div class="tr-recap" id="tr-recap"><span class="err" style="color:var(--t3)">Mets au moins le symbole et le stop loss</span></div>
         <div class="tr-plan" id="tr-plan"></div>
         <div class="bot-cpt" id="bot-cpt" hidden></div>
@@ -1275,7 +1285,7 @@ html.modale{overflow:hidden}
 
 <script>
 const $ = s => document.querySelector(s);
-const VERSION_PAGE = "2026-12-20 22:40";   // doit être identique à VERSION dans main.py
+const VERSION_PAGE = "2026-12-22 12:00";   // doit être identique à VERSION dans main.py
 const PARIS = "Europe/Paris";
 let DEV = "", PERIODE = 30, COURBE = [], CAPITAL = 0;
 
@@ -2192,11 +2202,13 @@ function chargerActifs() {
     .catch(() => { TR.syms = false; });
 }
 async function chargerTrading() {
-  chargerActifs(); chargerBot();
-  let d;
+  chargerActifs(); chargerBot(); chargerFiches(); cptDessiner();
+  let d; const cpt = $("#compte").value;
   try { d = await api("/api/trading" + qs()); } catch (e) {
+    if (cpt !== $("#compte").value) return;
     $("#tr-statut").innerHTML = `<span class="tr-badge ko">Trading indisponible</span><span>${esc(e.message)}</span>`; return;
   }
+  if (cpt !== $("#compte").value) return;               // compte changé entre-temps : réponse de l'ancien, on l'ignore
   const s = d.statut; TR.ok = s.actif && s.algo_trading; DEV = s.devise || DEV;
   TR.risqueDefaut = s.risque_defaut_pct > 0 ? s.risque_defaut_pct : 0.5;          // réglage du compte (Baptiste 09/12)
   if (TR.compteRisque !== s.login) {                    // autre compte : on remet SON risque par défaut
@@ -2316,14 +2328,51 @@ $("#tr-taille").onclick = e => { const b = e.target.closest("button"); if (!b) r
   $("#tr-val-l").firstChild.textContent = TR.taille === "risque" ? "Risque en % du solde" : "Lots";
   $("#tr-val").value = TR.taille === "risque" ? String(TR.risqueDefaut || 0.5).replace(".", ",") : (TR.calc && TR.calc.lots) || "0.1"; recalc(); };
 
+// ---------- Comptes dans Trading (Tim 22/12) : quel compte est affiché, sa fiche, et pourquoi un compte ne sert pas au bot ----------
+const TCP = {fiches: {}, le: 0};
+async function chargerFiches() {
+  if (Date.now() - TCP.le < 30000) return;
+  TCP.le = Date.now();
+  try { TCP.fiches = Object.fromEntries((await api("/api/trading/comptes")).comptes.map(c => [c.nom, c])); } catch { return; }
+  cptDessiner(); botDessiner();
+}
+const cptType = f => !f ? "" : `<span class="cpt-y">${f.propfirm ? "Prop firm" : f.type === "démo" ? "Démo" : esc(f.type || "?")}</span>`;
+function cptDetails(f) {
+  if (!f) return '<span class="dim">Lecture du compte…</span>';
+  const m = v => nb(v) + " " + sym(f.devise), j = f.jour;
+  return `<span class="dim num">${[f.login ? "n° " + f.login : "", f.serveur].filter(Boolean).map(esc).join(" · ")}</span>`
+    + (f.erreur ? `<span class="dn">${esc(f.erreur)}</span>` : `<span class="num">Solde ${m(f.solde)} · équité ${m(f.equite)}</span>`)
+    + (j ? `<span class="num">Perdu aujourd'hui ${m(j.deja)} sur ${m(j.limite)} max · déjà en jeu ${m(j.ouvert)}${j.sans_sl.length ? ' <span class="dn">+ trade sans SL</span>' : ""}</span>` : "");
+}
+function cptDessiner() {
+  const noms = [...$("#compte").options].map(o => o.value), ici = $("#compte").value, z = $("#tr-cpts");
+  z.hidden = noms.length < 2;
+  const html = `<span title="Positions, ordres en attente et ordres au marché">${ETAT.bot ? "Compte affiché (positions et ordres au marché)" : "Compte utilisé"} :</span><div class="seg">${
+    noms.map(n => `<button data-c="${esc(n)}" class="${n === ici ? "on" : ""}">${esc(n)}</button>`).join("")}</div>`;
+  if (TCP.html !== html) { TCP.html = html; z.innerHTML = html; }
+  const f = TCP.fiches[ici];
+  $("#tr-fiche").hidden = botActif();
+  $("#tr-fiche").innerHTML = `<div class="cpt-f"><div><b>${esc(ici)}</b>${cptType(f)}</div>${cptDetails(f)}</div>`;
+}
+$("#tr-cpts").onclick = e => {
+  const b = e.target.closest("[data-c]"); if (!b || b.dataset.c === $("#compte").value) return;
+  $("#compte").value = b.dataset.c;
+  TR.ok = false; TR.edit = null; TR.syms = false; TR.calc = null;            // rien ne part avant d'avoir relu CE compte
+  $("#tr-go").disabled = true; $("#tr-pos").innerHTML = $("#tr-att").innerHTML = '<div class="vide">Lecture du compte…</div>';
+  $("#tr-pos-info").textContent = ""; $("#tr-tout").hidden = true;
+  $("#tr-statut").innerHTML = '<span class="tr-badge wn">Vérification du compte…</span>';
+  $("#compte").onchange(); chargerTrading(); recalc();
+};
+
 // ---------- Bot de gestion (Tim 20/12) : coller → cocher les comptes → le bot du PC gère l'ordre puis la position ----------
 const BOT = {cle: "", prep: null, off: new Set(), risque: {}, calc: {}, sig: "", le: 0, envoi: false, n: 0};
+const BOT_RISQUES = [0.25, 0.5, 1, 1.5, 2], BOT_MAX = 2.5;       // boutons rapides ; le maximum est contrôlé par le PC
 const botActif = () => !!ETAT.bot && TR.type !== "marche";       // plan : jamais au marché
 function botAffichage() {
   const oui = botActif();
   $("#bot-cpt").hidden = $("#bot-go").hidden = !oui; $("#tr-go").hidden = oui;
   $("#tr-recap").hidden = $("#tr-taille-c").hidden = $("#tr-val-l").hidden = oui;
-  $("#bot-panneau").hidden = !ETAT.bot;
+  $("#bot-panneau").hidden = !ETAT.bot; $("#tr-fiche").hidden = oui;
   return oui;
 }
 async function botPreparer(o) {
@@ -2359,12 +2408,18 @@ function botDessiner() {
   if (!P) z.innerHTML = '<span class="dim">Colle ta position : les prix, les comptes et le risque se remplissent</span>';
   else {
     const actif = document.activeElement?.closest?.("#bot-cpt .bot-l")?.dataset.c;
-    if (!actif || !z.querySelector(".bot-l")) z.innerHTML = P.comptes.map(c => `<label class="bot-l" data-c="${esc(c.nom)}"><input type="checkbox"><b>${esc(c.nom)}</b>
-      <span class="r"><input inputmode="decimal" aria-label="Risque en % sur ${esc(c.nom)}" value="${String(BOT.risque[c.nom]).replace(".", ",")}"> %</span><span class="d"></span></label>`).join("")
-      + `<span class="dim" style="font-size:12.5px">${P.note ? `Note ${P.note} : risque par défaut ×${nb(P.coef)}` : "Note A→D indisponible : risque par défaut du compte"}</span>`;
+    if (!actif || !z.querySelector(".bot-l")) z.innerHTML = '<span class="cpt-t">Comptes où passer l\'ordre (coche)</span>' + P.comptes.map(c => `<label class="bot-l" data-c="${esc(c.nom)}"><input type="checkbox"><span><b>${esc(c.nom)}</b><span class="y"></span></span>
+      <span class="r"><input inputmode="decimal" aria-label="Risque en % sur ${esc(c.nom)}" value="${String(BOT.risque[c.nom]).replace(".", ",")}"> %</span><span class="f"></span>
+      <span class="q">Risque :${BOT_RISQUES.map(r => `<button type="button" class="mini" data-r="${r}">${String(r).replace(".", ",")} %</button>`).join("")}</span><span class="d"></span></label>`).join("")
+      + `<span class="dim" style="font-size:12.5px">${P.note ? `Note ${P.note} : risque par défaut ×${nb(P.coef)}` : "Note A→D indisponible : risque par défaut du compte"} · max ${nb(BOT_MAX, 1)} %</span><div class="bot-non" style="display:grid;gap:8px"></div>`;
+    const pris = new Set(P.comptes.map(c => c.nom)), non = z.querySelector(".bot-non");
+    non.innerHTML = Object.values(TCP.fiches).filter(f => !pris.has(f.nom)).map(f =>
+      `<div class="cpt-f non"><div><b>${esc(f.nom)}</b>${cptType(f)}</div>${cptDetails(f)}<span class="wn">${esc(f.raison || "")}</span></div>`).join("");
     z.querySelectorAll(".bot-l").forEach(l => {
       const nom = l.dataset.c, k = BOT.calc[nom], on = !BOT.off.has(nom);
       l.classList.toggle("on", on); l.querySelector("[type=checkbox]").checked = on;
+      l.querySelector(".y").innerHTML = cptType(TCP.fiches[nom]); l.querySelector(".f").innerHTML = cptDetails(TCP.fiches[nom]);
+      l.querySelectorAll("[data-r]").forEach(b => b.classList.toggle("on", +b.dataset.r === BOT.risque[nom]));
       const dev = k?.devise ? " " + sym(k.devise) : "";
       l.querySelector(".d").innerHTML = !on || !k ? "" : k.erreur ? `<span class="dn">${esc(k.erreur)}</span>`
         : `${nb(k.lots)} lot · <span class="dn">−${nb(k.risque)}${dev}</span>${k.gain != null ? ` · <span class="up">+${nb(k.gain)}${dev}</span>` : ""}${k.rr != null ? " · 1 : " + nb(k.rr) : ""}`;
@@ -2379,6 +2434,13 @@ $("#bot-cpt").addEventListener("change", e => {
   const nom = e.target.closest(".bot-l").dataset.c;
   if (e.target.checked) BOT.off.delete(nom); else BOT.off.add(nom);
   botDessiner(); botCalculer();
+});
+$("#bot-cpt").addEventListener("click", e => {             // risque en un clic
+  const b = e.target.closest("[data-r]"); if (!b) return;
+  e.preventDefault();
+  const l = b.closest(".bot-l"), nom = l.dataset.c;
+  l.querySelector(".r input").value = b.dataset.r.replace(".", ",");
+  BOT.risque[nom] = +b.dataset.r; delete BOT.calc[nom]; botDessiner(); botCalculer();
 });
 $("#bot-cpt").addEventListener("input", e => {
   if (e.target.type === "checkbox") return;
@@ -2448,7 +2510,7 @@ $("#tr-go").onclick = async () => {
   const txt = `${o.sens === "BUY" ? "ACHAT" : "VENTE"} ${nb(c.lots)} lot ${o.symbole} ${o.type === "marche" ? "au marché" : o.type + " à " + o.prix}\n` +
     `SL ${o.sl ?? "aucun"} · TP ${o.tp ?? "aucun"}\n` + (c.risque != null ? `Risque ${argent(c.risque)} (${nb(c.risque_pct)} %)\n` : "Sans stop loss !\n") +
     (o.annul != null ? `Annulé automatiquement si le prix touche ${o.annul} (${o.sens === "BUY" ? "bas" : "haut"} de l'OB)\n` : "") +
-    (TR.plan && TR.plan.status === "bad" ? `\n⛔ HORS PLAN : ${TR.plan.bad.join(" · ")}\n` : "") + "\nCompte DÉMO. Envoyer ?";
+    (TR.plan && TR.plan.status === "bad" ? `\n⛔ HORS PLAN : ${TR.plan.bad.join(" · ")}\n` : "") + `\nCompte : ${$("#compte").value}. Envoyer ?`;
   if (!confirm(txt)) return;
   $("#tr-go").disabled = true; trMsg("Envoi…", true);
   try { const r = await poster("/api/trading/ouvrir", {...o, lots: c.lots, risque_pct: null});

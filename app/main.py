@@ -30,7 +30,7 @@ RACINE = ICI.parent
 app = FastAPI(title="Desk V2")
 
 # version du code : la page la compare à la sienne et prévient s'il faut relancer lancer.bat
-VERSION = "2026-12-20 22:40"
+VERSION = "2026-12-22 12:00"
 
 
 @app.on_event("startup")
@@ -3083,6 +3083,49 @@ def bot_etat(request: Request):
         except relais_ordres.Refus:
             pass
     return {"comptes": [c["nom"] for c in cs], "plans": out, "erreurs": erreurs, "debloque": debloque}
+
+
+_cache_fiches = {}
+
+
+@app.get("/api/trading/comptes")
+def trading_comptes():
+    """Fiche de chaque compte du profil dans l'onglet Trading (Tim 22/12) : type, numéro, solde, perte du jour, risque en jeu,
+    et pourquoi le bot ne peut pas s'en servir. Lecture seule : ça n'ouvre aucun compte aux ordres."""
+    p = profil_actif()
+    cache = _cache_fiches.get(p["id"])
+    if cache and time.time() - cache[0] < 20:
+        return cache[1]
+    out = []
+    for c in comptes_du_profil(p["id"]):
+        x, raison = {"nom": c["nom"], "login": c.get("login"), "bot": _a_distance(c)}, []
+
+        def lire(c=c):
+            st = ordres.statut(c)
+            info = ordres._d(ordres._appel("account_info")) or {}
+            try:
+                j = ordres.journee(c)
+            except Exception:
+                j = None                         # la perte du jour manque, le reste de la fiche s'affiche
+            return st, info, j
+        r = _mt5_doux(lire, c["nom"], raison)
+        pf = bool(c.get("propfirm"))
+        if r:
+            st, info, j = r
+            pf = bool(st.get("propfirm"))
+            x.update(login=st.get("login") or x["login"], serveur=st.get("serveur"), type=st.get("type_compte"), devise=info.get("currency"),
+                     solde=info.get("balance"), equite=info.get("equity"),
+                     jour=j and {k: j[k] for k in ("deja", "ouvert", "limite", "sans_sl")})
+        else:
+            x["erreur"] = raison[0] if raison else "MT5 ne répond pas"
+        x["propfirm"] = pf
+        if not x["bot"]:
+            x["raison"] = ("Prop firm : lecture seule ici, le bot est réservé au compte démo" if pf
+                           else "Pas ouvert au bot, réservé au compte démo")
+        out.append(x)
+    res = {"comptes": out}
+    _cache_fiches[p["id"]] = (time.time(), res)
+    return res
 
 
 @app.get("/api/trading/bot/preparer")
