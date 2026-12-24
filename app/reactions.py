@@ -193,6 +193,8 @@ def zones_bougies(fibo, ob, bars, dur=900, ut="M15"):
         sous le 0,618 ; « au-dessus » = pareil, mais si une bougie passe au-dessus du 0,618 on la prend aussi (puis
         on s'arrête). Haut de l'OB = le plus haut des bougies prises. Si on ne peut pas passer au-dessus, au-dessus
         = en dessous (le max de bougies possible).
+      - on s'arrête dès qu'une bougie repasse sous la base de l'OB (le 1 du Fibo ; en vente : au-dessus) : mouvement
+        en 2 fois, on ne va pas chercher une bougie de la 1re impulsion (Baptiste 24/12).
     `ob` (rectangle tracé) n'est plus utilisé : l'OB classique vient du Fibo (1 → 0,618). bars = [{t (UTC), o, h, l, c}]."""
     achat = fibo["sens"] == "achat"
     n618 = fibo["n618"]
@@ -202,6 +204,7 @@ def zones_bougies(fibo, ob, bars, dur=900, ut="M15"):
     contre = (lambda b: b["c"] < b["o"]) if achat else (lambda b: b["c"] > b["o"])
     bord = (lambda b: b["h"]) if achat else (lambda b: b["l"])                 # côté entrée d'une bougie
     dedans = (lambda b: b["h"] < n618) if achat else (lambda b: b["l"] > n618)  # sous le 0,618 (au-dessus en vente)
+    dessous_base = (lambda b: b["l"] < base) if achat else (lambda b: b["h"] > base)   # repasse sous le 1 du Fibo
     zones = []
 
     def ajoute(cle, nom, entree, detail):
@@ -240,6 +243,8 @@ def zones_bougies(fibo, ob, bars, dur=900, ut="M15"):
     def remonte(baissier, au_dessus):
         prises = [bas1]
         for b in reversed(tri[:i1]):
+            if dessous_base(b):                # Baptiste 24/12 : mouvement en 2 fois, on ne repasse pas sous la base de
+                break                          # l'OB pour aller chercher une bougie plus loin : arrêt à la dernière au-dessus
             if baissier and not contre(b):
                 break
             if dedans(b):
