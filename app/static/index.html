@@ -4512,7 +4512,7 @@ if (BT_SOURCE === "plan" || BT_SOURCE === "reels") {               // anciens bo
 }
 function qsBT(extra = {}) {
   const sansPropre = bteAncienPris();             // Baptiste 28/12 : plus de « chart propre / setup seul »
-  $("#bt-filtre").hidden = sansPropre;
+  $("#bt-filtre").style.display = sansPropre ? "none" : "";   // .seg est en display:flex : l'attribut hidden ne suffit pas
   if (sansPropre && BT_FILTRE !== "tous") { BT_FILTRE = "tous"; document.querySelectorAll("#bt-filtre button").forEach(x => x.classList.toggle("on", x.dataset.f === "tous")); }
   const p = new URLSearchParams({propres: BT_FILTRE, source: BT_SOURCE, plan: BT_PLAN, sens: BT_SENS, frais: BT_FRAIS, micro: BT_MICRO, ...extra});
   if (BT_ANNEES.size) p.set("annees", [...BT_ANNEES].join(","));
