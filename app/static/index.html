@@ -234,6 +234,20 @@ tbody tr:hover td{background:rgba(255,255,255,.025)}
 .droite{margin-left:auto}
 .barre .lbl{font-size:12.5px;color:var(--t3)}
 .barre[hidden]{display:none}
+.bt-tete{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.bt-tete h2{margin:0;font-size:20px;font-weight:700}
+.bt-actions{display:flex;gap:10px;flex-wrap:wrap}
+.bt-filtres{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px 18px;padding:16px 18px}
+.fgrp{display:flex;flex-direction:column;gap:7px;min-width:0}
+.fgrp[hidden]{display:none}
+.fgrp>span{font-size:10.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--t3);padding-left:4px}
+.fgrp .seg{flex-wrap:wrap;background:rgba(255,255,255,.035);border:1px solid var(--ln);border-radius:999px;padding:3px}
+.fgrp .seg button.on{background:linear-gradient(135deg,rgba(59,130,246,.55),rgba(139,92,246,.55));color:#fff}
+.fgrp-large{flex-basis:100%;padding-top:12px;border-top:1px solid var(--ln)}
+.fgrp-large .seg{border-radius:14px;width:max-content;max-width:100%}
+.bt-frais-info{flex-basis:100%;font-size:12px;color:var(--t3)}
+.bt-frais-info:empty{display:none}
+@media (max-width:620px){.bt-filtres{gap:12px 14px;padding:14px}.fgrp .seg{border-radius:14px}}
 .btn-sec{background:rgba(255,255,255,.07);box-shadow:none;border:1px solid var(--ln);font-weight:500;color:var(--t2)}
 .btn-sec:hover{color:#fff;background:rgba(255,255,255,.11)}
 table.mois th,table.mois td{text-align:center;padding:9px 4px;font-size:12.5px}
@@ -1099,20 +1113,21 @@ html.modale{overflow:hidden}
   <section id="vue-backtest" class="vue" hidden>
   <!-- liste : vue générale + sessions par actif (même organisation que la page Backtest de la V1) -->
   <div id="bt-general" class="vue">
-    <div class="barre">
-      <div class="seg" id="bt-source" title="Backtests importés de la V1, pris dans la V2, ou les deux"><button data-s="tout" class="on">V1 + V2</button><button data-s="v1">V1</button><button data-s="v2">V2</button></div>
-      <div class="seg" id="bt-filtre"><button data-f="tous" class="on">Tous</button><button data-f="propres">Charts propres</button><button data-f="setup">Setup seul</button></div>
-      <button class="btn btn-sec droite" id="bt-importer">Importer depuis la V1</button>
-      <button class="btn bt-nouveau" title="Prendre un backtest (ou Ctrl+V d'un setup TradingView sur cette page)">+ Nouveau backtest</button>
+    <div class="bt-tete">
+      <h2>Backtests</h2>
+      <div class="bt-actions"><button class="btn btn-sec" id="bt-importer">Importer depuis la V1</button>
+      <button class="btn bt-nouveau" title="Prendre un backtest (ou Ctrl+V d'un setup TradingView sur cette page)">+ Nouveau backtest</button></div>
     </div>
-    <div class="barre">
-      <div class="seg" id="bt-plan"><button data-p="0" class="on">Tous les trades</button><button data-p="1" title="Seulement ce que tu DEVRAIS prendre, dans la source choisie au-dessus : hors 12h30–13h30, hors mercredi/vendredi ≥ 17h, amplitude du jour < 0,7 % (mesurée sur les backtests V1 seulement), et sur deux setups corrélés le même jour on ne garde que le premier">Plan</button></div>
-      <div class="seg" id="bt-sens"><button data-s="tous" class="on">Achats + ventes</button><button data-s="long">Achats</button><button data-s="short">Ventes</button></div>
-      <div class="seg" id="bt-micro" title="Micro trades = case « Micro trade » de la fiche (mouvement trop petit pour le prendre d&#x27;habitude)"><button data-m="tous" class="on">Avec micro</button><button data-m="sans">Sans micro</button><button data-m="seuls">Micro seuls</button></div>
-      <div class="seg" id="bt-frais"><button data-f="0" class="on">Tel quel</button><button data-f="1" title="R − (spread FTMO médian de la paire + 0,7 pip de commission sur le forex) ÷ SL en pips, sur tous les trades">Avec frais</button></div>
-      <span class="info" id="bt-frais-info"></span>
+    <div class="glass bt-filtres">
+      <div class="fgrp"><span>Source</span><div class="seg" id="bt-source" title="Backtests importés de la V1, pris dans la V2, ou les deux"><button data-s="tout" class="on">V1 + V2</button><button data-s="v1">V1</button><button data-s="v2">V2</button></div></div>
+      <div class="fgrp"><span>Trades</span><div class="seg" id="bt-plan"><button data-p="0" class="on">Tous les trades</button><button data-p="1" title="Seulement ce que tu DEVRAIS prendre, dans la source choisie au-dessus : hors 12h30–13h30, hors mercredi/vendredi ≥ 17h, amplitude du jour < 0,7 % (mesurée sur les backtests V1 seulement), et sur deux setups corrélés le même jour on ne garde que le premier">Plan</button></div></div>
+      <div class="fgrp"><span>Sens</span><div class="seg" id="bt-sens"><button data-s="tous" class="on">Achats + ventes</button><button data-s="long">Achats</button><button data-s="short">Ventes</button></div></div>
+      <div class="fgrp"><span>Micro trades</span><div class="seg" id="bt-micro" title="Micro trades = case « Micro trade » de la fiche (mouvement trop petit pour le prendre d&#x27;habitude)"><button data-m="tous" class="on">Avec micro</button><button data-m="sans">Sans micro</button><button data-m="seuls">Micro seuls</button></div></div>
+      <div class="fgrp"><span>Frais</span><div class="seg" id="bt-frais"><button data-f="0" class="on">Tel quel</button><button data-f="1" title="R − (spread FTMO médian de la paire + 0,7 pip de commission sur le forex) ÷ SL en pips, sur tous les trades">Avec frais</button></div></div>
+      <div class="fgrp" id="bt-filtre-grp"><span>Chart</span><div class="seg" id="bt-filtre"><button data-f="tous" class="on">Tous</button><button data-f="propres">Charts propres</button><button data-f="setup">Setup seul</button></div></div>
+      <div class="fgrp fgrp-large" id="bt-annees-barre"><span>Années</span><div class="seg" id="bt-annees"></div></div>
+      <div class="bt-frais-info" id="bt-frais-info"></div>
     </div>
-    <div class="barre" id="bt-annees-barre"><span class="lbl">Années</span><div class="seg" id="bt-annees"></div></div>
     <div class="row6" id="bt-kpis"></div>
     <div class="glass panel">
       <div class="hd"><h2>Courbe d'équité globale</h2></div>
@@ -4512,7 +4527,7 @@ if (BT_SOURCE === "plan" || BT_SOURCE === "reels") {               // anciens bo
 }
 function qsBT(extra = {}) {
   const sansPropre = bteAncienPris();             // Baptiste 28/12 : plus de « chart propre / setup seul »
-  $("#bt-filtre").style.display = sansPropre ? "none" : "";   // .seg est en display:flex : l'attribut hidden ne suffit pas
+  $("#bt-filtre-grp").hidden = sansPropre;
   if (sansPropre && BT_FILTRE !== "tous") { BT_FILTRE = "tous"; document.querySelectorAll("#bt-filtre button").forEach(x => x.classList.toggle("on", x.dataset.f === "tous")); }
   const p = new URLSearchParams({propres: BT_FILTRE, source: BT_SOURCE, plan: BT_PLAN, sens: BT_SENS, frais: BT_FRAIS, micro: BT_MICRO, ...extra});
   if (BT_ANNEES.size) p.set("annees", [...BT_ANNEES].join(","));
