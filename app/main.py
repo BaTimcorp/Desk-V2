@@ -1493,7 +1493,7 @@ def backtests(propres: str = "tous", annees: str = "", symbole: str = "", source
             cond.append(MICRO_SQL)
         lignes = [dict(r) for r in db.execute(
             "SELECT id, source, symbole, sens, ouvert, ferme, entree, stop, tp, sortie, r, propre, mm, note, "
-            + MICRO_SQL + " AS micro"
+            + MICRO_SQL + " AS micro, json_extract(CASE WHEN json_valid(brut) THEN brut END, '$.day_range_pct') AS amplitude"
             + (", brut" if plan else "") + " FROM backtests"
             + (" WHERE " + " AND ".join(cond) if cond else "") + " ORDER BY ouvert", par)]
         if plan:
