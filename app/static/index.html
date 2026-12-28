@@ -1218,11 +1218,13 @@ html.modale{overflow:hidden}
       <div id="bte-note-desk" style="display:flex;align-items:center;gap:10px;margin-top:10px;font-size:12.5px"></div>
     </div>
     <div class="bte-pris" id="bte-pris">
+      <div id="bte-propre-bloc" hidden><!-- « Je l'aurais pris ? » retiré à la demande de Baptiste (28/12) -->
       <div class="bte-l">Je l'aurais pris ? <span class="aide" title="Qualité du chart seulement (taille de l&#x27;OB, mouvement…), pas l&#x27;heure ni les news">i</span></div>
       <div class="bte-seg" id="bte-propre"><button data-p="1"><span>✓</span> Oui, chart propre</button><button data-p="0"><span>✕</span> Non, juste le setup</button></div>
       <div id="bte-raisons-box" hidden><div class="sv-dim" style="font-size:12px;margin:10px 0 6px">Ce qui me dérange</div>
         <div class="bte-chips" id="bte-raisons"></div><div class="sv-dim" id="bte-raisons-auto" style="font-size:11.5px;margin-top:6px"></div></div>
-      <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;cursor:pointer"><input type="checkbox" id="bte-micro" style="width:16px;height:16px;accent-color:#8B5CF6"> Micro trade <span class="aide" title="Mouvement trop petit pour que tu le prennes d&#x27;habitude. Filtre « Sans micro » / « Micro seuls » dans la liste des backtests">i</span></label>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="bte-micro" style="width:16px;height:16px;accent-color:#8B5CF6"> Micro trade <span class="aide" title="Mouvement trop petit pour que tu le prennes d&#x27;habitude. Filtre « Sans micro » / « Micro seuls » dans la liste des backtests">i</span></label>
     </div>
     <div class="bte-l" style="margin-top:16px">Captures</div>
     <div class="bte-tv"><button class="sv-btn bleu" id="bte-coller-img">📋 Coller la capture</button><span class="aide" title="Colle l&#x27;image copiée (presse-papier). Les captures de l&#x27;extension arrivent toutes seules avec « Coller depuis TradingView ».">i</span></div>
@@ -3058,6 +3060,7 @@ function bteRenduPris() {
   $("#bte-raisons-auto").textContent = rr != null && rr < 1.2 && L.includes("RR < 1.2") ? `RR du TP = 1 : ${nb(rr)} → « RR < 1.2 » coché automatiquement` : "";
 }
 function bteAutoRaisons() {               // règle auto de la V1 (Baptiste) : RR < 1,2 → juste le setup + raison
+  if (bteAncienPris()) { bteRenduPris(); return; }   // Baptiste 28/12 : plus de « chart propre / setup seul »
   const rr = bteRRtp();
   if (rr != null && rr < 1.2 && (RAISONS || []).includes("RR < 1.2")) {
     BTE.propre = 0; if (!BTE.raisons.includes("RR < 1.2")) BTE.raisons.push("RR < 1.2");
@@ -4508,6 +4511,9 @@ if (BT_SOURCE === "plan" || BT_SOURCE === "reels") {               // anciens bo
   try { localStorage.setItem("btSource", "tout"); localStorage.setItem("btPlan", "0"); } catch {}   // Plan revenait à chaque F5)
 }
 function qsBT(extra = {}) {
+  const sansPropre = bteAncienPris();             // Baptiste 28/12 : plus de « chart propre / setup seul »
+  $("#bt-filtre").hidden = sansPropre;
+  if (sansPropre && BT_FILTRE !== "tous") { BT_FILTRE = "tous"; document.querySelectorAll("#bt-filtre button").forEach(x => x.classList.toggle("on", x.dataset.f === "tous")); }
   const p = new URLSearchParams({propres: BT_FILTRE, source: BT_SOURCE, plan: BT_PLAN, sens: BT_SENS, frais: BT_FRAIS, micro: BT_MICRO, ...extra});
   if (BT_ANNEES.size) p.set("annees", [...BT_ANNEES].join(","));
   return "/api/backtests?" + p;
@@ -4589,13 +4595,13 @@ async function chargerActif(sym) {
 let BT_MONTRER = null;
 function tableBT(lst, avecSym) {
   if (!lst.length) return '<div class="vide">Aucun backtest</div>';
-  return `<table class="cliquable"><thead><tr><th>Date</th>${avecSym ? "<th>Paire</th>" : ""}<th>Sens</th><th class="n">Entrée</th><th class="n">Stop</th><th class="n">TP</th><th class="n">R</th><th>Chart</th><th title="Note du desk : surextension 20 jours × taille de l'impulsion">Note</th><th></th></tr></thead><tbody>${
+  return `<table class="cliquable"><thead><tr><th>Date</th>${avecSym ? "<th>Paire</th>" : ""}<th>Sens</th><th class="n">Entrée</th><th class="n">Stop</th><th class="n">TP</th><th class="n">R</th><th>${bteAncienPris() ? "" : "Chart"}</th><th title="Note du desk : surextension 20 jours × taille de l'impulsion">Note</th><th></th></tr></thead><tbody>${
     lst.map(b => { const k = Math.min(5, Math.max(deci(b.entree), deci(b.stop), deci(b.tp))), achat = b.sens !== "short";
       return `<tr data-bt="${b.id}" data-v="${b.v || "v1"}"><td class="num muted">${dateCourte(b.ouvert)} ${(b.ouvert || "").slice(11, 16)}</td>${avecSym ? `<td><b>${esc(b.symbole)}</b></td>` : ""}
       <td><span class="side ${achat ? "buy" : "sell"}">${achat ? "LONG" : "SHORT"}</span></td>
       <td class="n num">${prix(b.entree, k)}</td><td class="n num muted">${prix(b.stop, k)}</td><td class="n num muted">${prix(b.tp, k)}</td>
       <td class="n num ${cls(b.r)}">${b.invalide ? '<span class="tag" title="TP touché avant ton OB, ou OB non pris : ne compte pas dans les stats">OB : pas de trade</span>' + ((b.autres_pris || []).length ? `<div style="font-size:11.5px;white-space:normal;max-width:190px;margin-left:auto">${autresPris(b.autres_pris)}</div>` : "") : b.r == null ? '<span class="tag" style="color:var(--wn)">MM à calculer</span>' : rr(b.r)}</td>
-      <td><span class="tag">${b.propre === 0 ? "Setup seul" : "Propre"}</span>${b.micro ? ' <span class="tag" title="Micro trade">Micro</span>' : ""}</td><td>${b.v === "v2" ? `<span title="${esc(b.note_detail || "")}">${noteBadge(b.note_desk)}</span>` : ""}</td><td><span class="vtag ${b.v}">${b.v === "reel" ? "RÉEL" : (b.v || "v1").toUpperCase()}</span></td></tr>`; }).join("")}</tbody></table>`;
+      <td>${bteAncienPris() ? "" : `<span class="tag">${b.propre === 0 ? "Setup seul" : "Propre"}</span>`}${b.micro ? ' <span class="tag" title="Micro trade">Micro</span>' : ""}</td><td>${b.v === "v2" ? `<span title="${esc(b.note_detail || "")}">${noteBadge(b.note_desk)}</span>` : ""}</td><td><span class="vtag ${b.v}">${b.v === "reel" ? "RÉEL" : (b.v || "v1").toUpperCase()}</span></td></tr>`; }).join("")}</tbody></table>`;
 }
 document.addEventListener("click", e => {
   const tr = e.target.closest("tr[data-bt]");
@@ -4615,8 +4621,8 @@ async function ouvrirFiche(id) {
   const raisons = (b.raisons || []).filter(Boolean);
   let h = `<div class="btf-grille">${case_("Entrée", prix(b.entree, k))}${case_("Stop", prix(b.stop, k), "dn")}${case_("TP", prix(b.tp, k), "up")}
     ${case_("Sortie", prix(b.sortie, k))}${case_("Résultat", b.invalide ? "OB : pas de trade (TP avant)" + ((b.invalide.autres || []).length ? `<div style="font-size:12px">${autresPris(b.invalide.autres)}</div>` : "") : b.r == null ? "—" : rr(b.r), cls(b.r))}${case_("RR du TP", b.rr_tp == null ? "—" : "1 : " + nb(b.rr_tp))}
-    ${case_("Chart", (b.propre === 0 ? "Setup seul" : "Propre") + (b.micro ? " · micro trade" : ""))}${Object.entries(b.extra || {}).map(([c, v]) => case_(EXTRA[c] || c, esc(v))).join("")}</div>`;
-  if (raisons.length) h += `<div class="btf-t">Raisons « setup seul »</div><div>${raisons.map(r => `<span class="tag" style="margin:0 6px 6px 0;display:inline-block">${esc(r)}</span>`).join("")}</div>`;
+    ${bteAncienPris() ? (b.micro ? case_("Micro trade", "oui") : "") : case_("Chart", (b.propre === 0 ? "Setup seul" : "Propre") + (b.micro ? " · micro trade" : ""))}${Object.entries(b.extra || {}).map(([c, v]) => case_(EXTRA[c] || c, esc(v))).join("")}</div>`;
+  if (raisons.length && !bteAncienPris()) h += `<div class="btf-t">Raisons « setup seul »</div><div>${raisons.map(r => `<span class="tag" style="margin:0 6px 6px 0;display:inline-block">${esc(r)}</span>`).join("")}</div>`;
   if (b.modes.length) h += `<div class="btf-t">Money management</div><div class="tab"><table><thead><tr><th>Mode</th><th class="n">R</th><th class="n">Durée</th><th>Fin</th></tr></thead><tbody>${
     b.modes.map(m => `<tr><td><b>${esc(m.nom)}</b></td><td class="n num ${cls(m.r)}">${m.r == null ? "—" : rr(m.r)}</td><td class="n num muted">${m.dur != null ? esc(m.dur) + (typeof m.dur === "number" ? " min" : "") : "—"}</td>
       <td class="muted">${esc(m.why || "")}${m.why_at ? " · " + esc(String(m.why_at).slice(11, 16)) : ""}</td></tr>`).join("")}</tbody></table></div>`;
