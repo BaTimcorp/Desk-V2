@@ -96,7 +96,7 @@ def utiliser_compte(compte):
         essais = (essais + connus) or [{}]
         if en_ligne:
             from . import distant
-            if not distant.is_connected():
+            if not distant.attendre_retour():      # microcoupure : attend l'agent quelques secondes (28/12)
                 _fil.nom = None
                 raise RuntimeError("L'agent MT5 de ton PC n'est pas branché : sur le PC, double-clique sur « Desk V2 » "
                                    "(il ouvre MT5 et l'agent tout seuls), ou lance lancer_agent.bat")

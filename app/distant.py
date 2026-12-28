@@ -20,6 +20,7 @@ import os
 import secrets
 import sys
 import threading
+import time
 import types
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -111,6 +112,8 @@ class _Agent:
 _agents = {}                 # profil -> _Agent
 _last_error = {}             # profil -> dernier last_error() (agent éteint)
 _agents_lock = threading.Lock()
+RETOUR_MAX = 12              # s : l'agent se rebranche tout seul en 2-3 s après une microcoupure (Tim 28/12)
+_partis = {}                 # profil -> heure (monotonic) de la dernière coupure de son agent
 
 
 def agent_status():
@@ -120,6 +123,23 @@ def agent_status():
 
 def is_connected(profile=None):
     return (profile or profiles.current()) in _agents
+
+
+def attendre_retour(profile=None):
+    """Agent branché ? S'il vient JUSTE de décrocher, attend son retour (RETOUR_MAX s après la coupure, au plus).
+    Agent éteint depuis plus longtemps : réponse immédiate. À appeler depuis un fil, jamais depuis la boucle asyncio."""
+    prof = profile or profiles.current()
+    while prof not in _agents:
+        parti = _partis.get(prof)
+        if parti is None or time.monotonic() - parti >= RETOUR_MAX:
+            return False
+        time.sleep(0.2)
+    return True
+
+
+def _remplace(prof, agent):
+    """La liaison `agent` a été coupée pendant un appel : un nouvel agent a-t-il pris le relais ?"""
+    return _agents.get(prof) is not agent and attendre_retour(prof)
 
 
 def call(fn, *args, **kwargs):
@@ -160,15 +180,22 @@ def hist_m1(symbol, start, end):
     en ligne. Bougies communes à tous les profils -> agent du profil actif d'abord, puis n'importe
     quel autre agent connecté qui les a. Renvoie [(ts,o,h,l,c), ...] ou None (aucun PC dispo)."""
     prof = profiles.current()
+    attendre_retour(prof)
     with _agents_lock:
         agents = sorted(_agents.items(), key=lambda kv: kv[0] != prof)
-    for _, agent in agents:
+    for p, agent in agents:
         if not agent.info.get("histdata"):
             continue
+        args = (symbol, int(start), int(end))
         try:
-            rows = _call_agent(agent, "desk_hist_m1", (symbol, int(start), int(end)), {})
+            rows = _call_agent(agent, "desk_hist_m1", args, {})
         except AgentOffline:
-            continue
+            if p != prof or not _remplace(p, agent):
+                continue
+            try:                              # coupure pendant la lecture : un seul nouvel essai
+                rows = _call_agent(_agents[p], "desk_hist_m1", args, {})
+            except (AgentOffline, KeyError):
+                continue
         if rows is not None:
             return [tuple(r) for r in rows]
     return None
@@ -279,11 +306,19 @@ class _RemoteMT5(types.ModuleType):
             prof = profiles.current()
             if name == "last_error" and not is_connected(prof):
                 return _last_error.get(prof, OFFLINE_ERROR)
-            if not is_connected(prof):
+            if not attendre_retour(prof):
                 _last_error[prof] = OFFLINE_ERROR
                 return False if name == "initialize" else (True if name == "shutdown" else None)
+            agent = _agents.get(prof)
             try:
-                return _bound_call(prof, name, args, kwargs)
+                try:
+                    return _bound_call(prof, name, args, kwargs)
+                except AgentOffline:
+                    # Coupure pendant la lecture : UN nouvel essai sur la nouvelle liaison (lecture seule, sans risque ;
+                    # les ordres passent par appel_direct, jamais renvoyés).
+                    if name == "last_error" or not _remplace(prof, agent):
+                        raise
+                    return _bound_call(prof, name, args, kwargs)
             except AgentOffline as e:
                 _last_error[prof] = (-10005, str(e))
                 return False if name == "initialize" else None
@@ -361,6 +396,7 @@ async def agent_ws(ws: WebSocket):
         with _agents_lock:
             if _agents.get(prof) is agent:
                 del _agents[prof]
+                _partis[prof] = time.monotonic()
         for fut in agent.pending.values():
             if not fut.done():
                 fut.set_result({"error": "agent déconnecté"})
