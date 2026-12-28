@@ -59,7 +59,7 @@ def a_un_code(pid):
     return bool(d and d.get("hache"))
 
 
-OUVERTS = {"baptiste"}   # Baptiste 28/12 : « enlève le code à la connexion définitivement » : jamais demandé pour ouvrir
+OUVERTS = {"baptiste", "tim"}   # Baptiste 28/12 : « enlève le code à la connexion définitivement » ; Tim d'accord (rapporté par Baptiste 28/12)
 
 
 def sans_connexion(pid):

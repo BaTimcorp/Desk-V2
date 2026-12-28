@@ -256,7 +256,7 @@ def _profil_ferme(request):
 def _ouvert(pid, request):
     """Profil accessible depuis cet appareil ? Avec un code : code déjà donné (cookie). Sans code : libre sur le PC ;
     en ligne seulement pour un appareil qui a l'ancien code d'accès (sinon n'importe qui pourrait l'ouvrir)."""
-    if pid in profil_prive.OUVERTS:                 # Baptiste 28/12 : jamais de code pour ouvrir son profil
+    if pid in profil_prive.OUVERTS:                 # Baptiste 28/12 (+ Tim) : jamais de code pour ouvrir un profil
         return True
     if profil_prive.a_un_code(pid):
         return profil_prive.sans_connexion(pid) or profil_prive.jeton_ok(pid, request.cookies.get(profil_prive.COOKIE + pid))
