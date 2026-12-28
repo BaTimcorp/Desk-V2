@@ -3490,8 +3490,12 @@ def labo_v2_onglets(mode: str = "pe"):
                        "sens": r["sens"], "symbole": (r["symbole"] or "").upper(), "ouvert": r["ouvert"], "ouvert_ts": o_ts,
                        "fin_ts": o_ts + dur * 60 if dur else None, "tendance": brut.get("tendance"), "notes": brut.get("notes"),
                        "labo": brut.get("labo"), "propre": r["propre"]})
+    ong = labo_v2.onglets(trades)
+    if profil_actif()["id"] == "baptiste":            # Baptiste 28/12 : plus de « chart propre / setup seul » nulle part
+        for o in ong.values():
+            o["tables"] = [t for t in o.get("tables") or [] if "aurais pris" not in (t.get("titre") or "")]
     return {"modes": _modes_labo(), "n": len(trades), "sans_r": sans_r,
-            "a_calculer": a_calculer, "onglets": labo_v2.onglets(trades)}
+            "a_calculer": a_calculer, "onglets": ong}
 
 
 def _reactions_bt_v2():
