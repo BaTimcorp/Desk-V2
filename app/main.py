@@ -256,6 +256,8 @@ def _profil_ferme(request):
 def _ouvert(pid, request):
     """Profil accessible depuis cet appareil ? Avec un code : code déjà donné (cookie). Sans code : libre sur le PC ;
     en ligne seulement pour un appareil qui a l'ancien code d'accès (sinon n'importe qui pourrait l'ouvrir)."""
+    if pid in profil_prive.OUVERTS:                 # Baptiste 28/12 : jamais de code pour ouvrir son profil
+        return True
     if profil_prive.a_un_code(pid):
         return profil_prive.sans_connexion(pid) or profil_prive.jeton_ok(pid, request.cookies.get(profil_prive.COOKIE + pid))
     return not stockage.EN_LIGNE or acces.cookie_ok(request.cookies.get(acces.COOKIE))
@@ -354,7 +356,8 @@ def profil(request: Request):
     moi = next(x for x in ps if x["id"] == a["id"])
     return {"profils": ps, "profil": a["id"], "prenom": a["prenom"], "comptes": moi["comptes"],
             "a_code": moi["a_code"], "verrouille": moi["verrouille"], "version": VERSION,
-            "demande_code": moi["a_code"] and not profil_prive.sans_connexion(a["id"])}
+            "demande_code": moi["a_code"] and not profil_prive.sans_connexion(a["id"]),
+            "toujours_ouvert": a["id"] in profil_prive.OUVERTS}
 
 
 class ChoixConnexion(BaseModel):

@@ -59,16 +59,23 @@ def a_un_code(pid):
     return bool(d and d.get("hache"))
 
 
+OUVERTS = {"baptiste"}   # Baptiste 28/12 : « enlève le code à la connexion définitivement » : jamais demandé pour ouvrir
+
+
 def sans_connexion(pid):
     """Baptiste 16/12 : « le code uniquement pour prendre des trades, pas quand on se connecte ». Choix PAR PROFIL
     (Paramètres › Mon profil) : True = profil ouvert sans code, sur tous les appareils et pour qui a le lien.
     Les ordres restent derrière le code PIN (acces.py), le coffre derrière son mot de passe."""
+    if pid in OUVERTS:
+        return True
     d = _lire(f"profilcode:{pid}")
     return bool(d and d.get("hache") and d.get("sans_connexion"))
 
 
 def regler_connexion(ip, pid, code, demander):
     """Active / coupe la demande du code à la connexion (code du profil exigé pour changer)."""
+    if pid in OUVERTS:
+        raise ValueError("Ton profil s'ouvre toujours sans code (le code ne sert plus à la connexion)")
     verifier(ip, pid, code)
     d = _lire(f"profilcode:{pid}")
     d["sans_connexion"] = not demander

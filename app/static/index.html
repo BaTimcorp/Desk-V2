@@ -4224,11 +4224,16 @@ const PR = {a_code: false, regl: []};
 const prMsg = (sel, t, ok) => { const m = $(sel); if (m) { m.textContent = t || ""; m.className = "tr-msg " + (ok ? "ok" : "ko"); } };
 const postJson = (u, corps, methode = "POST") => api(u, {method: methode, headers: {"Content-Type": "application/json"}, body: JSON.stringify(corps)});
 async function chargerParametres() {
-  try { const p = await api("/api/profil"); PR.a_code = p.a_code; PR.demande = p.demande_code !== false; } catch (e) { alerte(e.message); }
+  try { const p = await api("/api/profil"); PR.a_code = p.a_code; PR.demande = p.demande_code !== false; PR.ouvert = !!p.toujours_ouvert; } catch (e) { alerte(e.message); }
   dessinerCode(); dessinerCoffre(); chargerReglages();
   api("/api/extension").then(e => { $("#ext-version").textContent = "version " + e.version; }).catch(() => {});
 }
 function dessinerCode() {
+  if (PR.ouvert) {                              // Baptiste 28/12 : plus de code pour ouvrir le profil, nulle part
+    $("#pr-etat").innerHTML = '<span class="dim">ouvert sans code</span>';
+    $("#pr-code").innerHTML = '<p class="dim">Ton profil s\'ouvre sans code, sur tous les appareils. Pour passer des ordres, le desk demande le code PIN des ordres (bouton « Lecture seule » en bas à gauche). Ton coffre reste fermé par son propre mot de passe.</p>';
+    return;
+  }
   $("#pr-etat").innerHTML = !PR.a_code ? '<span class="wn">pas de code</span>' : PR.demande ? '<span class="up">✓ profil protégé</span>' : '<span class="wn">ouvert sans code</span>';
   $("#pr-code").innerHTML = PR.a_code ? `
     
