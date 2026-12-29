@@ -154,6 +154,9 @@ main{flex:1;padding:22px 26px 26px;margin-left:248px;display:flex;flex-direction
 .top h1{font-size:26px;font-weight:700;letter-spacing:-.02em}
 .pills{display:flex;gap:8px;flex-wrap:wrap}
 .pill{padding:8px 14px;border-radius:999px;font-size:12.5px;color:var(--t2)} .pill b{color:var(--tx);font-weight:600;margin-left:4px}
+.hl-bandeau{padding:12px 18px;border-color:rgba(251,191,36,.35);background:rgba(251,191,36,.08);color:#FDE68A;font-size:13.5px}
+.hl-bandeau[hidden]{display:none}
+.st.hl{background:rgba(251,191,36,.14);color:#FCD34D}
 .alerte{padding:14px 18px;border-color:rgba(251,113,133,.35);background:rgba(251,113,133,.08);color:#FECDD3;display:none}
 
 .row{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr 1fr;gap:16px}
@@ -886,6 +889,7 @@ html.modale{overflow:hidden}
   </div>
 
   <div class="glass alerte" id="alerte"></div>
+  <div class="glass hl-bandeau" id="hors-ligne" hidden></div>
 
   <section id="vue-dashboard" class="vue">
   <div class="glass live" aria-label="Flux d'informations du desk" style="display:none"><span class="live-tag"><i></i>LIVE</span><div class="live-fen"><div class="live-marq" id="live"></div></div></div>
@@ -1348,8 +1352,21 @@ async function api(u, opts) {
   try { j = await r.json(); } catch {}
   if (r.status === 401 && j && j.connexion) { location.href = "/connexion"; throw new Error("Code d'accès requis"); }
   if (r.status === 401 && j && j.profil_verrouille) { demanderCodeProfil(j.profil_verrouille, j.sans_code); throw new Error(j.detail); }
+  if (r.ok && u.startsWith("/api/")) majHorsLigne(r.headers.get("X-Desk-Hors-Ligne"));
   if (!r.ok) { const er = new Error((j && j.detail) || ("Erreur " + r.status)); er.code = r.status; throw er; }
   return j;
+}
+// comptes montrés depuis leur dernière lecture gardée (MT5 fermé, Baptiste 29/12) : bandeau jaune en haut
+const quandHL = t => new Date(t * 1000).toLocaleString("fr-FR", {timeZone: PARIS, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}).replace(" ", " à ");
+let HL_ACTIF = false;
+function majHorsLigne(h) {
+  let d = {};
+  try { d = h ? JSON.parse(decodeURIComponent(h)) : {}; } catch {}
+  const el = $("#hors-ligne"); if (!el) return;
+  const L = Object.entries(d);
+  el.hidden = !L.length; HL_ACTIF = !!L.length;
+  el.innerHTML = L.length ? `⚠ <b>Compte${L.length > 1 ? "s" : ""} non connecté${L.length > 1 ? "s" : ""}</b> (MT5 fermé) : ` +
+    L.map(([n, t]) => `${esc(n)} <span class="dim">— données du ${quandHL(t)}</span>`).join(" · ") : "";
 }
 
 // ---------- en-tête ----------
@@ -1501,9 +1518,10 @@ async function etat() {
   $("#dot").className = "dot " + (ok ? "ok" : "ko");
   $("#etat").textContent = !e.librairie ? "MT5 absent" : e.erreur ? "MT5 en erreur" : e.connecte ? "MT5 connecté" : "MT5 non connecté";
   if (!e.librairie) throw new Error("MT5 absent : le desk V2 doit tourner sous Windows, avec MetaTrader 5 installé.");
-  if (e.erreur) throw new Error(e.erreur);
+  if (e.erreur && !HL_ACTIF) throw new Error(e.erreur);   // compte non connecté : le bandeau jaune le dit déjà
+  if (e.erreur) alerte("");
   ETAT = e; majMode();
-  AVERT = e.connecte ? "" : "MT5 est ouvert mais plus relié au broker (internet du PC coupé ?) : MT5 se reconnecte tout seul, le desk suit.";
+  AVERT = e.connecte || e.erreur ? "" : "MT5 est ouvert mais plus relié au broker (internet du PC coupé ?) : MT5 se reconnecte tout seul, le desk suit.";
 }
 let AVERT = "", ETAT = {};
 // bas à gauche : chaque compte du profil, vert = lu dans MT5, rouge = pas lu (survol = pourquoi)
@@ -1511,7 +1529,7 @@ async function etatsComptes() {
   try {
     const d = await api("/api/etat-comptes");
     $("#etats-comptes").innerHTML = d.comptes.length ? d.comptes.map(c =>
-      `<span class="ec ${c.ok ? "" : "ko"}" title="${esc(c.ok ? "Lu dans MT5" : c.erreur || "Pas lu")}"><span class="dot ${c.ok ? "ok" : "ko"}"></span>${esc(c.nom)}</span>`).join("")
+      `<span class="ec ${c.ok ? "" : "ko"}" title="${esc(c.ok ? "Lu dans MT5" : c.hors_ligne ? "Compte non connecté (MT5 fermé) : données du " + quandHL(c.hors_ligne) : c.erreur || "Pas lu")}"><span class="dot ${c.ok ? "ok" : "ko"}"></span>${esc(c.nom)}${c.hors_ligne ? ' <span class="dim">· non connecté</span>' : ""}</span>`).join("")
       : '<span class="dim">Aucun compte MT5</span>';
   } catch { $("#etats-comptes").innerHTML = '<span class="ec ko"><span class="dot ko"></span>Desk injoignable</span>'; }
 }
@@ -4119,8 +4137,8 @@ function carteCompte(c) {
     // même si le mois est positif (la pastille du mois garde la couleur du mois)
     col = c.solde >= c.capital ? "#34D399" : "#FB7185", sp = spark(m.courbe), a = avancement(c);
   const pj = Math.max(0, -c.perte_jour_pct), pm = Math.max(0, -c.perte_max_pct);
-  return `<button class="mc-carte ${on}" data-n="${esc(c.nom)}" aria-pressed="${on ? "true" : "false"}">
-    <span class="mc-h"><span>${esc(c.nom)}<span class="st ${tc}">${tl}</span></span><span class="pastille ${m.n ? (up ? "pos" : "neg") : ""}">${m.n ? pct(m.pct) + " · " + rr(m.r) : "pas de trade"}</span></span>
+  return `<button class="mc-carte ${on}" data-n="${esc(c.nom)}" aria-pressed="${on ? "true" : "false"}"${c.hors_ligne ? ` title="Compte non connecté (MT5 fermé) : données du ${quandHL(c.hors_ligne)}"` : ""}>
+    <span class="mc-h"><span>${esc(c.nom)}<span class="st ${tc}">${tl}</span>${c.hors_ligne ? '<span class="st hl">non connecté</span>' : ""}</span><span class="pastille ${m.n ? (up ? "pos" : "neg") : ""}">${m.n ? pct(m.pct) + " · " + rr(m.r) : "pas de trade"}</span></span>
     <span style="display:flex;align-items:baseline;justify-content:space-between;gap:8px"><span class="mc-big num">${mon(c.solde, c.devise)}</span><span class="dim">équité ${mon(c.equite, c.devise)}</span></span>
     <span class="dim" style="font-size:12px">depuis le départ ${pct(c.gain_total_pct)} · <b class="${cls(c.gain_total)}">${enR(c.gain_total, c.un_r)}</b> · 1 R ≈ ${mon(c.un_r, c.devise)}${{trades: " (tes derniers trades)", "réglage": " (ton réglage)", auto: " (estimé)"}[c.un_r_src] || ""}</span>
     <svg viewBox="0 0 200 38" preserveAspectRatio="none" aria-hidden="true"><path d="${sp.area}" fill="${col}" fill-opacity=".12"/><path d="${sp.line}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>

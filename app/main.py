@@ -185,8 +185,100 @@ def _compte(nom=None):
     return lst[0]
 
 
+# ---------------------------------------------------------------- dernière lecture gardée (Baptiste 29/12)
+# « que les comptes et les données soient enregistrés de sorte qu'on puisse les voir sans se connecter ; si le MT5
+# n'est pas ouvert, compte non connecté » : chaque lecture réussie d'un compte (infos, positions, historique,
+# Dashboard / Journal / Comptes / Accueil) est gardée ; MT5 fermé = on renvoie la dernière, et le compte est marqué
+# hors ligne (en-tête X-Desk-Hors-Ligne, champ hors_ligne). Rangée en meta `mt5memo:<compte>:<clé>` (au plus toutes les
+# 5 min), partagée par synchro.py : le desk en ligne la montre aussi quand le PC est éteint. Jamais pour les ordres.
+MEMO_FN = {"compte", "positions", "historique", "ordres_en_attente", "ordres_historique",
+           "_lecture.<locals>.lire", "mes_comptes.<locals>.lire", "accueil.<locals>.lire"}
+MEMO_ECRIT_S = 300
+_memo = {}            # clé -> (heure, valeur)
+_memo_ecrit = {}      # clé -> heure de la dernière écriture dans desk.db
+HORS_LIGNE = {}       # nom du compte -> heure (s) de la dernière lecture gardée qu'on montre
+
+
+def _memo_cle(fn, nom, args, kwargs):
+    q = getattr(fn, "__qualname__", "")
+    if q not in MEMO_FN:
+        return None
+    simples = (str, int, float, bool, type(None))
+    cells = [c.cell_contents for c in (getattr(fn, "__closure__", None) or ()) if isinstance(getattr(c, "cell_contents", None), simples)]
+    import hashlib
+    h = hashlib.sha1(repr((q, args, sorted(kwargs.items()), cells)).encode()).hexdigest()[:16]
+    return f"mt5memo:{nom}:{h}"
+
+
+def _memo_garder(cle, val):
+    t = time.time()
+    _memo[cle] = (t, val)
+    if t - _memo_ecrit.get(cle, 0) < MEMO_ECRIT_S:
+        return
+    try:
+        txt = json.dumps({"le": int(t), "v": val})
+    except (TypeError, ValueError):
+        return
+    _memo_ecrit[cle] = t
+    db = stockage.connexion()
+    try:
+        with db:
+            db.execute("INSERT OR REPLACE INTO meta(cle, valeur) VALUES (?, ?)", (cle, txt))
+    finally:
+        db.close()
+
+
+def _memo_lire(cle):
+    x = _memo.get(cle)
+    if x:
+        return x
+    db = stockage.connexion()
+    try:
+        r = db.execute("SELECT valeur FROM meta WHERE cle=?", (cle,)).fetchone()
+    finally:
+        db.close()
+    try:
+        d = json.loads(r[0]) if r else None
+    except ValueError:
+        d = None
+    return (d["le"], d["v"]) if d and "v" in d else None
+
+
 def _mt5(fn, compte=None, *args, **kwargs):
-    """Appelle MT5 sur le bon compte ; renvoie une erreur lisible au lieu d'un plantage."""
+    """Appelle MT5 sur le bon compte ; renvoie une erreur lisible au lieu d'un plantage. MT5 fermé : dernière
+    lecture gardée (MEMO_FN), compte marqué hors ligne."""
+    try:
+        nom = _compte(compte).get("nom")
+    except Exception:
+        nom = None
+    cle = _memo_cle(fn, nom, args, kwargs) if nom else None
+    try:
+        res = _mt5_direct(fn, compte, *args, **kwargs)
+    except HTTPException as e:
+        g = _memo_lire(cle) if cle and e.status_code in (502, 503) else None
+        if not g:
+            raise
+        HORS_LIGNE[nom] = g[0]
+        return g[1]
+    if cle:
+        HORS_LIGNE.pop(nom, None)
+        try:
+            _memo_garder(cle, res)
+        except Exception as ex:
+            print(f"[mémoire MT5] {ex}")
+    return res
+
+
+def _hors_ligne_profil():
+    """Comptes du profil actif montrés depuis la dernière lecture gardée : {nom: heure}."""
+    try:
+        noms = {c.get("nom") for c in comptes_du_profil(profil_actif()["id"])}
+    except Exception:
+        return {}
+    return {n: t for n, t in HORS_LIGNE.items() if n in noms}
+
+
+def _mt5_direct(fn, compte=None, *args, **kwargs):
     if not mt5_source.disponible():
         raise HTTPException(503, "MT5 indisponible : le desk V2 doit tourner sous Windows avec MetaTrader 5 installé")
     try:
@@ -207,7 +299,13 @@ def _mt5(fn, compte=None, *args, **kwargs):
 async def profil_de_la_requete(request: Request, call_next):
     jeton = _PROFIL.set(request.query_params.get("profil", ""))
     try:
-        return await call_next(request)
+        rep = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            h = _hors_ligne_profil()
+            if h:                                # comptes montrés depuis leur dernière lecture (MT5 fermé)
+                from urllib.parse import quote
+                rep.headers["X-Desk-Hors-Ligne"] = quote(json.dumps(h))
+        return rep
     finally:
         _PROFIL.reset(jeton)
 
@@ -632,6 +730,9 @@ def etat_comptes():
         nom = c.get("nom")
         try:
             info = _mt5(mt5_source.compte, nom)
+            if nom in HORS_LIGNE:                # MT5 fermé : dernière lecture gardée
+                out.append({"nom": nom, "ok": False, "hors_ligne": HORS_LIGNE[nom], "erreur": "Compte non connecté (MT5 fermé)"})
+                continue
             ok = bool(info) and (not c.get("login") or info.get("login") == c.get("login"))
             out.append({"nom": nom, "ok": ok, "erreur": None if ok else "MT5 ne renvoie pas ce compte"})
         except HTTPException as e:
@@ -779,7 +880,7 @@ def mes_comptes(mois: str = None):
             if info is None:
                 raise HTTPException(502, "MT5 ne renvoie pas les infos du compte")
             capital = float(c.get("capital_initial") or premier or 10000)
-            res = {"nom": nom, "propfirm": bool(c.get("propfirm")), "reglages": r,
+            res = {"nom": nom, "propfirm": bool(c.get("propfirm")), "reglages": r, "hors_ligne": HORS_LIGNE.get(nom),
                    **calculs.resume_compte(info, pos, deals, dec or 0, capital, mois, r, marche.paris, stops=stops, nom=nom)}
         except HTTPException as e:
             res = {"nom": nom, "reglages": r, "erreur": str(e.detail)}
