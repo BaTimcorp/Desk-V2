@@ -259,8 +259,10 @@ try:
         verifie("13 087 actifs : la liaison tient, EURUSD trouvé", c1 == 200 and x == ["EURUSD"] and c2 == 200, (c1, str(x)[:200], c2, time.time() - t0)); regler(gros=False)
         regler(coupe=term["demo"].lower()); req("GET", "/api/compte", compte="Demo"); d = []
         for _ in range(3):
-            t0 = time.time(); c1 = req("GET", "/api/compte", compte="Demo")[0]; c2, x, _r = req("GET", "/api/compte", compte="Prop"); d.append(time.time() - t0)
-        verifie("un MT5 déconnecté ne fige pas les autres comptes", c1 != 200 and c2 == 200 and x["login"] == PROP and max(d) < 3, (c1, c2, d)); regler(coupe=None)
+            t0 = time.time(); c1, _x1, r1 = req("GET", "/api/compte", compte="Demo"); c2, x, _r = req("GET", "/api/compte", compte="Prop"); d.append(time.time() - t0)
+        # MT5 coupé : erreur, ou dernière lecture gardée marquée « non connecté » (Baptiste 29/12)
+        hl = __import__("urllib.parse").parse.unquote(r1.headers.get("x-desk-hors-ligne") or "")
+        verifie("un MT5 déconnecté ne fige pas les autres comptes", (c1 != 200 or "Demo" in hl) and c2 == 200 and x["login"] == PROP and max(d) < 3, (c1, hl, c2, d)); regler(coupe=None)
     if "bot" in PARTIES:
         print("Bot")
         S = {"symbole": "EURUSD", "sens": "BUY", "type": "limite", "prix": 1.09, "sl": 1.085, "tp": 1.11, "risque_pct": 1}

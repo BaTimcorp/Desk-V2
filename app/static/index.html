@@ -103,6 +103,15 @@ a.mini{text-decoration:none}
 /* --- onglet Comptes --- */
 .mc-barre{display:flex;gap:14px;flex-wrap:wrap;align-items:center} .mc-barre .seg{flex-wrap:wrap}
 .mc-cartes{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.mc-parc{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:4px;font-size:12.5px;color:var(--t3)}
+.mc-parc>b{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--t3);margin-right:4px}
+.mc-et{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;border:1px solid var(--ln);background:rgba(255,255,255,.03);color:var(--t2)}
+.mc-et.ok{border-color:rgba(52,211,153,.4);color:#6EE7B7} .mc-et.ko{border-color:rgba(251,113,133,.4);color:#FDA4AF}
+.mc-et.cours{border-color:rgba(139,92,246,.55);background:linear-gradient(135deg,rgba(59,130,246,.18),rgba(139,92,246,.18));color:#fff}
+.mc-et.attente{border-style:dashed;opacity:.55}
+.mc-fleche{opacity:.45}
+.mc-carte.fini{align-self:start;gap:6px;padding:12px 16px;opacity:.78;background:rgba(255,255,255,.02)}
+.mc-carte.fini:hover{opacity:1}
 .mc-carte{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:18px;background:rgba(255,255,255,.035);border:1px solid var(--ln);transition:background .15s,border-color .15s,transform .15s}
 .mc-carte:hover{background:rgba(255,255,255,.06);border-color:rgba(139,92,246,.45);transform:translateY(-2px)}
 .mc-carte:focus-visible{outline:2px solid #93C5FD;outline-offset:2px}
@@ -4129,6 +4138,36 @@ async function chargerComptes() {
   catch (e) { $("#mc-cartes").innerHTML = `<div class="vide">${esc(e.message)}</div>`; return; }
   dessinerComptes();
 }
+// parcours prop firm (Baptiste 29/12) : phase 1 → phase 2 → financé, chaque compte = une étape (réglage « suite de »)
+const etapeDe = c => { const r = c.reglages || {}; return r.type === "finance" ? "Financé" : r.type === "challenge" ? (r.phase === "phase2" ? "Phase 2" : "Phase 1") : "Compte perso"; };
+function chainesComptes(tous) {
+  const par = Object.fromEntries(tous.map(c => [c.nom, c])), suiv = {};
+  tous.forEach(c => { const s = (c.reglages || {}).suite_de; if (s && par[s] && s !== c.nom) suiv[s] = c.nom; });
+  const tetes = tous.filter(c => { const s = (c.reglages || {}).suite_de; return !(s && par[s] && s !== c.nom); });
+  const vus = new Set(), out = tetes.map(t => { const L = [t]; vus.add(t.nom); let n = suiv[t.nom];
+    while (n && !vus.has(n)) { vus.add(n); L.push(par[n]); n = suiv[n]; } return L; });
+  tous.filter(c => !vus.has(c.nom)).forEach(c => out.push([c]));          // boucle « suite de » : affiché seul
+  return out;
+}
+function enteteParcours(L) {
+  const der = L[L.length - 1], r = der.reglages || {};
+  const prop = L.some(c => (c.reglages || {}).type !== "perso");
+  if (!prop || (L.length === 1 && !der.termine && r.type !== "challenge")) return "";
+  const et = L.map(c => { const k = c.termine ? (c.termine === "perdu" ? "ko" : c.termine === "fermé" ? "" : "ok") : "cours";
+    return `<span class="mc-et ${k}">${etapeDe(c)} · ${esc(c.nom)}${c.termine ? " " + (c.termine === "perdu" ? "✕" : c.termine === "fermé" ? "· fermé" : "✓") : ""}</span>`; });
+  const reste = der.termine === "perdu" || der.termine === "fermé" ? [] : r.type === "finance" ? [] :
+    r.type === "challenge" && r.phase !== "phase2" ? ["Phase 2", "Financé"] : ["Financé"];
+  return `<div class="mc-parc"><b>Parcours</b>${[...et, ...reste.map(x => `<span class="mc-et attente">${x}</span>`)].join('<span class="mc-fleche">→</span>')}</div>`;
+}
+function carteFinie(c) {
+  const on = MC.sel === c.nom ? "on" : "";
+  const res = c.erreur ? `<span class="dim">${esc(c.erreur)}</span>` : `<span class="dim">résultat ${pct(c.gain_total_pct)} · <b class="${cls(c.gain_total)}">${enR(c.gain_total, c.un_r)}</b> · solde final ${mon(c.solde, c.devise)}</span>`;
+  return `<button class="mc-carte fini ${on}" data-n="${esc(c.nom)}" title="Compte terminé : plus vérifié dans MT5, gardé pour les stats">
+    <span class="mc-h"><span>${esc(c.nom)}<span class="st pe">${etapeDe(c)}</span></span><span class="dim" style="font-size:12px">${c.termine === "perdu" ? "✕ perdu" : c.termine === "fermé" ? "fermé" : "✓ phase réussie"}</span></span>${res}</button>`;
+}
+function cartesParcours(tous) {
+  return chainesComptes(tous).map(L => enteteParcours(L) + L.map(c => c.termine ? carteFinie(c) : carteCompte(c)).join("")).join("");
+}
 function carteCompte(c) {
   const on = MC.sel === c.nom ? "on" : "";
   if (c.erreur) return `<button class="mc-carte ${on}" data-n="${esc(c.nom)}"><span class="mc-h"><span>${esc(c.nom)}</span></span><span class="dim">${esc(c.erreur)}</span></button>`;
@@ -4138,7 +4177,7 @@ function carteCompte(c) {
     col = c.solde >= c.capital ? "#34D399" : "#FB7185", sp = spark(m.courbe), a = avancement(c);
   const pj = Math.max(0, -c.perte_jour_pct), pm = Math.max(0, -c.perte_max_pct);
   return `<button class="mc-carte ${on}" data-n="${esc(c.nom)}" aria-pressed="${on ? "true" : "false"}"${c.hors_ligne ? ` title="Compte non connecté (MT5 fermé) : données du ${quandHL(c.hors_ligne)}"` : ""}>
-    <span class="mc-h"><span>${esc(c.nom)}<span class="st ${tc}">${tl}</span>${c.hors_ligne ? '<span class="st hl">non connecté</span>' : ""}</span><span class="pastille ${m.n ? (up ? "pos" : "neg") : ""}">${m.n ? pct(m.pct) + " · " + rr(m.r) : "pas de trade"}</span></span>
+    <span class="mc-h"><span>${esc(c.nom)}<span class="st ${tc}">${r.type === "challenge" ? etapeDe(c) : tl}</span>${c.hors_ligne ? '<span class="st hl">non connecté</span>' : ""}</span><span class="pastille ${m.n ? (up ? "pos" : "neg") : ""}">${m.n ? pct(m.pct) + " · " + rr(m.r) : "pas de trade"}</span></span>
     <span style="display:flex;align-items:baseline;justify-content:space-between;gap:8px"><span class="mc-big num">${mon(c.solde, c.devise)}</span><span class="dim">équité ${mon(c.equite, c.devise)}</span></span>
     <span class="dim" style="font-size:12px">depuis le départ ${pct(c.gain_total_pct)} · <b class="${cls(c.gain_total)}">${enR(c.gain_total, c.un_r)}</b> · 1 R ≈ ${mon(c.un_r, c.devise)}${{trades: " (tes derniers trades)", "réglage": " (ton réglage)", auto: " (estimé)"}[c.un_r_src] || ""}</span>
     <svg viewBox="0 0 200 38" preserveAspectRatio="none" aria-hidden="true"><path d="${sp.area}" fill="${col}" fill-opacity=".12"/><path d="${sp.line}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
@@ -4158,7 +4197,7 @@ function dessinerComptes() {
     $("#mc-kpis").innerHTML = ""; $("#mc-det").innerHTML = ""; $("#mc-cal").innerHTML = ""; $("#mc-pay").innerHTML = "";
     $("#mc-cartes").innerHTML = '<div class="vide">Aucun compte MT5 dans ton profil : ajoute-le dans Paramètres</div>'; return;
   }
-  $("#mc-cartes").innerHTML = tous.map(carteCompte).join("");
+  $("#mc-cartes").innerHTML = cartesParcours(tous);
   const L = MC.sel === "tous" ? ok : ok.filter(c => c.nom === MC.sel), dev = (L[0] || ok[0] || {}).devise;
   const somme = f => L.reduce((s, c) => s + (f(c) || 0), 0);
   // « Tous les comptes » : trades rassemblés par le serveur (un trade copié sur 3 comptes = 1 trade)
@@ -4170,8 +4209,10 @@ function dessinerComptes() {
   const unR = L.length === 1 ? L[0].un_r : null;
   const pays = L.flatMap(c => c.payouts.map(p => ({...p, compte: c.nom, devise: c.devise}))).sort((a, b) => b.jour.localeCompare(a.jour));
   const paysMois = pays.filter(p => p.jour.slice(0, 7) === MC.mois);
-  const fins = L.filter(c => c.reglages.type === "finance" && c.cycle.prochain).sort((a, b) => a.cycle.prochain.localeCompare(b.cycle.prochain));
-  const pr = fins[0], nbFin = L.filter(c => c.reglages.type === "finance").length, nbCh = L.filter(c => c.reglages.type === "challenge").length;
+  const vifs = L.filter(c => !c.termine);          // comptes terminés : dans les stats, pas dans le solde ni les comptes suivis
+  const fins = vifs.filter(c => c.reglages.type === "finance" && c.cycle.prochain).sort((a, b) => a.cycle.prochain.localeCompare(b.cycle.prochain));
+  const pr = fins[0], nbFin = vifs.filter(c => c.reglages.type === "finance").length, nbCh = vifs.filter(c => c.reglages.type === "challenge").length;
+  const sommeV = f => vifs.reduce((s, c) => s + (f(c) || 0), 0), nbFinis = L.length - vifs.length;
   const k = (l, v, s, c = "", hero = "") => `<div class="glass kpi ${hero}"><div class="l">${l}</div><div class="big num ${c}">${v}</div><div class="s">${s}</div></div>`;
   $("#mc-kpis").innerHTML = L.length ? [
     k("Résultat du mois", mon(pnl, dev, true) + ` <span style="font-size:.62em">${rr(rMois)}</span>`, `${pct(cap ? pnl / cap * 100 : 0)} sur ${mon(cap, dev)}${L.length > 1 ? " · R moyen des comptes de chaque trade" : ""}`, cls(pnl), "hero"),
@@ -4179,8 +4220,8 @@ function dessinerComptes() {
     k("Payouts du mois", mon(paysMois.reduce((s, p) => s + p.part, 0), dev), `${paysMois.length} payout${paysMois.length > 1 ? "s" : ""} · total ${mon(pays.reduce((s, p) => s + p.part, 0), dev)}`, "up"),
     k("Prochain payout", pr ? (pr.cycle.dans_jours <= 0 ? "Maintenant" : dCourte(pr.cycle.prochain)) : "—",
       pr ? `${esc(pr.nom)}${pr.cycle.part_estimee > 0 ? " · ~" + mon(pr.cycle.part_estimee, pr.devise) : " · pas encore en gain"}` : "aucun compte financé", "info"),
-    k("Solde total", mon(somme(c => c.solde), dev), `équité ${mon(somme(c => c.equite), dev)}`),
-    k("Comptes suivis", String(L.length), `${nbFin} financé${nbFin > 1 ? "s" : ""} · ${nbCh} challenge${nbCh > 1 ? "s" : ""}`),
+    k("Solde total", mon(sommeV(c => c.solde), dev), `équité ${mon(sommeV(c => c.equite), dev)}${nbFinis ? " · comptes en cours" : ""}`),
+    k("Comptes suivis", String(vifs.length), `${nbFin} financé${nbFin > 1 ? "s" : ""} · ${nbCh} challenge${nbCh > 1 ? "s" : ""}${nbFinis ? ` · ${nbFinis} terminé${nbFinis > 1 ? "s" : ""}` : ""}`),
   ].join("") : "";
 
   // stats détaillées de la sélection
@@ -4303,6 +4344,9 @@ async function chargerReglages() {
     <div class="pr-cpt-h"><b>${esc(c.nom)}</b><span class="tr-msg" data-m></span></div>
     <div class="pr-champs">
       <label>Type<select data-k="type"><option value="finance">Financé</option><option value="challenge">Challenge</option><option value="perso">Compte perso</option></select></label>
+      <label data-ch>Étape<select data-k="phase"><option value="phase1">Phase 1</option><option value="phase2">Phase 2</option></select></label>
+      <label data-prop title="Le compte de l'étape d'avant (ex. ta phase 1 pour ta phase 2) : il passe alors en « terminé », gardé pour les stats">Suite du compte<select data-k="suite_de"><option value="">— (premier compte)</option>${PR.regl.filter(x => x.nom !== c.nom).map(x => `<option value="${esc(x.nom)}"${r.suite_de === x.nom ? " selected" : ""}>${esc(x.nom)}</option>`).join("")}</select></label>
+      <label title="Terminé = plus vérifié dans MT5, gardé pour les stats">Statut<select data-k="statut"><option value="en_cours">En cours</option><option value="reussi">Réussi (étape passée)</option><option value="perdu">Perdu</option><option value="ferme">Fermé</option></select></label>
       ${champ("objectif_pct", "Objectif (%)", r, "data-ch")}
       ${champ("risque_defaut_pct", "Risque par défaut (%)", r)}
       ${champ("risque_r", "1 R en argent (0 = auto)", r, "data-ch")}
@@ -4319,14 +4363,17 @@ async function chargerReglages() {
     const sel = b.querySelector("select"), maj = () => {
       b.querySelectorAll("[data-ch]").forEach(x => x.hidden = sel.value !== "challenge");
       b.querySelectorAll("[data-fin]").forEach(x => x.hidden = sel.value !== "finance"); };
-    sel.value = PR.regl[+b.dataset.i].reglages.type; sel.onchange = maj; maj();
+    const rg = PR.regl[+b.dataset.i].reglages;
+    b.querySelector('[data-k="phase"]').value = rg.phase || "phase1"; b.querySelector('[data-k="statut"]').value = rg.statut || "en_cours";
+    b.querySelectorAll("[data-prop]").forEach(x => x.hidden = sel.value === "perso");
+    sel.value = rg.type; sel.onchange = () => { maj(); b.querySelectorAll("[data-prop]").forEach(x => x.hidden = sel.value === "perso"); }; maj();
   });
 }
 $("#pr-regl").onclick = async e => {
   const bt = e.target.closest("button[data-ok]"); if (!bt) return;
   const b = bt.closest(".pr-cpt"), c = PR.regl[+b.dataset.i], r = {}, m = b.querySelector("[data-m]");
-  b.querySelectorAll("[data-k]").forEach(x => { r[x.dataset.k] = x.type === "checkbox" ? x.checked : x.dataset.k === "type" || x.dataset.k === "debut_cycle" ? x.value : num(x.value); });
-  try { await postJson("/api/reglages-comptes", {nom: c.nom, reglages: r}, "PUT"); m.textContent = "✓ Enregistré"; m.className = "tr-msg ok"; MC.data = null; }
+  b.querySelectorAll("[data-k]").forEach(x => { r[x.dataset.k] = x.type === "checkbox" ? x.checked : x.tagName === "SELECT" || x.dataset.k === "debut_cycle" ? x.value : num(x.value); });
+  try { const d = await postJson("/api/reglages-comptes", {nom: c.nom, reglages: r}, "PUT"); PR.regl = d.comptes || PR.regl; m.textContent = "✓ Enregistré"; m.className = "tr-msg ok"; MC.data = null; }
   catch (er) { m.textContent = "✕ " + er.message; m.className = "tr-msg ko"; }
 };
 $("#pr-mt5").onclick = () => { CPT.edition = null; ouvrirComptes(); };

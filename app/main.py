@@ -171,6 +171,39 @@ def comptes_du_profil(pid, c=None):
     return [x for x in c.get("comptes") or [] if (x.get("profil") or premier).lower() == pid]
 
 
+# ---------------------------------------------------------------- parcours prop firm (Baptiste 29/12)
+# « la phase 1 suivie de la 2 puis du funded ; un compte d'une phase passée ne sert plus : garde-le juste pour les
+# stats ». Un compte dont un autre est la suite (réglage « suite_de »), ou marqué réussi / perdu / fermé, est TERMINÉ :
+# plus vérifié dans MT5 (dernière lecture gardée), plus dans les listes de comptes du Dashboard / Trading / bot.
+_TERM = {}
+
+
+def termines(pid=None):
+    """{nom: raison} des comptes terminés du profil."""
+    pid = pid or profil_actif()["id"]
+    x = _TERM.get(pid)
+    if x and time.time() - x[0] < 10:
+        return x[1]
+    noms = {c.get("nom") for c in comptes_du_profil(pid)}
+    regl = profil_prive.reglages(pid)
+    out = {}
+    for n, r in regl.items():
+        s = (r or {}).get("suite_de") or ""
+        if n in noms and s in noms and s != n:
+            out[s] = "phase réussie"
+    for n, r in regl.items():
+        st = (r or {}).get("statut")
+        if n in noms and st in ("reussi", "perdu", "ferme"):
+            out[n] = {"reussi": "phase réussie", "perdu": "perdu", "ferme": "fermé"}[st]
+    _TERM[pid] = (time.time(), out)
+    return out
+
+
+def comptes_actifs(pid, c=None):
+    t = termines(pid)
+    return [x for x in comptes_du_profil(pid, c) if x.get("nom") not in t]
+
+
 def _compte(nom=None):
     c = config()
     if nom:
@@ -179,7 +212,7 @@ def _compte(nom=None):
             raise HTTPException(404, f"Compte inconnu : {nom}")
         return x
     p = profil_actif(c)
-    lst = comptes_du_profil(p["id"], c)
+    lst = comptes_actifs(p["id"], c) or comptes_du_profil(p["id"], c)
     if not lst:
         raise HTTPException(400, f"Aucun compte MT5 pour {p['prenom']} : ajoute-le avec « Comptes » en bas à gauche")
     return lst[0]
@@ -192,7 +225,7 @@ def _compte(nom=None):
 # hors ligne (en-tête X-Desk-Hors-Ligne, champ hors_ligne). Rangée en meta `mt5memo:<compte>:<clé>` (au plus toutes les
 # 5 min), partagée par synchro.py : le desk en ligne la montre aussi quand le PC est éteint. Jamais pour les ordres.
 MEMO_FN = {"compte", "positions", "historique", "ordres_en_attente", "ordres_historique",
-           "_lecture.<locals>.lire", "mes_comptes.<locals>.lire", "accueil.<locals>.lire"}
+           "_lecture.<locals>.lire", "accueil.<locals>.lire"}
 MEMO_ECRIT_S = 300
 _memo = {}            # clé -> (heure, valeur)
 _memo_ecrit = {}      # clé -> heure de la dernière écriture dans desk.db
@@ -252,6 +285,10 @@ def _mt5(fn, compte=None, *args, **kwargs):
     except Exception:
         nom = None
     cle = _memo_cle(fn, nom, args, kwargs) if nom else None
+    if cle and _est_termine(nom):                # compte terminé : on ne va plus le chercher dans MT5
+        g = _memo_lire(cle)
+        if g:
+            return g[1]
     try:
         res = _mt5_direct(fn, compte, *args, **kwargs)
     except HTTPException as e:
@@ -269,10 +306,19 @@ def _mt5(fn, compte=None, *args, **kwargs):
     return res
 
 
+def _est_termine(nom):
+    try:
+        c = _compte(nom)
+        pid = (c.get("profil") or profils()[0]["id"]).lower()
+        return nom in termines(pid)
+    except Exception:
+        return False
+
+
 def _hors_ligne_profil():
     """Comptes du profil actif montrés depuis la dernière lecture gardée : {nom: heure}."""
     try:
-        noms = {c.get("nom") for c in comptes_du_profil(profil_actif()["id"])}
+        noms = {c.get("nom") for c in comptes_actifs(profil_actif()["id"])}
     except Exception:
         return {}
     return {n: t for n, t in HORS_LIGNE.items() if n in noms}
@@ -572,14 +618,17 @@ def reglages_comptes_ecrire(f: ReglagesForm):
     p = profil_actif()
     if f.nom not in [x.get("nom") for x in comptes_du_profil(p["id"])]:
         raise HTTPException(400, "Ce compte n'est pas dans ton profil")
+    s = str((f.reglages or {}).get("suite_de") or "")
+    if s and s not in [x.get("nom") for x in comptes_du_profil(p["id"])]:
+        raise HTTPException(400, f"« {s} » n'est pas un de tes comptes")
     profil_prive.ecrire_reglages(p["id"], f.nom, f.reglages)
-    _cache_mes_comptes.clear()
+    _cache_mes_comptes.clear(); _TERM.clear(); _cache_etat_comptes.clear()
     return reglages_comptes()
 
 
 @app.get("/api/comptes")
 def comptes():
-    return [x.get("nom") for x in comptes_du_profil(profil_actif()["id"])]
+    return [x.get("nom") for x in comptes_actifs(profil_actif()["id"])]      # comptes terminés : onglet Comptes seulement
 
 
 # ---------------------------------------------------------------- gestion des comptes (écrit config.json)
@@ -726,7 +775,7 @@ def etat_comptes():
     if cache and time.time() - cache[0] < 20:
         return cache[1]
     out = []
-    for c in comptes_du_profil(p["id"]):
+    for c in comptes_actifs(p["id"]):            # compte terminé (phase passée…) : plus vérifié
         nom = c.get("nom")
         try:
             info = _mt5(mt5_source.compte, nom)
@@ -860,23 +909,20 @@ def mes_comptes(mois: str = None):
     mois = mois if mois and len(mois) == 7 else maintenant.strftime("%Y-%m")
     regl = profil_prive.reglages(p["id"])
     an, m = int(mois[:4]), int(mois[5:7])
-    jours = max(60, (maintenant - datetime(an, m, 1)).days + 45)     # assez pour le mois choisi et les derniers payouts
     out = []
     for c in comptes_du_profil(p["id"]):
         nom = c.get("nom")
         r = {**profil_prive.REGLAGES_DEFAUT, **(regl.get(nom) or {})}
+        fini = termines(p["id"]).get(nom)
         cle = (p["id"], nom, mois)
         cache = _cache_mes_comptes.get(cle)
         if cache and time.time() - cache[0] < 25:
-            out.append(cache[1])
+            out.append({**cache[1], "termine": fini})
             continue
 
-        def lire():
-            return (mt5_source.compte(), mt5_source.positions(), mt5_source.historique(min(jours, 3650)),
-                    mt5_source.decalage_serveur(), _depots(nom), mt5_source.ordres_historique(min(jours, 3650)))
-        try:
-            info, pos, deals, dec, (_, premier), ordres = _mt5(lire, nom)
-            stops = {o.get("ticket"): o.get("sl") for o in ordres or [] if o.get("sl")}
+        try:                                      # même lecture que le Dashboard / Journal (gardée, clé stable)
+            L = _lecture(nom)
+            info, pos, deals, dec, (_, premier), stops = L["info"], L["pos"], L["deals"], L["dec"], L["depots"], L["stops"]
             if info is None:
                 raise HTTPException(502, "MT5 ne renvoie pas les infos du compte")
             capital = float(c.get("capital_initial") or premier or 10000)
@@ -885,7 +931,7 @@ def mes_comptes(mois: str = None):
         except HTTPException as e:
             res = {"nom": nom, "reglages": r, "erreur": str(e.detail)}
         _cache_mes_comptes[cle] = (time.time(), res)
-        out.append(res)
+        out.append({**res, "termine": fini, **({"hors_ligne": None} if fini else {})})
     # « Tous les comptes » : un trade copié sur plusieurs comptes (ou complété en 2 ordres) ne compte qu'une fois
     toutes = [{**t, "compte": c["nom"]} for c in out if not c.get("erreur") for t in c["mois"].get("_positions", [])]
     groupes = [t for t in calculs.regrouper(toutes, {c["nom"]: c.get("un_r") for c in out if not c.get("erreur")})]
@@ -902,8 +948,10 @@ def mes_comptes(mois: str = None):
 TOUS = "*"          # « Tous les comptes » dans le Journal (demande de Tim 05/12)
 
 
-def _noms_comptes():
-    return [x.get("nom") for x in comptes_du_profil(profil_actif()["id"]) if x.get("nom")]
+def _noms_comptes(tous=False):
+    """Comptes du profil (sans les comptes terminés, sauf tous=True : stats du Journal)."""
+    f = comptes_du_profil if tous else comptes_actifs
+    return [x.get("nom") for x in f(profil_actif()["id"]) if x.get("nom")]
 
 
 def _un_r(r, cap):
@@ -1108,7 +1156,7 @@ def journal_trades(compte: str = None, jours: int = 45):
     jours = max(1, min(jours, 3650))
     if compte == TOUS:
         tout, devise, capital, uns = [], "", 0.0, {}
-        for nom in _noms_comptes():
+        for nom in _noms_comptes(tous=True):         # comptes terminés compris : leurs trades restent dans les stats
             try:
                 d = journal_trades(nom, jours)
             except HTTPException:
@@ -3171,7 +3219,7 @@ class Setup(BaseModel):
 
 def _comptes_bot():
     """Comptes du profil actif que l'agent du PC ouvre au bot."""
-    return [c for c in comptes_du_profil(profil_actif()["id"]) if _a_distance(c)]
+    return [c for c in comptes_actifs(profil_actif()["id"]) if _a_distance(c)]
 
 
 def _bot_absent(_):
@@ -3212,7 +3260,7 @@ def trading_comptes():
     if cache and time.time() - cache[0] < 20:
         return cache[1]
     out = []
-    for c in comptes_du_profil(p["id"]):
+    for c in comptes_actifs(p["id"]):
         x, raison = {"nom": c["nom"], "login": c.get("login"), "bot": _a_distance(c)}, []
 
         def lire(c=c):

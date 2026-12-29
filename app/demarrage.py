@@ -48,9 +48,42 @@ def _processus():
     return [((p.get("ExecutablePath") or "").lower(), (p.get("CommandLine") or "").lower()) for p in lst]
 
 
+def _comptes_termines():
+    """Comptes prop firm terminés (phase passée : un autre compte est leur « suite », ou marqués réussi / perdu / fermé,
+    Baptiste 29/12) : leur MT5 n'est plus ouvert au démarrage. Lu dans desk.db en lecture seule."""
+    import sqlite3
+    base = Path(os.environ.get("DESKV2_DATA") or (Path.home() / ".deskv2" / "data")) / "desk.db"
+    if not base.exists():
+        return set()
+    try:
+        con = sqlite3.connect(f"file:{base.as_posix()}?mode=ro", uri=True)
+        try:
+            lignes = con.execute("SELECT valeur FROM meta WHERE cle LIKE 'reglages:%'").fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return set()
+    out = set()
+    for (v,) in lignes:
+        try:
+            d = json.loads(v or "{}") or {}
+        except ValueError:
+            continue
+        for nom, r in d.items():
+            r = r or {}
+            if r.get("suite_de") and r["suite_de"] != nom:
+                out.add(r["suite_de"])
+            if r.get("statut") in ("reussi", "perdu", "ferme"):
+                out.add(nom)
+    return out
+
+
 def ouvrir_mt5(procs):
-    vus = set()
+    vus, finis = set(), _comptes_termines()
     for c in _config().get("comptes") or []:
+        if c.get("nom") in finis:
+            print(f"  MT5 « {c.get('nom')} » : compte terminé, pas ouvert")
+            continue
         chemin = (c.get("terminal") or "").strip()
         if not chemin or chemin.lower() in vus:
             continue

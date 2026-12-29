@@ -103,9 +103,14 @@ def utiliser_compte(compte):
             if {} not in essais:
                 essais.append({})        # chemin différent sur le PC de l'agent : on prend le MT5 déjà ouvert (08/12)
         erreur, detail = None, []
+        introuvable = not chemins          # emplacements habituels : seulement si ton chemin n'existe pas (-10003)
         for kw in essais:
+            if kw in connus and not introuvable:
+                continue                   # ton terminal existe mais ne répond pas : inutile d'en essayer d'autres
             if not _appel("initialize", timeout=ATTENTE_MT5, **kw):
                 le = _appel("last_error")
+                if kw.get("path") in chemins and isinstance(le, (tuple, list)) and le and le[0] == -10003:
+                    introuvable = True     # « Process create failed » : ce chemin n'existe pas sur ce PC
                 detail.append(f"{kw.get('path') or 'MT5 déjà ouvert'} → {le}")
                 conseil = ("" if kw else " — ouvre MetaTrader 5 puis réessaie (ou mets le bon chemin de "
                            "terminal64.exe dans config.json)")

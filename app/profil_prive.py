@@ -183,7 +183,12 @@ REGLAGES_DEFAUT = {"type": "challenge", "objectif_pct": 10, "perte_jour_pct": 5,
                    "cycle_jours": 14, "part_pct": 80, "debut_cycle": "",
                    "risque_r": 0,                    # montant de 1 R (0 = auto : 2,5 % jusqu'à 25 000, 2 % au-dessus)
                    "ordres_propfirm": False,         # prop firm : ordres permis depuis le desk du PC (Tim + Baptiste 09/12)
-                   "risque_defaut_pct": 0.5}         # risque proposé dans l'onglet Trading pour ce compte (Baptiste 09/12)
+                   "risque_defaut_pct": 0.5,         # risque proposé dans l'onglet Trading pour ce compte (Baptiste 09/12)
+                   # parcours prop firm (Baptiste 29/12) : phase 1 → phase 2 → financé. « suite_de » = compte de l'étape
+                   # d'avant (il passe alors « terminé : phase réussie ») ; statut à la main : en cours / réussi / perdu / fermé
+                   "phase": "phase1", "suite_de": "", "statut": "en_cours"}
+PHASES = ("phase1", "phase2")
+STATUTS = ("en_cours", "reussi", "perdu", "ferme")
 
 
 def reglages(pid):
@@ -213,6 +218,13 @@ def ecrire_reglages(pid, nom, r):
         propre[k] = v
     if propre["type"] not in ("finance", "challenge", "perso"):
         propre["type"] = "challenge"
+    if propre["phase"] not in PHASES:
+        propre["phase"] = "phase1"
+    if propre["statut"] not in STATUTS:
+        propre["statut"] = "en_cours"
+    propre["suite_de"] = str(propre.get("suite_de") or "").strip()
+    if propre["suite_de"] == nom:
+        propre["suite_de"] = ""
     tout[nom] = propre
     _ecrire(f"reglages:{pid}", tout)
     return tout
