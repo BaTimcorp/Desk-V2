@@ -2673,18 +2673,20 @@ def _etapes(p, nv, nuit, now):
         if not a_venir:
             et("News", "Aucune news avant la sortie prévue", "ok")
     # nuit
-    h = 21 if paris.weekday() == 2 else 22
+    h = 22
     if paris.weekday() == 4:
         et("Vendredi soir", "Ferme avant le week-end", "wn")
+    elif paris.weekday() == 2:                  # mercredi : fermeture obligatoire 22h (triple swap, Tim 20/12), pas de décision de nuit
+        et(f"Ce soir {idees.WED_CLOSE.hour} h", f"FERMER : fermeture obligatoire du mercredi {idees.WED_CLOSE.hour}h (triple swap), sans condition", "dn")
     elif nuit:
         v = str(nuit.get("verdict") or "")
         txt = (f"{'FERMER' if v.startswith('FERMER') else 'TENIR' if v.startswith('TENIR') else v} pour la nuit"
                + (f" : coussin {nuit['cushion']} pips, requis {nuit['req85']} pips" if nuit.get("cushion") is not None and nuit.get("req85") is not None else "")
                + (f" · ferme si le prix passe {'sous' if achat else 'au-dessus de'} {nuit['pivot_price']}" if nuit.get("pivot_price") else "")
-               + (" · triple swap ce soir" if h == 21 else ""))
+               )
         et(f"Ce soir {h} h", txt, "dn" if v.startswith("FERMER") else "wn" if "limite" in v else "ok")
     else:
-        et(f"Ce soir {h} h", "Décision tenir / fermer la nuit : voir l'onglet Rollover" + (" (triple swap ce soir)" if h == 21 else ""), "info")
+        et(f"Ce soir {h} h", "Décision tenir / fermer la nuit : voir l'onglet Rollover", "info")
     # spread
     dec = SPREAD_PAIRES.get(annonces.symbole_base(p.get("symbole") or ""))
     if dec:
