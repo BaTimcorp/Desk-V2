@@ -494,7 +494,7 @@ def profil(request: Request):
     Les comptes d'un profil verrouillé (code non donné sur cet appareil) ne sont pas montrés."""
     c = config()
     ok = _ouverts(request, c)
-    ps = [{**x, "comptes": [y.get("nom") for y in comptes_du_profil(x["id"], c)] if x["id"] in ok else [],
+    ps = [{**x, "comptes": [y.get("nom") for y in comptes_actifs(x["id"], c)] if x["id"] in ok else [],   # sans les comptes terminés
            "a_code": profil_prive.a_un_code(x["id"]), "verrouille": x["id"] not in ok} for x in profils(c)]
     a = profil_actif(c)
     moi = next(x for x in ps if x["id"] == a["id"])
