@@ -2591,6 +2591,23 @@ def bt_raisons_maj(r: Raisons):
     return {"raisons": _raisons_profil()}
 
 
+@app.get("/api/macro/annonces")
+def macro_annonces(depuis: str = "2000-01-01"):
+    """Biais macro (Baptiste 31/12, étude) : annonces fortes / moyennes des 8 devises AVEC le chiffre réel, lues dans la
+    copie de la base V1 (lecture seule) : date UTC, devise, titre, impact, réel, prévision, précédent, source."""
+    v1 = fiche_bt._copie_v1(profil_actif()["profil_v1"])
+    if not v1:
+        raise HTTPException(404, "Pas de copie de la base V1 sur ce desk")
+    try:
+        lignes = [dict(r) for r in v1.execute(
+            "SELECT dt_utc, currency, title, ff_impact, inv_stars, actual, forecast, previous, source FROM economic_events "
+            "WHERE currency IN ('USD','EUR','GBP','JPY','CHF','CAD','AUD','NZD') AND COALESCE(actual,'') <> '' AND dt_utc >= ? "
+            "AND (ff_impact IN ('high','med') OR inv_stars >= 2) ORDER BY dt_utc", (depuis,))]
+    finally:
+        v1.close()
+    return {"n": len(lignes), "annonces": lignes}
+
+
 @app.get("/api/bt/news")
 def bt_news(symbole: str, ouvert: str):
     _marche()
